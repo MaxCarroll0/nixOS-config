@@ -1006,7 +1006,7 @@ impl Ledger {
                             .filter(|kind| kind.name() == stage)
                             .map(Kind::key)
                     })
-                    .unwrap_or("dead");
+                    .unwrap_or(if stage == "sweep" { "sweep" } else { "dead" });
                 event.insert("segment".into(), json!(segment));
             }
             self.events.push(summary(event, seq as u64));

@@ -86,8 +86,9 @@ struct Worker {
     items: u64,
     claimed: u64,
     refusals: Vec<Value>,
+    taken: Vec<(String, Kind, u64)>,
     free: i64,
-    shrinking: Vec<std::thread::JoinHandle<Result<u64, Value>>>,
+    shrinking: Vec<std::thread::JoinHandle<Result<(String, Kind, u64), Value>>>,
 }
 
 fn free() -> i64 {
@@ -175,6 +176,12 @@ impl Worker {
             .map_or(Ok(()), Err)
     }
 
+    fn took(&mut self, path: String, kind: Kind, freed: u64) {
+        self.items += 1;
+        self.claimed += freed;
+        self.taken.push((path, kind, freed));
+    }
+
     fn reap(&mut self, wait: bool) {
         let (done, running): (Vec<_>, Vec<_>) = std::mem::take(&mut self.shrinking)
             .into_iter()
@@ -182,10 +189,7 @@ impl Worker {
         self.shrinking = running;
         for handle in done {
             match handle.join() {
-                Ok(Ok(freed)) => {
-                    self.items += 1;
-                    self.claimed += freed;
-                }
+                Ok(Ok((path, kind, freed))) => self.took(path, kind, freed),
                 Ok(Err(refusal)) => self.refusals.push(refusal),
                 Err(_) => {}
             }
@@ -209,7 +213,7 @@ impl Worker {
                         work.path.clone(),
                         json!({"path": work.path, "kind": work.kind.name(), "freed": work.freed, "released": Value::Null, "last_used": work.last_used, "refused": 0, "ms": round(sys::now() - started)}),
                     ));
-                    Ok(work.freed)
+                    Ok((work.path.clone(), work.kind, work.freed))
                 }
                 Err(reason) => {
                     send(Event::Refused(work.path.clone(), reason.clone()));
@@ -367,8 +371,7 @@ impl Worker {
             return self.refuse(work, reason);
         }
         self.boot |= generation(work);
-        self.items += 1;
-        self.claimed += work.freed;
+        self.took(work.path.clone(), work.kind, work.freed);
         let round = |value: f64| (value * 1e4).round() / 10.0;
         self.send(Event::Done(
             work.path.clone(),
@@ -403,10 +406,27 @@ impl Worker {
             return;
         }
         let round = |value: f64| (value * 100.0).round() / 100.0;
+        let mut kinds: HashMap<&str, u64> = HashMap::new();
+        let mut segments: HashMap<&str, u64> = HashMap::new();
+        for (_, kind, freed) in &self.taken {
+            *kinds.entry(kind.name()).or_insert(0) += 1;
+            *segments.entry(kind.key()).or_insert(0) += freed;
+        }
+        let segment = segments
+            .iter()
+            .max_by_key(|(key, bytes)| (**bytes, *key))
+            .map_or("dead", |(key, _)| *key);
+        let taken: serde_json::Map<String, Value> = self
+            .taken
+            .iter()
+            .map(|(path, _, freed)| (path.clone(), json!(freed)))
+            .collect();
         let summary = json!({
             "at": self.started as i64,
             "ended": sys::now(),
             "stage": "sweep",
+            "segment": segment,
+            "kinds": kinds,
             "status": status,
             "items": self.items,
             "claimed": self.claimed,
@@ -416,7 +436,9 @@ impl Worker {
             "seconds": round(sys::now() - self.started),
             "rate": (self.rate / (1u64 << 20) as f64).round(),
             "collector": report,
+            "taken": taken,
         });
+        self.taken.clear();
         self.items = 0;
         self.claimed = 0;
         self.send(Event::Closed(summary));
@@ -440,6 +462,7 @@ pub fn run(commands: Receiver<Command>, events: Sender<Event>, wake: i32, round:
         items: 0,
         claimed: 0,
         refusals: Vec::new(),
+        taken: Vec::new(),
         free: 0,
         shrinking: Vec::new(),
     };
