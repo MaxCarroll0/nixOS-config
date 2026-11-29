@@ -328,6 +328,10 @@
           }).config.system.build.isoImage;
       };
 
+      devShells.x86_64-linux.default = (pkgsFor "x86_64-linux").mkShell {
+        inputsFrom = [ self.packages.x86_64-linux.disk-ledger ];
+      };
+
       packages.aarch64-linux = lib.mapAttrs' (
         name: module:
         lib.nameValuePair "${name}-image"
