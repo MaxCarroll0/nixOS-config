@@ -234,11 +234,9 @@
   };
 
   systemd.services.nix-daemon.serviceConfig = {
-    CPUQuota = "1200%";
     CPUWeight = 20;
     IOWeight = 50;
     Nice = 10;
-    MemoryHigh = "4G";
   };
 
   systemd.slices.user.sliceConfig.MemoryLow = "4G";
