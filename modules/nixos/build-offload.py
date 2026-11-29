@@ -301,8 +301,14 @@ class Offload:
             if [builder["host"] for builder in builders] != self.serving:
                 self.stop_child()
             if not builders:
-                if self.usable(asleep, system, features) and self.announce_once("unreachable"):
-                    self.notify("1;31", "no builder reachable: building locally until one answers")
+                if worthwhile and self.usable(asleep, system, features):
+                    if self.announce_once("deferred"):
+                        self.notify(
+                            "1;33",
+                            "no builder reachable: deferring builds until one answers (--option builders '' builds here)",
+                        )
+                    self.answer("postpone")
+                    continue
                 self.answer("decline")
                 continue
             if not self.child:
