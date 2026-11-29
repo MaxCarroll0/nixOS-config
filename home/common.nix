@@ -312,6 +312,8 @@ in
     enable = true;
     defaultApplications = {
       "application/epub+zip" = "emacs.desktop";
+      "application/zip" = "org.kde.ark.desktop";
+      "application/x-zip-compressed" = "org.kde.ark.desktop";
       "x-scheme-handler/claude-cli" = "claude-code-url-handler.desktop";
       "text/html" = "chromium-browser.desktop";
       "x-scheme-handler/http" = "chromium-browser.desktop";
