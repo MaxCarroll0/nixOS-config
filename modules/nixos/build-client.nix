@@ -278,7 +278,7 @@ in
     remoteOnly = lib.mkOption {
       type = lib.types.listOf lib.types.str;
       default = [ ];
-      description = "Package names (without version) never built here: while no builder answers they wait instead. big-parallel derivations always wait.";
+      description = "Package names, without version, that wait for a builder instead of building here; big-parallel derivations always wait.";
     };
 
     localGraceMinutes = lib.mkOption {
