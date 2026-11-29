@@ -3,6 +3,7 @@
 import fcntl
 import json
 import os
+import re
 import struct
 import subprocess
 import sys
@@ -99,6 +100,11 @@ def offloadable(drv):
     except OSError:
         return False
     return not any(marker in content for marker in LOCAL_ONLY)
+
+
+def remote_only(drv, features, packages):
+    name = os.path.basename(drv)[33:].removesuffix(".drv")
+    return "big-parallel" in features or re.split(r"-(?=\d)", name, maxsplit=1)[0] in packages
 
 
 def detached(argv):
@@ -301,14 +307,20 @@ class Offload:
             if [builder["host"] for builder in builders] != self.serving:
                 self.stop_child()
             if not builders:
-                if worthwhile and self.usable(asleep, system, features):
+                if (
+                    worthwhile
+                    and self.usable(asleep, system, features)
+                    and remote_only(drv, features, self.config["remoteOnly"])
+                ):
                     if self.announce_once("deferred"):
                         self.notify(
                             "1;33",
-                            "no builder reachable: deferring builds until one answers (--option builders '' builds here)",
+                            "no builder reachable: deferring remote-only builds until one answers (--option builders '' builds here)",
                         )
                     self.answer("postpone")
                     continue
+                if self.usable(asleep, system, features) and self.announce_once("unreachable"):
+                    self.notify("1;31", "no builder reachable: building locally until one answers")
                 self.answer("decline")
                 continue
             if not self.child:

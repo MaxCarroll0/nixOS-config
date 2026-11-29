@@ -115,6 +115,7 @@ let
       wakeSeconds = 60;
       leaseSeconds = 300;
       source = "/etc/nix/machines";
+      inherit (cfg) remoteOnly;
       managed = "@${machinesFile}";
       builders = map (b: {
         inherit (b) host systems;
@@ -272,6 +273,12 @@ in
       type = lib.types.attrsOf (lib.types.submodule builderModule);
       default = { };
       description = "Builders to offload to, keyed by hostname.";
+    };
+
+    remoteOnly = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [ ];
+      description = "Package names (without version) never built here: while no builder answers they wait instead. big-parallel derivations always wait.";
     };
 
     localGraceMinutes = lib.mkOption {

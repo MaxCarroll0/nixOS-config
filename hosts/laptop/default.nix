@@ -218,6 +218,7 @@
 
   local.build.client = {
     enable = true;
+    remoteOnly = [ "quickshell" ];
     builders.desktopnew = {
       wakePeer = "desktopnew";
       user = "nixremote";
