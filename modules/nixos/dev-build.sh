@@ -54,8 +54,17 @@ while true; do
 done
 
 if [ -z "$root" ]; then
-  root=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
+  root=$PWD
+  while [ "$root" != / ] && [ ! -e "$root/flake.nix" ] && [ ! -e "$root/shell.nix" ]; do
+    root=$(dirname "$root")
+  done
+  [ "$root" = / ] && root=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
 fi
+root=$(realpath "$root")
+case "$PWD/" in
+  "$root"/*) here=${PWD#"$root"} here=${here#/} ;;
+  *) here="" ;;
+esac
 project=$(basename "$root")
 record="$state/$project"
 target="$remoteRoot/$project"
@@ -105,8 +114,11 @@ recordArtefacts() {
 
 enterCommand() {
   local dir=$1 command=$2 profileLink=$3
+  [ -n "$here" ] && command="cd $(printf %q "$here") && $command"
   if [ -e "$dir/flake.nix" ]; then
-    printf 'nix develop %s -c bash -c %q\n' "${profileLink:+--profile $profileLink}" "$command"
+    local flake=.
+    git -C "$dir" rev-parse --is-inside-work-tree >/dev/null 2>&1 || flake=path:.
+    printf 'nix develop %s %s -c bash -c %q\n' "$flake" "${profileLink:+--profile $profileLink}" "$command"
   elif [ -e "$dir/shell.nix" ] || [ -e "$dir/default.nix" ]; then
     printf 'nix-shell %s --run %q\n' "${profileLink:+--add-root $profileLink --indirect}" "$command"
   else
