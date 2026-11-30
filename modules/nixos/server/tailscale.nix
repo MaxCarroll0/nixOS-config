@@ -31,6 +31,13 @@ in
       description = "LAN subnets this host routes for the tailnet.";
     };
 
+    acceptRoutes = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [ ];
+      example = [ "10.77.0.1/32" ];
+      description = "Subnet routes this host uses from other nodes; empty disables accept-routes.";
+    };
+
     authKeySecret = lib.mkOption {
       type = lib.types.nullOr lib.types.str;
       default = null;
@@ -48,20 +55,32 @@ in
           enable = true;
           inherit (cfg) port;
           openFirewall = true;
-          useRoutingFeatures = if cfg.advertiseRoutes == [ ] then "none" else "server";
+          useRoutingFeatures =
+            if cfg.advertiseRoutes != [ ] && cfg.acceptRoutes != [ ] then
+              "both"
+            else if cfg.advertiseRoutes != [ ] then
+              "server"
+            else if cfg.acceptRoutes != [ ] then
+              "client"
+            else
+              "none";
           # wg-quick's redirect captures MagicDNS at 100.100.100.100; use the tunnel resolver instead.
-          extraUpFlags =
-            [ "--accept-dns=false" ]
-            ++ lib.optional cfg.ssh "--ssh"
-            ++ lib.optional (
-              cfg.advertiseRoutes != [ ]
-            ) "--advertise-routes=${lib.concatStringsSep "," cfg.advertiseRoutes}";
-          extraSetFlags =
-            [ "--accept-dns=false" ]
-            ++ lib.optional cfg.ssh "--ssh"
-            ++ lib.optional (
-              cfg.advertiseRoutes != [ ]
-            ) "--advertise-routes=${lib.concatStringsSep "," cfg.advertiseRoutes}";
+          extraUpFlags = [
+            "--accept-dns=false"
+          ]
+          ++ lib.optional cfg.ssh "--ssh"
+          ++ lib.optional (cfg.acceptRoutes != [ ]) "--accept-routes"
+          ++ lib.optional (
+            cfg.advertiseRoutes != [ ]
+          ) "--advertise-routes=${lib.concatStringsSep "," cfg.advertiseRoutes}";
+          extraSetFlags = [
+            "--accept-dns=false"
+          ]
+          ++ lib.optional cfg.ssh "--ssh"
+          ++ lib.optional (cfg.acceptRoutes != [ ]) "--accept-routes"
+          ++ lib.optional (
+            cfg.advertiseRoutes != [ ]
+          ) "--advertise-routes=${lib.concatStringsSep "," cfg.advertiseRoutes}";
         };
 
         # Use native nftables backend.

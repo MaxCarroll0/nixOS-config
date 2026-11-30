@@ -17,8 +17,11 @@
     ];
   };
 
+  esp-waker.tailscale = "100.117.94.103";
+
   pi = {
     tailscale = "100.117.13.66";
+    serviceAddress = "10.77.0.1";
     systems = [ "aarch64-linux" ];
   };
 

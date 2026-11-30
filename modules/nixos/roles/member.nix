@@ -15,6 +15,8 @@
     ../monitoring
   ];
 
+  networking.hosts.${facts.esp-waker.tailscale} = [ "esp-waker" ];
+
   networking.hosts.${facts.pi.tailscale} = [
     "observatory"
     "grafana"
@@ -38,6 +40,7 @@
     enable = true;
     ssh = true;
     authKeySecret = "tailscale-auth-key";
+    acceptRoutes = [ "${facts.pi.serviceAddress}/32" ];
   };
 
   users.users.max.openssh.authorizedKeys.keyFiles = [ ../../../keys/max.pub ];
