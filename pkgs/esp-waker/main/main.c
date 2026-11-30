@@ -71,6 +71,7 @@ void wireguardif_rx_dst_hook(uint32_t dst_nbo) {
 static bool drilling(void) { return now_ms() < drill_until_ms; }
 
 static bool pi_sensed(void) { return gpio_get_level(SENSE_PIN) == 1; }
+static bool wake_line(void) { return gpio_get_level(WAKE_PIN) == 1; }
 
 static bool pi_up(void) { return !drilling() && (pi_online || pi_sensed()); }
 
@@ -208,9 +209,10 @@ static esp_err_t health_get(httpd_req_t *req) {
     char body[256];
     snprintf(body, sizeof(body),
              "{\"uptime_s\":%lld,\"rssi\":%d,\"pi_online\":%s,\"pi_sense\":%s,\"route\":%s,\"vip_packets\":%u,"
-             "\"drill_s\":%lld}\n",
+             "\"drill_s\":%lld,\"wake_line\":%s}\n",
              now_ms() / 1000, rssi(), pi_online ? "true" : "false", pi_sensed() ? "true" : "false",
-             ml->routes_enabled ? "true" : "false", atomic_load(&vip_packets), drill_left_s());
+             ml->routes_enabled ? "true" : "false", atomic_load(&vip_packets), drill_left_s(),
+             wake_line() ? "true" : "false");
     httpd_resp_set_type(req, "application/json");
     return httpd_resp_sendstr(req, body);
 }
@@ -224,13 +226,14 @@ static esp_err_t metrics_get(httpd_req_t *req) {
              "esp_waker_free_heap_bytes %lu\n"
              "esp_waker_pi_online %d\n"
              "esp_waker_pi_sense %d\n"
+             "esp_waker_wake_line %d\n"
              "esp_waker_route_advertised %d\n"
              "esp_waker_drill_seconds %lld\n"
              "esp_waker_vip_packets_total %u\n"
              "esp_waker_pi_pulses_total %lu\n"
              "esp_waker_drill_pulses_total %lu\n"
              "esp_waker_magic_packets_total %lu\n",
-             now_ms() / 1000, rssi(), (unsigned long)esp_get_free_heap_size(), pi_online, pi_sensed(),
+             now_ms() / 1000, rssi(), (unsigned long)esp_get_free_heap_size(), pi_online, pi_sensed(), wake_line(),
              ml->routes_enabled, drill_left_s(), atomic_load(&vip_packets), (unsigned long)pulses,
              (unsigned long)drill_pulses, (unsigned long)magic_packets);
     httpd_resp_set_type(req, "text/plain; version=0.0.4");
@@ -320,7 +323,7 @@ static bool load_secrets(void) {
 
 static void pins_init(void) {
     gpio_set_level(WAKE_PIN, 1);
-    gpio_config_t wake = {.pin_bit_mask = 1ULL << WAKE_PIN, .mode = GPIO_MODE_OUTPUT_OD};
+    gpio_config_t wake = {.pin_bit_mask = 1ULL << WAKE_PIN, .mode = GPIO_MODE_INPUT_OUTPUT_OD, .pull_down_en = 1};
     ESP_ERROR_CHECK(gpio_config(&wake));
     gpio_set_level(WAKE_PIN, 1);
     gpio_config_t sense = {.pin_bit_mask = 1ULL << SENSE_PIN, .mode = GPIO_MODE_INPUT, .pull_down_en = 1};
