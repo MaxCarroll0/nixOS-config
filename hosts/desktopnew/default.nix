@@ -96,6 +96,8 @@ in
 
   boot.extraModprobeConfig = "options it87 force_id=0x8733";
 
+  local.monitoring.fleetCache.writeTo = facts.laptop.tailscale;
+
   local.monitoring.sensorNames = {
     "zenpower:power1" = "CPU cores";
     "zenpower:power2" = "CPU SoC";

@@ -63,6 +63,8 @@
   environment.sessionVariables.LIBVA_DRIVER_NAME = "iHD";
 
   local.monitoring = {
+    fleetCache.enable = true;
+
     sensorNames = {
       "coretemp:temp1" = "CPU package";
       "nvme:temp1" = "NVMe";

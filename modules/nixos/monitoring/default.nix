@@ -23,6 +23,7 @@ let
   hiresPort = 9090;
   longtermPort = 9091;
   powerStatePort = 9093;
+  fleetCachePort = 9095;
 
   vmScrapeConfig = yaml.generate "vm-scrape.yml" {
     global = {
@@ -346,6 +347,17 @@ in
       };
     };
 
+    fleetCache = {
+      enable = lib.mkEnableOption "a short-lived local copy of fleet metrics that serves the Fleet tab while the pi is down";
+
+      writeTo = lib.mkOption {
+        type = lib.types.nullOr lib.types.str;
+        default = if cfg.fleetCache.enable then "127.0.0.1" else null;
+        defaultText = lib.literalExpression ''if fleetCache.enable then "127.0.0.1" else null'';
+        description = "Address of the fleet cache this host's vmagent also writes to; default the local cache if enabled, else none.";
+      };
+    };
+
     retention = {
       hires = lib.mkOption {
         type = lib.types.str;
@@ -522,7 +534,10 @@ in
         extraArgs = [
           "-remoteWrite.maxDiskUsagePerURL=2GB"
           "-remoteWrite.flushInterval=5s"
-        ];
+        ]
+        ++ lib.optional (
+          cfg.fleetCache.writeTo != null
+        ) "-remoteWrite.url=http://${cfg.fleetCache.writeTo}:${toString fleetCachePort}/api/v1/write";
         prometheusConfig = {
           global = {
             scrape_interval = "1s";
@@ -567,6 +582,42 @@ in
       };
 
       systemd.services.prometheus-node-exporter.serviceConfig.SupplementaryGroups = [ "powermon" ];
+    })
+
+    (lib.mkIf cfg.fleetCache.enable {
+      systemd.services.victoriametrics-fleet-cache = {
+        description = "VictoriaMetrics fleet cache";
+        wantedBy = [ "multi-user.target" ];
+        after = [ "network.target" ];
+        serviceConfig = {
+          ExecStart = lib.concatStringsSep " " [
+            "${pkgs.victoriametrics}/bin/victoria-metrics"
+            "-httpListenAddr=:${toString fleetCachePort}"
+            "-retentionPeriod=2d"
+            "-dedup.minScrapeInterval=1ms"
+            "-search.maxStalenessInterval=2h"
+            "-storageDataPath=/var/lib/victoriametrics-fleet-cache"
+          ];
+          DynamicUser = true;
+          StateDirectory = "victoriametrics-fleet-cache";
+          Restart = "always";
+          RestartSec = "10s";
+          Nice = 10;
+        };
+      };
+
+      services.vmalert.instances.fleet-cache = {
+        enable = true;
+        settings = {
+          "httpListenAddr" = "127.0.0.1:8882";
+          "datasource.url" = "http://127.0.0.1:${toString fleetCachePort}";
+          "remoteWrite.url" = "http://127.0.0.1:${toString fleetCachePort}";
+          "notifier.blackhole" = true;
+        };
+        rules.groups = rules.cache instanceName;
+      };
+
+      networking.firewall.interfaces.tailscale0.allowedTCPPorts = [ fleetCachePort ];
     })
 
     (lib.mkIf cfg.server.enable {
