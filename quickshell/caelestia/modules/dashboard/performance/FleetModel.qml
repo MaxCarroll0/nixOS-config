@@ -10,6 +10,11 @@ Item {
     property string repo: "https://github.com/MaxCarroll0/nixOS-config"
     readonly property real liveRetention: 7 * 86400 - 3600
     readonly property var hosts: ["pi", "laptop", "desktopnew"]
+    readonly property var wakers: Object.keys(fleetFacts.wakes).filter(name => fleetFacts.wakes[name].some(host => root.hosts.includes(host)))
+
+    FleetFacts {
+        id: fleetFacts
+    }
     readonly property var tunnelOwners: ({
             "desktopnew/proton-mc": "mc-server"
         })

@@ -68,7 +68,7 @@ Item {
     readonly property var hovered: pointer ? hit(pointer) : null
 
     property var order: []
-    property var raised: []
+    property var raised: fleet.wakers
     property var dragging: null
     property var emitted: ({})
 
@@ -1695,10 +1695,10 @@ Item {
             try {
                 const saved = JSON.parse(text());
                 root.order = Array.isArray(saved) ? saved : saved.order ?? [];
-                root.raised = Array.isArray(saved) ? [] : saved.top ?? [];
+                root.raised = Array.isArray(saved) ? fleet.wakers : saved.top ?? fleet.wakers;
             } catch (error) {
                 root.order = [];
-                root.raised = [];
+                root.raised = fleet.wakers;
             }
         }
     }

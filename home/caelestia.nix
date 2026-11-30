@@ -12,6 +12,17 @@ let
   cfg = config.local.wm;
   system = pkgs.stdenv.hostPlatform.system;
   hyprland = inputs.hyprland.packages.${system}.hyprland;
+  facts = import ../hosts/facts.nix;
+
+  fleetFacts = pkgs.writeText "FleetFacts.qml" ''
+    import QtQuick
+
+    QtObject {
+        readonly property var wakes: (${
+          builtins.toJSON (lib.mapAttrs (_: host: host.wakes) (lib.filterAttrs (_: host: host ? wakes) facts))
+        })
+    }
+  '';
 
   cli = inputs.caelestia-shell.inputs.caelestia-cli.packages.${system}.default.overrideAttrs (old: {
     postInstall =
@@ -38,6 +49,7 @@ let
           ++ cfg.caelestia.patches;
         postPatch = (old.postPatch or "") + ''
           cp -r --no-preserve=mode ${../quickshell/caelestia}/. .
+          cp --no-preserve=mode ${fleetFacts} modules/dashboard/performance/FleetFacts.qml
           sed -i 's/flickableDirection: Flickable.HorizontalFlick/&\n            interactive: false/' modules/dashboard/Content.qml
           sed -i 's/screenState.launcher || screenState.session ? WlrKeyboardFocus.OnDemand/screenState.launcher || screenState.session || screenState.dashboard ? WlrKeyboardFocus.OnDemand/' modules/drawers/ContentWindow.qml
         '';
