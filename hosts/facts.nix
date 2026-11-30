@@ -3,6 +3,7 @@
 {
   laptop = {
     tailscale = "100.112.109.20";
+    standby = true;
     systems = [ "x86_64-linux" ];
   };
 
@@ -10,6 +11,7 @@
     mac = "b4:2e:99:92:d6:18";
     interface = "enp5s0";
     tailscale = "100.106.140.88";
+    standby = true;
     hostKey = "c3NoLWVkMjU1MTkgQUFBQUMzTnphQzFsWkRJMU5URTVBQUFBSUVobFMzS3gzN25PaEU2bkFua1hnb0hVM0p3dEZMbVQxbUxiRkxjbUxYbDggcm9vdEBkZXNrdG9wCg==";
     systems = [
       "x86_64-linux"
