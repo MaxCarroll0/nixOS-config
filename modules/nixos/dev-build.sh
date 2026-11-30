@@ -53,6 +53,13 @@ while true; do
   esac
 done
 
+if [ -n "${CLAUDECODE:-}" ]; then
+  if [ "$where" != auto ] || [ "$action" = forget ] || [ -n "${DEV_BUILD_THRESHOLD:-}" ]; then
+    echo "dev-build: agents do not choose where a build runs; drop --local, --remote, forget, DEV_BUILD_WHERE and DEV_BUILD_THRESHOLD" >&2
+    exit 2
+  fi
+fi
+
 if [ -z "$root" ]; then
   root=$PWD
   while [ "$root" != / ] && [ ! -e "$root/flake.nix" ] && [ ! -e "$root/shell.nix" ]; do
