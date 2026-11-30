@@ -30,8 +30,8 @@ let
     _build/
     dist-newstyle/
     node_modules/
-    result
-    result-*
+    /result
+    /result-*
     target/
     *.log
     .dev-build-*
