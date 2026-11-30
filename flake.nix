@@ -84,6 +84,13 @@
 
     # No nixpkgs follows: its cached kernel is keyed to its own revision.
     nixos-raspberrypi.url = "github:nvmd/nixos-raspberrypi/main";
+
+    esp-dev.url = "github:mirrexagon/nixpkgs-esp-dev";
+
+    microlink = {
+      url = "github:Csontikka/microlink";
+      flake = false;
+    };
   };
 
   nixConfig = {
@@ -295,13 +302,16 @@
               inherit lib;
               variant = "stock";
             };
-            x86_64-linux.build-offload = (pkgsFor "x86_64-linux").runCommand "build-offload-test" {
-              nativeBuildInputs = [ (pkgsFor "x86_64-linux").python3 ];
-            } ''
-              python3 ${./tests/build-offload.py} ${./modules/nixos}
-              python3 ${./tests/nix-observer-wake.py} ${./modules/nixos}
-              touch $out
-            '';
+            x86_64-linux.build-offload =
+              (pkgsFor "x86_64-linux").runCommand "build-offload-test"
+                {
+                  nativeBuildInputs = [ (pkgsFor "x86_64-linux").python3 ];
+                }
+                ''
+                  python3 ${./tests/build-offload.py} ${./modules/nixos}
+                  python3 ${./tests/nix-observer-wake.py} ${./modules/nixos}
+                  touch $out
+                '';
           };
 
       packages.x86_64-linux = {
@@ -312,6 +322,15 @@
         bookshelf = inputs.bookshelf.packages.x86_64-linux.default;
 
         disk-ledger = (pkgsFor "x86_64-linux").callPackage ./pkgs/disk-ledger.nix { };
+
+        esp-waker = (pkgsFor "x86_64-linux").callPackage ./pkgs/esp-waker {
+          esp-idf = inputs.esp-dev.packages.x86_64-linux.esp-idf-esp32s3;
+          inherit (inputs) microlink;
+          piIp = facts.pi.tailscale;
+          vip = facts.pi.serviceAddress;
+          desktopMac = facts.desktopnew.mac;
+          ssid = self.nixosConfigurations.pi.config.local.wifi.ssid;
+        };
 
         installer-iso =
           (lib.nixosSystem {

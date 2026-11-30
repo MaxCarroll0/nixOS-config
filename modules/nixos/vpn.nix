@@ -67,8 +67,12 @@ let
       serviceConfig = {
         Type = "oneshot";
         RemainAfterExit = true;
-        ExecStart = "${pkgs.iproute2}/bin/ip rule add to 100.64.0.0/10 lookup 52 priority 5207";
-        ExecStop = "-${pkgs.iproute2}/bin/ip rule del to 100.64.0.0/10 lookup 52 priority 5207";
+        ExecStart = map (
+          prefix: "${pkgs.iproute2}/bin/ip rule add to ${prefix} lookup 52 priority 5207"
+        ) cfg.tailnetPrefixes;
+        ExecStop = map (
+          prefix: "-${pkgs.iproute2}/bin/ip rule del to ${prefix} lookup 52 priority 5207"
+        ) cfg.tailnetPrefixes;
       };
     };
   };
@@ -110,22 +114,41 @@ let
       iputils
       nftables
     ];
-    text = builtins.replaceStrings [ "@bypassResolvConf@" "@countries@" "@pool@" "@secure@" "@p2p@" "@disableTable@" "@disableRules@" "@interface@" "@usernameFile@" "@passwordFile@" "@novpnGid@" "@healthProbe@" "@moderateNat@" "@serverFile@" ] [
-      "${bypassResolvConf}"
-      "${lib.concatStringsSep "," selection.countries}"
-      "${toString selection.poolSize}"
-      "${lib.boolToString selection.secureCore}"
-      "${lib.boolToString selection.p2p}"
-      "${disableTable}"
-      "${disableRules}"
-      "${cfg.interface}"
-      "${config.sops.secrets.${cfg.usernameSecret}.path}"
-      "${config.sops.secrets.${cfg.passwordSecret}.path}"
-      "${toString novpnGid}"
-      "${cfg.healthProbe}"
-      "${lib.optionalString cfg.moderateNat "-moderate-nat "}"
-      "${serverFile}"
-    ] (builtins.readFile ./vpn-switch.sh);
+    text =
+      builtins.replaceStrings
+        [
+          "@bypassResolvConf@"
+          "@countries@"
+          "@pool@"
+          "@secure@"
+          "@p2p@"
+          "@disableTable@"
+          "@disableRules@"
+          "@interface@"
+          "@usernameFile@"
+          "@passwordFile@"
+          "@novpnGid@"
+          "@healthProbe@"
+          "@moderateNat@"
+          "@serverFile@"
+        ]
+        [
+          "${bypassResolvConf}"
+          "${lib.concatStringsSep "," selection.countries}"
+          "${toString selection.poolSize}"
+          "${lib.boolToString selection.secureCore}"
+          "${lib.boolToString selection.p2p}"
+          "${disableTable}"
+          "${disableRules}"
+          "${cfg.interface}"
+          "${config.sops.secrets.${cfg.usernameSecret}.path}"
+          "${config.sops.secrets.${cfg.passwordSecret}.path}"
+          "${toString novpnGid}"
+          "${cfg.healthProbe}"
+          "${lib.optionalString cfg.moderateNat "-moderate-nat "}"
+          "${serverFile}"
+        ]
+        (builtins.readFile ./vpn-switch.sh);
   };
 
   vpnStatus = pkgs.writeShellApplication {
@@ -278,6 +301,13 @@ in
     type = lib.types.str;
     default = "proton";
     description = "Name of the WireGuard interface carrying the tunnel; default proton.";
+  };
+
+  options.local.vpn.tailnetPrefixes = lib.mkOption {
+    type = lib.types.listOf lib.types.str;
+    default = [ "100.64.0.0/10" ] ++ config.local.server.tailscale.acceptRoutes or [ ];
+    defaultText = lib.literalExpression ''[ "100.64.0.0/10" ] ++ config.local.server.tailscale.acceptRoutes'';
+    description = "Destination prefixes routed through tailscale ahead of the tunnel; default the tailnet range and accepted routes.";
   };
 
   options.local.vpn.enable = lib.mkOption {

@@ -14,11 +14,16 @@ let
 
   selfName = config.networking.hostName;
 
-  onTailnet = lib.filterAttrs (_: f: f ? tailscale) facts;
+  onTailnet = lib.filterAttrs (_: f: f ? tailscale && !(f ? wakes)) facts;
+  wakersFor =
+    name:
+    lib.mapAttrsToList (_: w: w.tailscale) (
+      lib.filterAttrs (_: w: lib.elem name (w.wakes or [ ])) facts
+    );
   tailnetNames = lib.mapAttrs (_: f: f.tailscale or f.tailnetAddress) (
     lib.filterAttrs (_: f: f ? tailscale || f ? tailnetAddress) facts
   );
-  wakeable = lib.filterAttrs (name: f: name != selfName && f ? mac) facts;
+  wakeable = lib.filterAttrs (name: f: name != selfName && (f ? mac || wakersFor name != [ ])) facts;
 
   editSecrets = pkgs.writeShellApplication {
     name = "edit-secrets";
@@ -80,7 +85,11 @@ in
     };
 
     local.wake = {
-      peers = lib.mapAttrs (_: f: { mac = lib.mkDefault f.mac; }) wakeable;
+      peers = lib.mapAttrs (name: f: {
+        mac = lib.mkDefault (f.mac or null);
+        wakers = wakersFor name;
+        timeoutSeconds = lib.mkDefault (f.bootSeconds or 90);
+      }) wakeable;
       relays = lib.mapAttrs (_: f: f.tailscale) (lib.filterAttrs (name: _: name != selfName) onTailnet);
     };
     boot.loader.grub.enable = lib.mkDefault true;

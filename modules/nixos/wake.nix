@@ -13,6 +13,7 @@ let
   peerCase = name: p: /* bash */ ''
     ${name})
       mac="${toString (p.mac or "")}"
+      wakers="${toString p.wakers}"
       bcast="${toString (p.broadcast or "")}"
       unlockPort="${toString p.unlockPort}"
       passFile="${toString (if p.passphraseFile == null then "" else p.passphraseFile)}"
@@ -27,16 +28,21 @@ let
       netcat-openbsd
       iputils
       wol
+      curl
       openssh
       coreutils
       gnugrep
       iproute2
       tailscale
     ];
-    text = builtins.replaceStrings [ "@peers@" "@relays@" ] [
-      (lib.concatStrings (lib.mapAttrsToList peerCase cfg.peers))
-      (lib.escapeShellArgs (lib.mapAttrsToList (name: address: "${name}=${address}") cfg.relays))
-    ] (builtins.readFile ./wake-peer.sh);
+    text =
+      builtins.replaceStrings
+        [ "@peers@" "@relays@" ]
+        [
+          (lib.concatStrings (lib.mapAttrsToList peerCase cfg.peers))
+          (lib.escapeShellArgs (lib.mapAttrsToList (name: address: "${name}=${address}") cfg.relays))
+        ]
+        (builtins.readFile ./wake-peer.sh);
   };
 in
 
@@ -62,6 +68,11 @@ in
               type = lib.types.nullOr lib.types.str;
               default = null;
               description = "Optional LAN address; only needed for the initrd unlock probe.";
+            };
+            wakers = lib.mkOption {
+              type = lib.types.listOf lib.types.str;
+              default = [ ];
+              description = "Addresses of waker devices asked over HTTP to wake this peer before any magic packet.";
             };
             unlockPort = lib.mkOption {
               type = lib.types.port;

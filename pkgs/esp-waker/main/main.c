@@ -1,0 +1,384 @@
+// esp-waker: tailnet node that wakes the pi (GPIO3 pulse) and desktopnew (magic packet).
+
+#include <stdatomic.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "driver/gpio.h"
+#include "esp_event.h"
+#include "esp_http_server.h"
+#include "esp_log.h"
+#include "esp_netif.h"
+#include "esp_system.h"
+#include "esp_timer.h"
+#include "esp_wifi.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/event_groups.h"
+#include "freertos/task.h"
+#include "lwip/sockets.h"
+#include "nvs.h"
+#include "nvs_flash.h"
+
+#include "microlink.h"
+#include "microlink_internal.h"
+
+static const char *TAG = "waker";
+
+#define WAKE_PIN GPIO_NUM_4
+#define SENSE_PIN GPIO_NUM_5
+#define PULSE_MS 200
+#define AUTO_PULSE_GAP_MS 60000
+#define MANUAL_PULSE_GAP_MS 5000
+#define ADVERTISE_AFTER_OFFLINE_MS 5000
+#define WITHDRAW_AFTER_ONLINE_MS 15000
+#define DISCONNECTED_RESTART_MS (10 * 60 * 1000)
+#define MAX_DRILL_S 600
+
+static char wifi_ssid[33];
+static char wifi_psk[65];
+static char ts_key[128];
+
+static EventGroupHandle_t wifi_events;
+#define WIFI_UP BIT0
+
+static microlink_t *ml;
+static uint32_t pi_ip;
+static uint32_t vip_nbo;
+static uint8_t desktop_mac[6];
+
+static atomic_uint vip_packets;
+static atomic_bool wake_wanted;
+static uint32_t pulses;
+static uint32_t drill_pulses;
+static uint32_t magic_packets;
+static int64_t last_pulse_ms = -AUTO_PULSE_GAP_MS;
+static int64_t drill_until_ms;
+static bool pi_online;
+static bool pi_known;
+static int64_t pi_state_since_ms;
+static SemaphoreHandle_t pulse_lock;
+
+static int64_t now_ms(void) { return esp_timer_get_time() / 1000; }
+
+void wireguardif_rx_dst_hook(uint32_t dst_nbo) {
+    if (dst_nbo == vip_nbo) {
+        atomic_fetch_add(&vip_packets, 1);
+        atomic_store(&wake_wanted, true);
+    }
+}
+
+static bool drilling(void) { return now_ms() < drill_until_ms; }
+
+static bool pi_sensed(void) { return gpio_get_level(SENSE_PIN) == 1; }
+
+static bool pi_up(void) { return !drilling() && (pi_online || pi_sensed()); }
+
+static bool pulse_pi(int64_t min_gap_ms) {
+    xSemaphoreTake(pulse_lock, portMAX_DELAY);
+    bool fire = now_ms() - last_pulse_ms >= min_gap_ms;
+    if (fire) {
+        last_pulse_ms = now_ms();
+        if (drilling()) {
+            drill_pulses++;
+            ESP_LOGI(TAG, "drill pulse #%lu", (unsigned long)drill_pulses);
+        } else {
+            gpio_set_level(WAKE_PIN, 0);
+            vTaskDelay(pdMS_TO_TICKS(PULSE_MS));
+            gpio_set_level(WAKE_PIN, 1);
+            pulses++;
+            ESP_LOGI(TAG, "pi wake pulse #%lu", (unsigned long)pulses);
+        }
+    }
+    xSemaphoreGive(pulse_lock);
+    return fire;
+}
+
+static bool lan_broadcast(struct in_addr *out, struct in_addr *self) {
+    esp_netif_t *sta = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
+    esp_netif_ip_info_t info;
+    if (!sta || esp_netif_get_ip_info(sta, &info) != ESP_OK || info.ip.addr == 0) return false;
+    out->s_addr = (info.ip.addr & info.netmask.addr) | ~info.netmask.addr;
+    self->s_addr = info.ip.addr;
+    return true;
+}
+
+static bool send_magic(const uint8_t mac[6]) {
+    uint8_t pkt[102];
+    memset(pkt, 0xff, 6);
+    for (int i = 0; i < 16; i++) memcpy(pkt + 6 + i * 6, mac, 6);
+
+    struct in_addr bcast, self;
+    if (!lan_broadcast(&bcast, &self)) return false;
+
+    int fd = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+    if (fd < 0) return false;
+    int on = 1;
+    setsockopt(fd, SOL_SOCKET, SO_BROADCAST, &on, sizeof(on));
+    struct sockaddr_in src = {.sin_family = AF_INET, .sin_addr = self};
+    bind(fd, (struct sockaddr *)&src, sizeof(src));
+
+    bool sent = true;
+    const uint16_t ports[] = {9, 7};
+    for (int i = 0; i < 2; i++) {
+        struct sockaddr_in dst = {.sin_family = AF_INET, .sin_port = htons(ports[i]), .sin_addr = bcast};
+        if (sendto(fd, pkt, sizeof(pkt), 0, (struct sockaddr *)&dst, sizeof(dst)) != sizeof(pkt)) sent = false;
+    }
+    close(fd);
+    if (sent) magic_packets++;
+    return sent;
+}
+
+static void refresh_pi_state(void) {
+    int n = microlink_get_peer_count(ml);
+    for (int i = 0; i < n; i++) {
+        microlink_peer_info_t info;
+        if (microlink_get_peer_info(ml, i, &info) != ESP_OK || info.vpn_ip != pi_ip) continue;
+        bool online = info.online && !drilling();
+        if (!pi_known || online != pi_online) {
+            ESP_LOGI(TAG, "pi %s", online ? "online" : "offline");
+            pi_online = online;
+            pi_state_since_ms = now_ms();
+        }
+        pi_known = true;
+        return;
+    }
+}
+
+static void steer_route(void) {
+    if (!pi_known) return;
+    int64_t held = now_ms() - pi_state_since_ms;
+    bool want = ml->routes_enabled;
+    if (!pi_online && held >= ADVERTISE_AFTER_OFFLINE_MS) want = true;
+    if (pi_online && held >= WITHDRAW_AFTER_ONLINE_MS) want = false;
+    if (want != ml->routes_enabled) {
+        ESP_LOGI(TAG, "%s %s", want ? "advertising" : "withdrawing", CONFIG_WAKER_VIP "/32");
+        ml->routes_enabled = want;
+    }
+}
+
+static void control_task(void *arg) {
+    int64_t disconnected_since = now_ms();
+    for (;;) {
+        vTaskDelay(pdMS_TO_TICKS(250));
+        if (microlink_is_connected(ml)) {
+            disconnected_since = now_ms();
+            refresh_pi_state();
+            steer_route();
+        } else if (now_ms() - disconnected_since > DISCONNECTED_RESTART_MS) {
+            ESP_LOGE(TAG, "tailnet down for 10 min, restarting");
+            esp_restart();
+        }
+        if (atomic_exchange(&wake_wanted, false) && !pi_up()) pulse_pi(AUTO_PULSE_GAP_MS);
+    }
+}
+
+static bool from_tailnet(httpd_req_t *req) {
+    struct sockaddr_storage local;
+    socklen_t len = sizeof(local);
+    int fd = httpd_req_to_sockfd(req);
+    if (getsockname(fd, (struct sockaddr *)&local, &len) != 0) return false;
+    uint32_t addr;
+    if (local.ss_family == AF_INET) {
+        addr = ((struct sockaddr_in *)&local)->sin_addr.s_addr;
+    } else if (local.ss_family == AF_INET6) {
+        const struct sockaddr_in6 *v6 = (struct sockaddr_in6 *)&local;
+        if (!IN6_IS_ADDR_V4MAPPED(&v6->sin6_addr)) return false;
+        addr = v6->sin6_addr.un.u32_addr[3];
+    } else {
+        return false;
+    }
+    return ntohl(addr) == microlink_get_vpn_ip(ml);
+}
+
+static esp_err_t refuse(httpd_req_t *req) {
+    httpd_resp_set_status(req, "403 Forbidden");
+    return httpd_resp_sendstr(req, "tailnet only\n");
+}
+
+static int rssi(void) {
+    wifi_ap_record_t ap;
+    return esp_wifi_sta_get_ap_info(&ap) == ESP_OK ? ap.rssi : 0;
+}
+
+static long long drill_left_s(void) { return drilling() ? (drill_until_ms - now_ms()) / 1000 : 0; }
+
+static esp_err_t health_get(httpd_req_t *req) {
+    if (!from_tailnet(req)) return refuse(req);
+    char body[256];
+    snprintf(body, sizeof(body),
+             "{\"uptime_s\":%lld,\"rssi\":%d,\"pi_online\":%s,\"pi_sense\":%s,\"route\":%s,\"vip_packets\":%u,"
+             "\"drill_s\":%lld}\n",
+             now_ms() / 1000, rssi(), pi_online ? "true" : "false", pi_sensed() ? "true" : "false",
+             ml->routes_enabled ? "true" : "false", atomic_load(&vip_packets), drill_left_s());
+    httpd_resp_set_type(req, "application/json");
+    return httpd_resp_sendstr(req, body);
+}
+
+static esp_err_t metrics_get(httpd_req_t *req) {
+    if (!from_tailnet(req)) return refuse(req);
+    char body[896];
+    snprintf(body, sizeof(body),
+             "esp_waker_uptime_seconds %lld\n"
+             "esp_waker_wifi_rssi_dbm %d\n"
+             "esp_waker_free_heap_bytes %lu\n"
+             "esp_waker_pi_online %d\n"
+             "esp_waker_pi_sense %d\n"
+             "esp_waker_route_advertised %d\n"
+             "esp_waker_drill_seconds %lld\n"
+             "esp_waker_vip_packets_total %u\n"
+             "esp_waker_pi_pulses_total %lu\n"
+             "esp_waker_drill_pulses_total %lu\n"
+             "esp_waker_magic_packets_total %lu\n",
+             now_ms() / 1000, rssi(), (unsigned long)esp_get_free_heap_size(), pi_online, pi_sensed(),
+             ml->routes_enabled, drill_left_s(), atomic_load(&vip_packets), (unsigned long)pulses,
+             (unsigned long)drill_pulses, (unsigned long)magic_packets);
+    httpd_resp_set_type(req, "text/plain; version=0.0.4");
+    return httpd_resp_sendstr(req, body);
+}
+
+static esp_err_t wake_pi_post(httpd_req_t *req) {
+    if (!from_tailnet(req)) return refuse(req);
+    if (pi_up()) return httpd_resp_sendstr(req, "up\n");
+    return httpd_resp_sendstr(req, pulse_pi(MANUAL_PULSE_GAP_MS) ? "pulsed\n" : "recently pulsed\n");
+}
+
+static esp_err_t wake_desktop_post(httpd_req_t *req) {
+    if (!from_tailnet(req)) return refuse(req);
+    if (send_magic(desktop_mac)) return httpd_resp_sendstr(req, "sent\n");
+    httpd_resp_set_status(req, "503 Service Unavailable");
+    return httpd_resp_sendstr(req, "no lan\n");
+}
+
+static esp_err_t drill_post(httpd_req_t *req) {
+    if (!from_tailnet(req)) return refuse(req);
+    char query[32], value[8];
+    int seconds = 60;
+    if (httpd_req_get_url_query_str(req, query, sizeof(query)) == ESP_OK &&
+        httpd_query_key_value(query, "seconds", value, sizeof(value)) == ESP_OK)
+        seconds = atoi(value);
+    if (seconds < 0) seconds = 0;
+    if (seconds > MAX_DRILL_S) seconds = MAX_DRILL_S;
+    drill_until_ms = now_ms() + seconds * 1000LL;
+    ESP_LOGI(TAG, "drill for %d s", seconds);
+    return httpd_resp_sendstr(req, "drilling\n");
+}
+
+static void http_start(void) {
+    httpd_config_t cfg = HTTPD_DEFAULT_CONFIG();
+    cfg.lru_purge_enable = true;
+    cfg.max_open_sockets = 4;
+    httpd_handle_t server;
+    ESP_ERROR_CHECK(httpd_start(&server, &cfg));
+    const httpd_uri_t uris[] = {
+        {.uri = "/health", .method = HTTP_GET, .handler = health_get},
+        {.uri = "/metrics", .method = HTTP_GET, .handler = metrics_get},
+        {.uri = "/wake/" CONFIG_WAKER_PI_NAME, .method = HTTP_POST, .handler = wake_pi_post},
+        {.uri = "/wake/" CONFIG_WAKER_DESKTOP_NAME, .method = HTTP_POST, .handler = wake_desktop_post},
+        {.uri = "/drill", .method = HTTP_POST, .handler = drill_post},
+    };
+    for (size_t i = 0; i < sizeof(uris) / sizeof(uris[0]); i++) httpd_register_uri_handler(server, &uris[i]);
+}
+
+static void wifi_event(void *arg, esp_event_base_t base, int32_t id, void *data) {
+    if (base == WIFI_EVENT && (id == WIFI_EVENT_STA_START || id == WIFI_EVENT_STA_DISCONNECTED)) {
+        xEventGroupClearBits(wifi_events, WIFI_UP);
+        esp_wifi_connect();
+    } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
+        xEventGroupSetBits(wifi_events, WIFI_UP);
+    }
+}
+
+static void wifi_start(void) {
+    wifi_events = xEventGroupCreate();
+    ESP_ERROR_CHECK(esp_netif_init());
+    ESP_ERROR_CHECK(esp_event_loop_create_default());
+    esp_netif_create_default_wifi_sta();
+    wifi_init_config_t init = WIFI_INIT_CONFIG_DEFAULT();
+    ESP_ERROR_CHECK(esp_wifi_init(&init));
+    ESP_ERROR_CHECK(esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, wifi_event, NULL));
+    ESP_ERROR_CHECK(esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, wifi_event, NULL));
+    wifi_config_t sta = {.sta = {.threshold.authmode = WIFI_AUTH_WPA2_PSK}};
+    strncpy((char *)sta.sta.ssid, wifi_ssid, sizeof(sta.sta.ssid) - 1);
+    strncpy((char *)sta.sta.password, wifi_psk, sizeof(sta.sta.password) - 1);
+    ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
+    ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &sta));
+    ESP_ERROR_CHECK(esp_wifi_start());
+    ESP_ERROR_CHECK(esp_wifi_set_ps(WIFI_PS_NONE));
+}
+
+static bool load_secrets(void) {
+    if (nvs_flash_init_partition("waker") != ESP_OK) return false;
+    nvs_handle_t h;
+    if (nvs_open_from_partition("waker", "waker", NVS_READONLY, &h) != ESP_OK) return false;
+    size_t a = sizeof(wifi_ssid), b = sizeof(wifi_psk), c = sizeof(ts_key);
+    bool ok = nvs_get_str(h, "ssid", wifi_ssid, &a) == ESP_OK && nvs_get_str(h, "psk", wifi_psk, &b) == ESP_OK &&
+              nvs_get_str(h, "tskey", ts_key, &c) == ESP_OK;
+    nvs_close(h);
+    return ok;
+}
+
+static void pins_init(void) {
+    gpio_set_level(WAKE_PIN, 1);
+    gpio_config_t wake = {.pin_bit_mask = 1ULL << WAKE_PIN, .mode = GPIO_MODE_OUTPUT_OD};
+    ESP_ERROR_CHECK(gpio_config(&wake));
+    gpio_set_level(WAKE_PIN, 1);
+    gpio_config_t sense = {.pin_bit_mask = 1ULL << SENSE_PIN, .mode = GPIO_MODE_INPUT, .pull_down_en = 1};
+    ESP_ERROR_CHECK(gpio_config(&sense));
+}
+
+static void parse_mac(const char *s, uint8_t out[6]) {
+    unsigned v[6] = {0};
+    sscanf(s, "%x:%x:%x:%x:%x:%x", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5]);
+    for (int i = 0; i < 6; i++) out[i] = (uint8_t)v[i];
+}
+
+void app_main(void) {
+    pins_init();
+    pulse_lock = xSemaphoreCreateMutex();
+
+    esp_err_t err = nvs_flash_init();
+    if (err == ESP_ERR_NVS_NO_FREE_PAGES || err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
+        ESP_ERROR_CHECK(nvs_flash_erase());
+        err = nvs_flash_init();
+    }
+    ESP_ERROR_CHECK(err);
+
+    if (!load_secrets()) {
+        ESP_LOGE(TAG, "no secrets in the waker partition; flash with esp-waker-flash");
+        return;
+    }
+
+    pi_ip = microlink_parse_ip(CONFIG_WAKER_PI_IP);
+    vip_nbo = htonl(microlink_parse_ip(CONFIG_WAKER_VIP));
+    parse_mac(CONFIG_WAKER_DESKTOP_MAC, desktop_mac);
+
+    wifi_start();
+    xEventGroupWaitBits(wifi_events, WIFI_UP, pdFALSE, pdTRUE, portMAX_DELAY);
+
+    microlink_config_t cfg = {
+        .auth_key = ts_key,
+        .device_name = CONFIG_WAKER_HOSTNAME,
+        .enable_derp = true,
+        .enable_stun = true,
+        .enable_disco = true,
+        .max_peers = 16,
+        .priority_peer_ip = pi_ip,
+        .advertise_routes = CONFIG_WAKER_VIP "/32",
+    };
+    ml = microlink_init(&cfg);
+    if (!ml) {
+        ESP_LOGE(TAG, "microlink init failed");
+        esp_restart();
+    }
+    ml->routes_enabled = false;
+    ESP_ERROR_CHECK(microlink_start(ml));
+    while (!microlink_is_connected(ml)) vTaskDelay(pdMS_TO_TICKS(500));
+
+    char ip[16];
+    microlink_ip_to_str(microlink_get_vpn_ip(ml), ip);
+    ESP_LOGI(TAG, "tailnet up as %s", ip);
+
+    http_start();
+    xTaskCreate(control_task, "waker_ctl", 4096, NULL, 5, NULL);
+}

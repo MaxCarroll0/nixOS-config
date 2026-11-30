@@ -1,0 +1,17 @@
+menu "esp-waker"
+    config WAKER_HOSTNAME
+        string "Tailnet hostname"
+        default "esp-waker"
+    config WAKER_PI_NAME
+        string "Name of the GPIO-woken host"
+        default "pi"
+    config WAKER_PI_IP
+        string "Tailnet address of the GPIO-woken host"
+    config WAKER_VIP
+        string "Service address advertised while that host is offline"
+    config WAKER_DESKTOP_NAME
+        string "Name of the Wake-on-LAN host"
+        default "desktopnew"
+    config WAKER_DESKTOP_MAC
+        string "MAC of the Wake-on-LAN host"
+endmenu

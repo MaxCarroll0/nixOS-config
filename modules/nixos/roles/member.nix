@@ -38,6 +38,7 @@
     enable = true;
     ssh = true;
     authKeySecret = "tailscale-auth-key";
+    acceptRoutes = [ "${facts.pi.serviceAddress}/32" ];
   };
 
   users.users.max.openssh.authorizedKeys.keyFiles = [ ../../../keys/max.pub ];

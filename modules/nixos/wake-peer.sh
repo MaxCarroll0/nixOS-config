@@ -7,7 +7,7 @@ fi
 host="${1:?usage: wake-peer [--send-only] <host>}"
 probe() { nc -z -w 2 "$1" "$2" 2>/dev/null; }
 
-mac=""; bcast=""; unlockPort=""; passFile=""; timeout=90
+mac=""; wakers=""; bcast=""; unlockPort=""; passFile=""; timeout=90
 lanHost=""
 case "$host" in
   @peers@
@@ -25,6 +25,9 @@ ready() {
 }
 
 send_magic() {
+  for waker in $wakers; do
+    curl -fsS -m 5 -X POST "http://$waker/wake/$host" >/dev/null 2>&1 || true
+  done
   [ -n "$mac" ] || return 0
   for target in $bcast $(ip -4 -oneline address show scope global \
         | grep -oE 'brd [0-9.]+' | cut -d ' ' -f 2 | sort -u) 255.255.255.255; do

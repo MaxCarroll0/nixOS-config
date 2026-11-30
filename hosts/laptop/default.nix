@@ -188,6 +188,7 @@
   ];
 
   users.users.max.linger = true;
+  users.users.max.extraGroups = [ "dialout" ];
 
   boot.loader.grub.configurationLimit = 15;
 

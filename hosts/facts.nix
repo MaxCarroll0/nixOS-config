@@ -17,8 +17,18 @@
     ];
   };
 
+  esp-waker = {
+    tailscale = "100.117.94.103";
+    wakes = [
+      "desktopnew"
+      "pi"
+    ];
+  };
+
   pi = {
     tailscale = "100.117.13.66";
+    serviceAddress = "10.77.0.1";
+    bootSeconds = 180;
     systems = [ "aarch64-linux" ];
   };
 
