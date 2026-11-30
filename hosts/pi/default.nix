@@ -78,6 +78,7 @@ in
     ../../modules/nixos/wake.nix
     ../../modules/nixos/wake-endpoint.nix
     ../../modules/nixos/power.nix
+    ../../modules/nixos/safe-boot.nix
     ../../modules/nixos/server/net-watchdog.nix
     ../../modules/nixos/service-priority.nix
     ../../modules/nixos/flight-recorder.nix
