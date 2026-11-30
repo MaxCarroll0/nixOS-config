@@ -327,13 +327,16 @@ let
       "clamp_max(rate(node_vmstat_pgmajfault[1m]) / 200, 1)"
       + " * clamp_max(avg by (instance)"
       + " (rate(node_pressure_memory_stalled_seconds_total[1m])) * 10, 1)";
-    "host:up" =
-      ''clamp_max(count by (instance) (present_over_time(up{job="node"}[1m])), 1)''
-      + "* on(instance) group_left() "
-      + ''(label_replace(max by (peer) (tailscale_peer_online{instance="pi"}), "instance", "$1", "peer", "(.+)")''
-      + ''or max by (instance) (up{job="node", instance="pi"}))''
-      + "or (max by (instance) (last_over_time(host:up:1h[7d])) * 0)";
+    "host:up" = hostUp "pi";
   };
+
+  hostUp =
+    observer:
+    ''clamp_max(count by (instance) (present_over_time(up{job="node"}[1m])), 1)''
+    + "* on(instance) group_left() "
+    + ''(label_replace(max by (peer) (tailscale_peer_online{instance="${observer}"}), "instance", "$1", "peer", "(.+)")''
+    + ''or max by (instance) (up{job="node", instance="${observer}"}))''
+    + "or (max by (instance) (last_over_time(host:up:1h[7d])) * 0)";
 
   slowSystemRules = {
     "fs:avail_bytes" = ''node_filesystem_avail_bytes{fstype!~"tmpfs|ramfs"}'';
@@ -1013,6 +1016,19 @@ in
       name = "hourly-repair";
       interval = "1h";
       rules = hourRepair;
+    }
+  ];
+
+  cache = observer: [
+    {
+      name = "system";
+      interval = "5s";
+      rules = toRules (nameDevices (systemRules // { "host:up" = hostUp observer; }) // networkRules);
+    }
+    {
+      name = "system-slow";
+      interval = "30s";
+      rules = toRules slowSystemRules;
     }
   ];
 
