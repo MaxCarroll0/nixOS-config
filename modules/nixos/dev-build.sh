@@ -49,6 +49,7 @@ while true; do
     -h|--help) usage; exit 0 ;;
     --) shift; break ;;
     -*) echo "dev-build: unknown option $1" >&2; exit 2 ;;
+    run|ls|get|cat) [ "$action" = build ] || break; action=$1; shift ;;
     *) break ;;
   esac
 done
@@ -61,11 +62,15 @@ if [ -n "${CLAUDECODE:-}" ]; then
 fi
 
 if [ -z "$root" ]; then
-  root=$PWD
-  while [ "$root" != / ] && [ ! -e "$root/flake.nix" ] && [ ! -e "$root/shell.nix" ]; do
+  top=$(git rev-parse --show-toplevel 2>/dev/null || echo /)
+  root=$(realpath "$PWD")
+  while [ "$root" != "$top" ] && [ "$root" != / ] && [ ! -e "$root/flake.nix" ] && [ ! -e "$root/shell.nix" ]; do
     root=$(dirname "$root")
   done
-  [ "$root" = / ] && root=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
+  if [ ! -e "$root/flake.nix" ] && [ ! -e "$root/shell.nix" ]; then
+    root=$top
+    [ "$root" = / ] && root=$PWD
+  fi
 fi
 root=$(realpath "$root")
 case "$PWD/" in
