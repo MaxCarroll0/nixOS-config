@@ -45,4 +45,15 @@
 
   # Add sof-firmware
   hardware.firmware = [ pkgs.sof-firmware ];
+
+  # UCM puts Speaker and Headphones in separate profiles; WirePlumber disables ACP's jack-driven profile switch.
+  services.pipewire.wireplumber.extraConfig."51-sof-jack-autoswitch"."monitor.alsa.rules" = [
+    {
+      matches = [ { "device.name" = "alsa_card.pci-0000_00_1f.3-platform-skl_hda_dsp_generic"; } ];
+      actions.update-props = {
+        "api.acp.auto-profile" = true;
+        "api.acp.auto-port" = true;
+      };
+    }
+  ];
 }
