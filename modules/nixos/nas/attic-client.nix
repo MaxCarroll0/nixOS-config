@@ -13,6 +13,11 @@ let
   endpoint = "https://cache:${toString cfg.proxyPort}";
   stateDir = "/var/lib/attic-upload";
 
+  peerOnline = pkgs.writeShellScript "attic-peer-online" ''
+    ${pkgs.tailscale}/bin/tailscale status --json \
+      | ${lib.getExe pkgs.jq} -e --arg h ${lib.escapeShellArg cfg.peer} '[.Peer[] | select(.HostName == $h) | .Online] | any' > /dev/null
+  '';
+
   queueHook = pkgs.writeShellApplication {
     name = "attic-queue-paths";
     runtimeInputs = with pkgs; [
@@ -124,6 +129,7 @@ in
         Type = "oneshot";
         User = "root";
         Environment = "XDG_CONFIG_HOME=/run/attic";
+        ExecCondition = "${peerOnline}";
         ExecStartPre = "${writeConfig}/bin/attic-client-config";
         ExecStart = "${uploadQueued}/bin/attic-upload-queued";
         Nice = 19;
