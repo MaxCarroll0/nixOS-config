@@ -603,14 +603,44 @@ in
   ];
   systemd.services.victoriametrics.environment.GOMEMLIMIT = "200MiB";
 
-  # false for 3 pin, true for 4 pin PWM
   local.gpioPwmFan = {
-    enable = false;
+    enable = true;
+    channel = 2;
+    speedMap = [
+      {
+        speed = 40;
+        duty = 40;
+      }
+      {
+        speed = 56;
+        duty = 50;
+      }
+      {
+        speed = 67;
+        duty = 60;
+      }
+      {
+        speed = 75;
+        duty = 70;
+      }
+      {
+        speed = 83;
+        duty = 80;
+      }
+      {
+        speed = 92;
+        duty = 90;
+      }
+      {
+        speed = 100;
+        duty = 100;
+      }
+    ];
     failsafeUnits = [ "fan2go.service" ];
   };
 
   local.fancontrol = {
-    enable = false;
+    enable = true;
     configFile = ./fan2go.yaml;
   };
 }
