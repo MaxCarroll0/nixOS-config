@@ -442,15 +442,34 @@ local function nearest(from, candidates, direction)
     return best
 end
 
+local function span(window)
+    return window.at.x, window.at.y, window.at.x + window.size.x, window.at.y + window.size.y
+end
+
+local function ahead(from, to, direction)
+    local fx0, fy0, fx1, fy1 = span(from)
+    local tx0, ty0, tx1, ty1 = span(to)
+    local gap, overlap
+    if direction == "l" then gap, overlap = fx0 - tx1, math.min(fy1, ty1) - math.max(fy0, ty0)
+    elseif direction == "r" then gap, overlap = tx0 - fx1, math.min(fy1, ty1) - math.max(fy0, ty0)
+    elseif direction == "u" then gap, overlap = fy0 - ty1, math.min(fx1, tx1) - math.max(fx0, tx0)
+    else gap, overlap = ty0 - fy1, math.min(fx1, tx1) - math.max(fx0, tx0) end
+    if gap > -2 and overlap > 0 then return gap, overlap end
+end
+
 function wm.focus_dir(direction)
     local active = hl.get_active_window()
-    if active and (direction == "l" or direction == "r") then
-        if model.find(model.read(workspace()), active.address) then
-            hl.dispatch(hl.dsp.layout("focus " .. direction))
-            return
+    if not active then return end
+    local best, best_gap, best_overlap
+    for _, window in ipairs(hl.get_workspace_windows(workspace())) do
+        if window.mapped and not window.hidden and window.address ~= active.address then
+            local gap, overlap = ahead(active, window, direction)
+            if gap and (not best or gap < best_gap or (gap == best_gap and overlap > best_overlap)) then
+                best, best_gap, best_overlap = window, gap, overlap
+            end
         end
     end
-    hl.dispatch(hl.dsp.focus({ direction = direction }))
+    focus(best)
 end
 
 function wm.focus_within(direction)

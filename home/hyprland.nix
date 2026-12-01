@@ -38,7 +38,7 @@ let
     "scrolling.focus_fit_method" = 1;
     "scrolling.fullscreen_on_one_column" = false;
     "scrolling.follow_focus" = true;
-    "scrolling.wrap_focus" = true;
+    "scrolling.wrap_focus" = false;
 
     "input.kb_layout" = "gb";
     "input.kb_options" = "caps:none";
