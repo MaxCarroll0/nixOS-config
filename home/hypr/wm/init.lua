@@ -643,17 +643,46 @@ function wm.resize_row(fraction)
     focus(active)
 end
 
-function wm.close()
+local function each_target_window(act)
     local ws = workspace()
     local m = model.read(ws)
     local live = model.live(ws)
     local list = targets(m)
     for _, address in ipairs(list) do
-        focus(live[address])
-        hl.dispatch(hl.dsp.window.close())
+        if live[address] then act(live[address]) end
         set_selected(address, false)
     end
-    if #list == 0 then hl.dispatch(hl.dsp.window.close()) end
+    if #list == 0 then
+        local active = hl.get_active_window()
+        if active then act(active) end
+    end
+end
+
+local function close_window(window)
+    focus(window)
+    hl.dispatch(hl.dsp.window.close())
+end
+
+function wm.close() each_target_window(close_window) end
+
+wm.term_grace_ds = 50
+
+local function terminate(pid)
+    hl.dispatch(hl.dsp.exec_cmd(string.format(
+        "kill -TERM %d; i=0; while [ $i -lt %d ] && kill -0 %d 2>/dev/null; do sleep 0.1; i=$((i+1)); done; kill -KILL %d 2>/dev/null",
+        pid, wm.term_grace_ds, pid, pid)))
+end
+
+function wm.quit()
+    local done = {}
+    each_target_window(function(window)
+        if window.class:lower() == "emacs" or not window.pid or window.pid <= 1 then
+            close_window(window)
+        elseif not done[window.pid] then
+            done[window.pid] = true
+            terminate(window.pid)
+        end
+    end)
 end
 
 local ace_letters = "asdfghjklqwertyuipzxcvbnm"

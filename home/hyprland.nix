@@ -436,7 +436,7 @@ in
         kp-sidebar = hyprKey "" "n" (shell "sidebar") "notifications and quick settings";
       }
       // grouped "edit" {
-        kp-close = sub "c" (wmCall "close()") "close window or selection" // {
+        kp-close = sub "c" (wmCall "quit()") "quit the app, emacs frames only close" // {
           prefix = [ "x" ];
         };
       };
