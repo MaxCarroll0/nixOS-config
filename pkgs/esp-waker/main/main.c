@@ -26,7 +26,8 @@
 static const char *TAG = "waker";
 
 #define WAKE_PIN GPIO_NUM_4
-#define SENSE_PIN GPIO_NUM_5
+#define ALIVE_PIN GPIO_NUM_5
+#define SAFE_PIN GPIO_NUM_6
 #define PULSE_MS 200
 #define AUTO_PULSE_GAP_MS 60000
 #define MANUAL_PULSE_GAP_MS 5000
@@ -34,6 +35,9 @@ static const char *TAG = "waker";
 #define WITHDRAW_AFTER_ONLINE_MS 15000
 #define DISCONNECTED_RESTART_MS (10 * 60 * 1000)
 #define MAX_DRILL_S 600
+#define SAFE_HOLD_MAX_MS (15 * 60 * 1000)
+#define LOST_BEFORE_SAFE_MS (10 * 60 * 1000)
+#define AUTO_SAFE_GAP_MS (60 * 60 * 1000)
 
 static char wifi_ssid[33];
 static char wifi_psk[65];
@@ -58,6 +62,12 @@ static bool pi_online;
 static bool pi_known;
 static int64_t pi_state_since_ms;
 static SemaphoreHandle_t pulse_lock;
+static uint32_t safe_reboots;
+static bool safe_held;
+static bool safe_saw_down;
+static int64_t safe_since_ms;
+static int64_t last_auto_safe_ms = -AUTO_SAFE_GAP_MS;
+static int64_t pi_lost_since_ms = -1;
 
 static int64_t now_ms(void) { return esp_timer_get_time() / 1000; }
 
@@ -70,10 +80,11 @@ void wireguardif_rx_dst_hook(uint32_t dst_nbo) {
 
 static bool drilling(void) { return now_ms() < drill_until_ms; }
 
-static bool pi_sensed(void) { return gpio_get_level(SENSE_PIN) == 1; }
+static bool pi_alive(void) { return gpio_get_level(ALIVE_PIN) == 1; }
 static bool wake_line(void) { return gpio_get_level(WAKE_PIN) == 1; }
+static bool safe_asserted(void) { return gpio_get_level(SAFE_PIN) == 1; }
 
-static bool pi_up(void) { return !drilling() && (pi_online || pi_sensed()); }
+static bool pi_up(void) { return !drilling() && pi_alive(); }
 
 static bool pulse_pi(int64_t min_gap_ms) {
     xSemaphoreTake(pulse_lock, portMAX_DELAY);
@@ -93,6 +104,43 @@ static bool pulse_pi(int64_t min_gap_ms) {
     }
     xSemaphoreGive(pulse_lock);
     return fire;
+}
+
+static bool safe_reboot(void) {
+    if (safe_held) return false;
+    gpio_set_level(SAFE_PIN, 1);
+    safe_held = true;
+    safe_saw_down = !pi_alive();
+    safe_since_ms = now_ms();
+    safe_reboots++;
+    ESP_LOGW(TAG, "safe reboot #%lu", (unsigned long)safe_reboots);
+    if (!pi_alive()) pulse_pi(MANUAL_PULSE_GAP_MS);
+    return true;
+}
+
+static void tend_safe_line(void) {
+    if (!safe_held) return;
+    if (!pi_alive()) safe_saw_down = true;
+    bool booted = safe_saw_down && pi_alive();
+    if (booted || now_ms() - safe_since_ms > SAFE_HOLD_MAX_MS) {
+        gpio_set_level(SAFE_PIN, 0);
+        safe_held = false;
+        ESP_LOGI(TAG, "safe line released (%s)", booted ? "pi booted" : "timeout");
+    }
+}
+
+static void watch_pi_lost(void) {
+    bool lost = pi_known && pi_alive() && !pi_online && !drilling();
+    if (!lost) {
+        pi_lost_since_ms = -1;
+        return;
+    }
+    if (pi_lost_since_ms < 0) pi_lost_since_ms = now_ms();
+    if (now_ms() - pi_lost_since_ms >= LOST_BEFORE_SAFE_MS && now_ms() - last_auto_safe_ms >= AUTO_SAFE_GAP_MS &&
+        safe_reboot()) {
+        last_auto_safe_ms = now_ms();
+        pi_lost_since_ms = -1;
+    }
 }
 
 static bool lan_broadcast(struct in_addr *out, struct in_addr *self) {
@@ -166,10 +214,12 @@ static void control_task(void *arg) {
             disconnected_since = now_ms();
             refresh_pi_state();
             steer_route();
+            watch_pi_lost();
         } else if (now_ms() - disconnected_since > DISCONNECTED_RESTART_MS) {
             ESP_LOGE(TAG, "tailnet down for 10 min, restarting");
             esp_restart();
         }
+        tend_safe_line();
         if (atomic_exchange(&wake_wanted, false) && !pi_up()) pulse_pi(AUTO_PULSE_GAP_MS);
     }
 }
@@ -206,36 +256,39 @@ static long long drill_left_s(void) { return drilling() ? (drill_until_ms - now_
 
 static esp_err_t health_get(httpd_req_t *req) {
     if (!from_tailnet(req)) return refuse(req);
-    char body[256];
+    char body[320];
     snprintf(body, sizeof(body),
-             "{\"uptime_s\":%lld,\"rssi\":%d,\"pi_online\":%s,\"pi_sense\":%s,\"route\":%s,\"vip_packets\":%u,"
-             "\"drill_s\":%lld,\"wake_line\":%s}\n",
-             now_ms() / 1000, rssi(), pi_online ? "true" : "false", pi_sensed() ? "true" : "false",
+             "{\"uptime_s\":%lld,\"rssi\":%d,\"pi_online\":%s,\"pi_alive\":%s,\"route\":%s,\"vip_packets\":%u,"
+             "\"drill_s\":%lld,\"wake_line\":%s,\"safe_asserted\":%s,\"safe_reboots\":%lu}\n",
+             now_ms() / 1000, rssi(), pi_online ? "true" : "false", pi_alive() ? "true" : "false",
              ml->routes_enabled ? "true" : "false", atomic_load(&vip_packets), drill_left_s(),
-             wake_line() ? "true" : "false");
+             wake_line() ? "true" : "false", safe_asserted() ? "true" : "false", (unsigned long)safe_reboots);
     httpd_resp_set_type(req, "application/json");
     return httpd_resp_sendstr(req, body);
 }
 
 static esp_err_t metrics_get(httpd_req_t *req) {
     if (!from_tailnet(req)) return refuse(req);
-    char body[896];
+    char body[1024];
     snprintf(body, sizeof(body),
              "esp_waker_uptime_seconds %lld\n"
              "esp_waker_wifi_rssi_dbm %d\n"
              "esp_waker_free_heap_bytes %lu\n"
              "esp_waker_pi_online %d\n"
-             "esp_waker_pi_sense %d\n"
+             "esp_waker_pi_alive %d\n"
              "esp_waker_wake_line %d\n"
              "esp_waker_route_advertised %d\n"
              "esp_waker_drill_seconds %lld\n"
              "esp_waker_vip_packets_total %u\n"
              "esp_waker_pi_pulses_total %lu\n"
              "esp_waker_drill_pulses_total %lu\n"
-             "esp_waker_magic_packets_total %lu\n",
-             now_ms() / 1000, rssi(), (unsigned long)esp_get_free_heap_size(), pi_online, pi_sensed(), wake_line(),
+             "esp_waker_magic_packets_total %lu\n"
+             "esp_waker_safe_asserted %d\n"
+             "esp_waker_safe_reboots_total %lu\n",
+             now_ms() / 1000, rssi(), (unsigned long)esp_get_free_heap_size(), pi_online, pi_alive(), wake_line(),
              ml->routes_enabled, drill_left_s(), atomic_load(&vip_packets), (unsigned long)pulses,
-             (unsigned long)drill_pulses, (unsigned long)magic_packets);
+             (unsigned long)drill_pulses, (unsigned long)magic_packets, safe_asserted(),
+             (unsigned long)safe_reboots);
     httpd_resp_set_type(req, "text/plain; version=0.0.4");
     return httpd_resp_sendstr(req, body);
 }
@@ -244,6 +297,11 @@ static esp_err_t wake_pi_post(httpd_req_t *req) {
     if (!from_tailnet(req)) return refuse(req);
     if (pi_up()) return httpd_resp_sendstr(req, "up\n");
     return httpd_resp_sendstr(req, pulse_pi(MANUAL_PULSE_GAP_MS) ? "pulsed\n" : "recently pulsed\n");
+}
+
+static esp_err_t safe_reboot_post(httpd_req_t *req) {
+    if (!from_tailnet(req)) return refuse(req);
+    return httpd_resp_sendstr(req, safe_reboot() ? "safe rebooting\n" : "already holding\n");
 }
 
 static esp_err_t wake_desktop_post(httpd_req_t *req) {
@@ -271,6 +329,7 @@ static void http_start(void) {
     httpd_config_t cfg = HTTPD_DEFAULT_CONFIG();
     cfg.lru_purge_enable = true;
     cfg.max_open_sockets = 4;
+    cfg.max_uri_handlers = 8;
     httpd_handle_t server;
     ESP_ERROR_CHECK(httpd_start(&server, &cfg));
     const httpd_uri_t uris[] = {
@@ -278,6 +337,7 @@ static void http_start(void) {
         {.uri = "/metrics", .method = HTTP_GET, .handler = metrics_get},
         {.uri = "/wake/" CONFIG_WAKER_PI_NAME, .method = HTTP_POST, .handler = wake_pi_post},
         {.uri = "/wake/" CONFIG_WAKER_DESKTOP_NAME, .method = HTTP_POST, .handler = wake_desktop_post},
+        {.uri = "/safe-reboot/" CONFIG_WAKER_PI_NAME, .method = HTTP_POST, .handler = safe_reboot_post},
         {.uri = "/drill", .method = HTTP_POST, .handler = drill_post},
     };
     for (size_t i = 0; i < sizeof(uris) / sizeof(uris[0]); i++) httpd_register_uri_handler(server, &uris[i]);
@@ -326,8 +386,12 @@ static void pins_init(void) {
     gpio_config_t wake = {.pin_bit_mask = 1ULL << WAKE_PIN, .mode = GPIO_MODE_INPUT_OUTPUT_OD, .pull_down_en = 1};
     ESP_ERROR_CHECK(gpio_config(&wake));
     gpio_set_level(WAKE_PIN, 1);
-    gpio_config_t sense = {.pin_bit_mask = 1ULL << SENSE_PIN, .mode = GPIO_MODE_INPUT, .pull_down_en = 1};
-    ESP_ERROR_CHECK(gpio_config(&sense));
+    gpio_config_t alive = {.pin_bit_mask = 1ULL << ALIVE_PIN, .mode = GPIO_MODE_INPUT, .pull_down_en = 1};
+    ESP_ERROR_CHECK(gpio_config(&alive));
+    gpio_set_level(SAFE_PIN, 0);
+    gpio_config_t safe = {.pin_bit_mask = 1ULL << SAFE_PIN, .mode = GPIO_MODE_INPUT_OUTPUT};
+    ESP_ERROR_CHECK(gpio_config(&safe));
+    gpio_set_level(SAFE_PIN, 0);
 }
 
 static void parse_mac(const char *s, uint8_t out[6]) {
