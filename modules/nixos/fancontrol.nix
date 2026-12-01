@@ -29,7 +29,7 @@ in
         # fan2go 0.13.0 blocks forever on SIGTERM restoring control mode on fans
         # whose driver cannot write it, so it gets killed holding a manual PWM.
         TimeoutStopSec = 10;
-        ExecStopPost = "${releaseFans}";
+        ExecStopPost = [ "${releaseFans}" ];
         StateDirectory = "fan2go";
         Restart = "on-failure";
         RestartSec = 5;

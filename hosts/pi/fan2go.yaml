@@ -11,11 +11,10 @@ curves:
     linear:
       sensor: hdd
       steps:
-        - 36: 0%
-        - 39: 20%
-        - 43: 35%
-        - 47: 60%
-        - 52: 100%
+        - 41: 0%
+        - 42: 40%
+        - 46: 70%
+        - 50: 100%
 
 fans:
   - id: hdd_fan
@@ -28,5 +27,5 @@ fans:
     neverStop: false
     curve: hdd_curve
     minPwm: 0
-    startPwm: 60
-    maxPwm: 200
+    startPwm: 1
+    maxPwm: 255
