@@ -55,7 +55,7 @@ in
     };
 
     systemd.services.avahi-daemon.serviceConfig.ExecStartPre = [
-      "${pkgs.coreutils}/bin/rm -f /run/avahi-daemon/pid"
+      "+${pkgs.coreutils}/bin/rm -f /run/avahi-daemon/pid"
     ];
 
     systemd.services.mdns-aliases = {
