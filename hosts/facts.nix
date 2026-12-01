@@ -30,6 +30,10 @@
   pi = {
     tailscale = "100.117.13.66";
     serviceAddress = "10.77.0.1";
+    lan = [
+      "192.168.200.80"
+      "192.168.200.81"
+    ];
     bootSeconds = 180;
     sleep = "poweroff";
     systems = [ "aarch64-linux" ];
