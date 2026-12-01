@@ -22,6 +22,7 @@
 
 #include "microlink.h"
 #include "microlink_internal.h"
+#include "tang.h"
 
 static const char *TAG = "waker";
 
@@ -38,6 +39,12 @@ static const char *TAG = "waker";
 #define SAFE_HOLD_MAX_MS (15 * 60 * 1000)
 #define LOST_BEFORE_SAFE_MS (10 * 60 * 1000)
 #define AUTO_SAFE_GAP_MS (60 * 60 * 1000)
+#define FORCE_HOLD_MS 10000
+#define FORCE_HOLD_MIN_MS 1000
+#define FORCE_HOLD_MAX_MS 30000
+#define FORCE_DOWN_WAIT_MS 60000
+#define FORCE_BOOT_DELAY_MS 3000
+#define FORCE_QUIET_MS (30 * 60 * 1000)
 
 static char wifi_ssid[33];
 static char wifi_psk[65];
@@ -68,6 +75,12 @@ static bool safe_saw_down;
 static int64_t safe_since_ms;
 static int64_t last_auto_safe_ms = -AUTO_SAFE_GAP_MS;
 static int64_t pi_lost_since_ms = -1;
+static atomic_bool forcing;
+static bool force_safe;
+static int force_hold_ms;
+static uint32_t forced_offs;
+static int64_t force_drop_ms = -1;
+static int64_t quiet_until_ms;
 
 static int64_t now_ms(void) { return esp_timer_get_time() / 1000; }
 
@@ -86,18 +99,23 @@ static bool safe_asserted(void) { return gpio_get_level(SAFE_PIN) == 1; }
 
 static bool pi_up(void) { return !drilling() && pi_alive(); }
 
+static void press(int ms) {
+    gpio_set_level(WAKE_PIN, 0);
+    vTaskDelay(pdMS_TO_TICKS(ms));
+    gpio_set_level(WAKE_PIN, 1);
+}
+
 static bool pulse_pi(int64_t min_gap_ms) {
     xSemaphoreTake(pulse_lock, portMAX_DELAY);
-    bool fire = now_ms() - last_pulse_ms >= min_gap_ms;
+    bool pressing_running_pi = !drilling() && (pi_alive() || pi_online);
+    bool fire = !pressing_running_pi && now_ms() - last_pulse_ms >= min_gap_ms;
     if (fire) {
         last_pulse_ms = now_ms();
         if (drilling()) {
             drill_pulses++;
             ESP_LOGI(TAG, "drill pulse #%lu", (unsigned long)drill_pulses);
         } else {
-            gpio_set_level(WAKE_PIN, 0);
-            vTaskDelay(pdMS_TO_TICKS(PULSE_MS));
-            gpio_set_level(WAKE_PIN, 1);
+            press(PULSE_MS);
             pulses++;
             ESP_LOGI(TAG, "pi wake pulse #%lu", (unsigned long)pulses);
         }
@@ -106,14 +124,18 @@ static bool pulse_pi(int64_t min_gap_ms) {
     return fire;
 }
 
-static bool safe_reboot(void) {
-    if (safe_held) return false;
+static void raise_safe(void) {
     gpio_set_level(SAFE_PIN, 1);
     safe_held = true;
     safe_saw_down = !pi_alive();
     safe_since_ms = now_ms();
     safe_reboots++;
     ESP_LOGW(TAG, "safe reboot #%lu", (unsigned long)safe_reboots);
+}
+
+static bool safe_reboot(void) {
+    if (safe_held) return false;
+    raise_safe();
     if (!pi_alive()) pulse_pi(MANUAL_PULSE_GAP_MS);
     return true;
 }
@@ -129,8 +151,46 @@ static void tend_safe_line(void) {
     }
 }
 
+static bool wait_alive_low(int64_t max_ms) {
+    int64_t start = now_ms();
+    while (pi_alive()) {
+        if (now_ms() - start >= max_ms) return false;
+        vTaskDelay(pdMS_TO_TICKS(100));
+    }
+    return true;
+}
+
+static void force_task(void *arg) {
+    xSemaphoreTake(pulse_lock, portMAX_DELAY);
+    ESP_LOGW(TAG, "forcing pi off (%d ms hold%s)", force_hold_ms, force_safe ? ", then safe boot" : "");
+    force_drop_ms = -1;
+    int64_t start = now_ms();
+    gpio_set_level(WAKE_PIN, 0);
+    while (now_ms() - start < force_hold_ms) {
+        if (force_drop_ms < 0 && !pi_alive()) force_drop_ms = now_ms() - start;
+        vTaskDelay(pdMS_TO_TICKS(50));
+    }
+    gpio_set_level(WAKE_PIN, 1);
+    forced_offs++;
+    quiet_until_ms = now_ms() + FORCE_QUIET_MS;
+    if (force_safe && wait_alive_low(FORCE_DOWN_WAIT_MS)) {
+        vTaskDelay(pdMS_TO_TICKS(FORCE_BOOT_DELAY_MS));
+        if (!pi_alive()) {
+            raise_safe();
+            press(PULSE_MS);
+            pulses++;
+            last_pulse_ms = now_ms();
+            quiet_until_ms = 0;
+            ESP_LOGW(TAG, "safe boot pulse sent");
+        }
+    }
+    xSemaphoreGive(pulse_lock);
+    atomic_store(&forcing, false);
+    vTaskDelete(NULL);
+}
+
 static void watch_pi_lost(void) {
-    bool lost = pi_known && pi_alive() && !pi_online && !drilling();
+    bool lost = pi_known && pi_alive() && !pi_online && !drilling() && !atomic_load(&forcing);
     if (!lost) {
         pi_lost_since_ms = -1;
         return;
@@ -220,7 +280,8 @@ static void control_task(void *arg) {
             esp_restart();
         }
         tend_safe_line();
-        if (atomic_exchange(&wake_wanted, false) && !pi_up()) pulse_pi(AUTO_PULSE_GAP_MS);
+        bool quiet = atomic_load(&forcing) || now_ms() < quiet_until_ms;
+        if (atomic_exchange(&wake_wanted, false) && !pi_up() && !quiet) pulse_pi(AUTO_PULSE_GAP_MS);
     }
 }
 
@@ -253,16 +314,19 @@ static int rssi(void) {
 }
 
 static long long drill_left_s(void) { return drilling() ? (drill_until_ms - now_ms()) / 1000 : 0; }
+static long long quiet_left_s(void) { return now_ms() < quiet_until_ms ? (quiet_until_ms - now_ms()) / 1000 : 0; }
 
 static esp_err_t health_get(httpd_req_t *req) {
     if (!from_tailnet(req)) return refuse(req);
-    char body[320];
+    char body[448];
     snprintf(body, sizeof(body),
              "{\"uptime_s\":%lld,\"rssi\":%d,\"pi_online\":%s,\"pi_alive\":%s,\"route\":%s,\"vip_packets\":%u,"
-             "\"drill_s\":%lld,\"wake_line\":%s,\"safe_asserted\":%s,\"safe_reboots\":%lu}\n",
+             "\"drill_s\":%lld,\"wake_line\":%s,\"safe_asserted\":%s,\"safe_reboots\":%lu,\"forcing\":%s,"
+             "\"forced_offs\":%lu,\"force_drop_ms\":%lld,\"quiet_s\":%lld}\n",
              now_ms() / 1000, rssi(), pi_online ? "true" : "false", pi_alive() ? "true" : "false",
              ml->routes_enabled ? "true" : "false", atomic_load(&vip_packets), drill_left_s(),
-             wake_line() ? "true" : "false", safe_asserted() ? "true" : "false", (unsigned long)safe_reboots);
+             wake_line() ? "true" : "false", safe_asserted() ? "true" : "false", (unsigned long)safe_reboots,
+             atomic_load(&forcing) ? "true" : "false", (unsigned long)forced_offs, force_drop_ms, quiet_left_s());
     httpd_resp_set_type(req, "application/json");
     return httpd_resp_sendstr(req, body);
 }
@@ -284,18 +348,23 @@ static esp_err_t metrics_get(httpd_req_t *req) {
              "esp_waker_drill_pulses_total %lu\n"
              "esp_waker_magic_packets_total %lu\n"
              "esp_waker_safe_asserted %d\n"
-             "esp_waker_safe_reboots_total %lu\n",
+             "esp_waker_safe_reboots_total %lu\n"
+             "esp_waker_forcing %d\n"
+             "esp_waker_forced_offs_total %lu\n"
+             "esp_waker_force_alive_drop_ms %lld\n",
              now_ms() / 1000, rssi(), (unsigned long)esp_get_free_heap_size(), pi_online, pi_alive(), wake_line(),
              ml->routes_enabled, drill_left_s(), atomic_load(&vip_packets), (unsigned long)pulses,
              (unsigned long)drill_pulses, (unsigned long)magic_packets, safe_asserted(),
-             (unsigned long)safe_reboots);
+             (unsigned long)safe_reboots, atomic_load(&forcing), (unsigned long)forced_offs, force_drop_ms);
     httpd_resp_set_type(req, "text/plain; version=0.0.4");
     return httpd_resp_sendstr(req, body);
 }
 
 static esp_err_t wake_pi_post(httpd_req_t *req) {
     if (!from_tailnet(req)) return refuse(req);
-    if (pi_up()) return httpd_resp_sendstr(req, "up\n");
+    if (atomic_load(&forcing)) return httpd_resp_sendstr(req, "busy forcing\n");
+    if (pi_up() || (!drilling() && pi_online)) return httpd_resp_sendstr(req, "up\n");
+    quiet_until_ms = 0;
     return httpd_resp_sendstr(req, pulse_pi(MANUAL_PULSE_GAP_MS) ? "pulsed\n" : "recently pulsed\n");
 }
 
@@ -303,6 +372,30 @@ static esp_err_t safe_reboot_post(httpd_req_t *req) {
     if (!from_tailnet(req)) return refuse(req);
     return httpd_resp_sendstr(req, safe_reboot() ? "safe rebooting\n" : "already holding\n");
 }
+
+static esp_err_t force_start(httpd_req_t *req, bool safe) {
+    if (!from_tailnet(req)) return refuse(req);
+    char query[32], value[8];
+    int ms = FORCE_HOLD_MS;
+    if (httpd_req_get_url_query_str(req, query, sizeof(query)) == ESP_OK &&
+        httpd_query_key_value(query, "ms", value, sizeof(value)) == ESP_OK)
+        ms = atoi(value);
+    if (ms < FORCE_HOLD_MIN_MS) ms = FORCE_HOLD_MIN_MS;
+    if (ms > FORCE_HOLD_MAX_MS) ms = FORCE_HOLD_MAX_MS;
+    bool idle = false;
+    if (!atomic_compare_exchange_strong(&forcing, &idle, true)) return httpd_resp_sendstr(req, "busy\n");
+    force_safe = safe;
+    force_hold_ms = ms;
+    if (xTaskCreate(force_task, "waker_force", 3072, NULL, 5, NULL) != pdPASS) {
+        atomic_store(&forcing, false);
+        httpd_resp_set_status(req, "503 Service Unavailable");
+        return httpd_resp_sendstr(req, "no task\n");
+    }
+    return httpd_resp_sendstr(req, safe ? "forcing off, then safe boot\n" : "forcing off\n");
+}
+
+static esp_err_t force_off_post(httpd_req_t *req) { return force_start(req, false); }
+static esp_err_t force_safe_post(httpd_req_t *req) { return force_start(req, true); }
 
 static esp_err_t wake_desktop_post(httpd_req_t *req) {
     if (!from_tailnet(req)) return refuse(req);
@@ -329,7 +422,9 @@ static void http_start(void) {
     httpd_config_t cfg = HTTPD_DEFAULT_CONFIG();
     cfg.lru_purge_enable = true;
     cfg.max_open_sockets = 4;
-    cfg.max_uri_handlers = 8;
+    cfg.max_uri_handlers = 14;
+    cfg.stack_size = 12288;
+    cfg.uri_match_fn = httpd_uri_match_wildcard;
     httpd_handle_t server;
     ESP_ERROR_CHECK(httpd_start(&server, &cfg));
     const httpd_uri_t uris[] = {
@@ -338,9 +433,12 @@ static void http_start(void) {
         {.uri = "/wake/" CONFIG_WAKER_PI_NAME, .method = HTTP_POST, .handler = wake_pi_post},
         {.uri = "/wake/" CONFIG_WAKER_DESKTOP_NAME, .method = HTTP_POST, .handler = wake_desktop_post},
         {.uri = "/safe-reboot/" CONFIG_WAKER_PI_NAME, .method = HTTP_POST, .handler = safe_reboot_post},
+        {.uri = "/force-off/" CONFIG_WAKER_PI_NAME, .method = HTTP_POST, .handler = force_off_post},
+        {.uri = "/force-safe/" CONFIG_WAKER_PI_NAME, .method = HTTP_POST, .handler = force_safe_post},
         {.uri = "/drill", .method = HTTP_POST, .handler = drill_post},
     };
     for (size_t i = 0; i < sizeof(uris) / sizeof(uris[0]); i++) httpd_register_uri_handler(server, &uris[i]);
+    tang_register(server);
 }
 
 static void wifi_event(void *arg, esp_event_base_t base, int32_t id, void *data) {
@@ -383,7 +481,7 @@ static bool load_secrets(void) {
 
 static void pins_init(void) {
     gpio_set_level(WAKE_PIN, 1);
-    gpio_config_t wake = {.pin_bit_mask = 1ULL << WAKE_PIN, .mode = GPIO_MODE_INPUT_OUTPUT_OD, .pull_down_en = 1};
+    gpio_config_t wake = {.pin_bit_mask = 1ULL << WAKE_PIN, .mode = GPIO_MODE_INPUT_OUTPUT_OD};
     ESP_ERROR_CHECK(gpio_config(&wake));
     gpio_set_level(WAKE_PIN, 1);
     gpio_config_t alive = {.pin_bit_mask = 1ULL << ALIVE_PIN, .mode = GPIO_MODE_INPUT, .pull_down_en = 1};
@@ -446,6 +544,7 @@ void app_main(void) {
     microlink_ip_to_str(microlink_get_vpn_ip(ml), ip);
     ESP_LOGI(TAG, "tailnet up as %s", ip);
 
+    if (tang_init() != ESP_OK) ESP_LOGE(TAG, "tang init failed");
     http_start();
     xTaskCreate(control_task, "waker_ctl", 4096, NULL, 5, NULL);
 }
