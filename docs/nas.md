@@ -1238,26 +1238,38 @@ interface, or the headers become forgeable by anyone who can reach the port.
 
 ## 6. Unlocking
 
-The array **never unlocks at boot**. `nas-unlock` on the **laptop** is the entire interface:
-it calls the pi over Tailscale SSH to start `nas-unlock.service`, which runs
-`clevis luks unlock` for each disk against the laptop's `services.tang` (bound to the
-tailscale interface only), assembles bcache, mounts the branches and starts `nas.target`. It
-reports back whether the array actually mounted. `nas-lock` is the reverse.
+The LUKS headers hold only the passphrase keyslot. Two paths feed that passphrase to
+`nas-unlock-local` on the pi, which opens every disk, mounts the branches and parity, starts
+`nas.target` and fails unless every mount is up. `nas-lock-local` is the reverse.
 
-This defeats whole-machine theft: a stolen pi is inert unless the thief is also on the
-tailnet with the laptop running. Manual triggering also removes Tang's usual fragility,
-because if you are running the unlock then you are at your laptop, so the Tang server is up
-by construction. A passphrase keyslot stored in sops is the fallback for when the laptop is
-genuinely unavailable. There is deliberately **no automatic keyfile**, which would unlock the
-array at boot and render Tang decorative.
+- **By hand.** `nas-unlock` on the laptop pipes the sops-held passphrase over Tailscale SSH.
+  `nas-unlock-auto`, a laptop user timer, does the same whenever the pi reports `locked` (not
+  `held`, which marks a deliberate `nas-lock`).
+- **Unattended at boot.** `/var/lib/nas-unlock/passphrase.jwe` on the pi is the passphrase
+  sealed with `clevis encrypt sss` at threshold 1 to two Tang servers: the ESP waker
+  (`http://100.117.94.103`, P-521 keys in its NVS) and the laptop (`services.tang` on port 7500,
+  reachable only from the pi's tailnet address). `nas-unlock-clevis.service` retries every
+  15 s for ten minutes, then gives up and leaves the array to the by-hand path.
 
-Privilege follows the pattern `modules/nixos/storage.nix` already uses for `luksVaults`: a
-`security.sudo` NOPASSWD rule on the pi scoped to exactly that unit and nothing broader. On
-the laptop it is wired to a desktop entry and a Hyprland keybind, so it is one button. A
-Grafana alert fires while the array is locked, so the state is never silently wrong.
+The headers are deliberately not bound with `clevis luks bind`: the JWE is a file, so
+re-sealing it to different Tang servers never rewrites a LUKS header on the UAS-attached
+disks, and removing it disables the unattended path at once.
 
-**Cost, stated plainly:** after every power cut the shares are down until Max presses the
-button.
+**Theft model.** Tang releases nothing to a disconnected pi: recovery needs a live round trip
+to a Tang server over the tailnet, and the pi's tailnet identity is revocable in the admin
+console.
+
+- *Pi and disks stolen, ESP left behind:* the JWE cannot be opened off the tailnet, and the
+  disks alone hold only LUKS. Revoke the pi's node key.
+- *Pi, disks and ESP stolen together:* the ESP is a Tang server, so a thief who powers both
+  on a network where the ESP reaches its Wi-Fi and the tailnet gets the passphrase. The ESP's
+  Wi-Fi credentials are for this house, so this needs the house network; revoke both node
+  keys and the ESP loses the tailnet too. Moving the ESP pin to threshold 2 with the laptop
+  closes this at the cost of unattended unlock while the laptop sleeps.
+- *Disks alone:* LUKS with a passphrase; nothing on them or the pi reveals it.
+
+A Grafana alert fires while the array is locked, so a failed unattended unlock is never
+silent.
 
 ## 7. Deletion and recovery
 
