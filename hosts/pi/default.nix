@@ -78,6 +78,7 @@ in
     ../../modules/nixos/wake.nix
     ../../modules/nixos/wake-endpoint.nix
     ../../modules/nixos/power.nix
+    ../../modules/nixos/safe-boot.nix
     ../../modules/nixos/server/net-watchdog.nix
     ../../modules/nixos/service-priority.nix
     ../../modules/nixos/flight-recorder.nix
@@ -104,7 +105,10 @@ in
   ];
 
   networking.hostName = "pi";
-  boot.kernelParams = [ "psi=1" ];
+  boot.kernelParams = [
+    "psi=1"
+    "usb-storage.quirks=174c:55aa:u"
+  ];
   boot.kernel.sysctl."net.ipv4.ip_nonlocal_bind" = 1;
   boot.kernelModules = [ "drivetemp" ];
   # auth.proxy auto-assigns Admin, and an empty value overwrites a client-sent header.

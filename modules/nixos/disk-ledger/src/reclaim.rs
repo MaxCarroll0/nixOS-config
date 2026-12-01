@@ -65,7 +65,7 @@ pub const CACHES: [&str; 18] = [
     ".zoom/logs",
 ];
 pub const EMACS_TEMP: [&str; 2] = [".local/state/emacs/backups", ".local/state/emacs/auto-save"];
-const KNOWN_PROFILES: [&str; 4] = ["system", "home-manager", "profile", "default"];
+const KNOWN_PROFILES: [&str; 5] = ["system", "home-manager", "profile", "default", "safe-system"];
 pub const ACTIVE_REASONS: [&str; 5] = [
     "in use by a process",
     "live agent session",
