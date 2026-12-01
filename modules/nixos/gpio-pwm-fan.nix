@@ -1,4 +1,4 @@
-# A 4-wire PWM fan on a GPIO hardware-PWM channel, curved off drive temperature.
+# A PWM fan on a GPIO hardware-PWM channel, curved off drive temperature.
 
 {
   config,
@@ -24,7 +24,7 @@ let
       done | sort | head -n1 | cut -d' ' -f2
     )
     if [ -z "$chip" ]; then
-      echo "no hardware PWM chip found; is the pwm-2chan overlay enabled?" >&2
+      echo "no hardware PWM chip found; is the pwm overlay enabled?" >&2
       exit 1
     fi
   '';
@@ -56,13 +56,41 @@ let
     '';
   };
 
+  speedPoints = lib.concatMapStringsSep " " (
+    p: "${toString p.speed}:${toString p.duty}"
+  ) cfg.speedMap;
+
   setPwm = pkgs.writeShellApplication {
     name = "gpio-pwm-fan-set";
     runtimeInputs = [ pkgs.coreutils ];
     text = ''
       value=''${1:?usage: gpio-pwm-fan-set 0..255}
       period=$(cat ${pwmPath}/period)
-      echo $(( value * period / 255 )) > ${pwmPath}/duty_cycle
+      current=$(cat ${pwmPath}/duty_cycle)
+      speed=$(( value * 100 / 255 ))
+      duty=0
+      if [ "$value" -gt 0 ]; then
+        prev_s=0
+        prev_d=0
+        for point in ${speedPoints}; do
+          s=''${point%:*}
+          d=''${point#*:}
+          if [ "$speed" -ge "$s" ] || [ "$prev_s" -eq 0 ]; then
+            duty=$d
+          elif [ "$speed" -gt "$prev_s" ]; then
+            duty=$(( prev_d + (speed - prev_s) * (d - prev_d) / (s - prev_s) ))
+          fi
+          prev_s=$s
+          prev_d=$d
+        done
+      fi
+      target=$(( duty * period / 100 ))
+      if [ "$current" -eq 0 ] && [ "$target" -gt 0 ]; then
+        echo "$period" > ${pwmPath}/duty_cycle
+        sleep ${toString cfg.kickSeconds}
+      fi
+      echo "$target" > ${pwmPath}/duty_cycle
+      echo "$value" > ${runDir}/value
     '';
   };
 
@@ -70,9 +98,13 @@ let
     name = "gpio-pwm-fan-get";
     runtimeInputs = [ pkgs.coreutils ];
     text = ''
-      period=$(cat ${pwmPath}/period)
-      duty=$(cat ${pwmPath}/duty_cycle)
-      echo $(( duty * 255 / period ))
+      if [ -s ${runDir}/value ]; then
+        cat ${runDir}/value
+      else
+        period=$(cat ${pwmPath}/period)
+        duty=$(cat ${pwmPath}/duty_cycle)
+        echo $(( duty * 255 / period ))
+      fi
     '';
   };
 
@@ -135,13 +167,41 @@ in
     channel = lib.mkOption {
       type = lib.types.int;
       default = 0;
-      description = "PWM channel to export; 0 is GPIO12 under the pwm-2chan overlay.";
+      description = "RP1 PWM0 channel to export: 0 GPIO12, 1 GPIO13, 2 GPIO18, 3 GPIO19.";
     };
 
     periodNs = lib.mkOption {
       type = lib.types.int;
       default = 40000;
       description = "PWM period; the 4-wire fan spec asks for 25 kHz.";
+    };
+
+    speedMap = lib.mkOption {
+      type = lib.types.listOf (
+        lib.types.submodule {
+          options.speed = lib.mkOption {
+            type = lib.types.ints.between 1 100;
+            description = "Measured speed as a percentage of the speed at full duty.";
+          };
+          options.duty = lib.mkOption {
+            type = lib.types.ints.between 1 100;
+            description = "Duty cycle percentage that produces it.";
+          };
+        }
+      );
+      default = [
+        {
+          speed = 100;
+          duty = 100;
+        }
+      ];
+      description = "Measured speed-to-duty points in ascending speed; a nonzero request below the first point runs at it.";
+    };
+
+    kickSeconds = lib.mkOption {
+      type = lib.types.str;
+      default = "2";
+      description = "Seconds at full duty when starting from standstill.";
     };
 
     failsafePercent = lib.mkOption {
@@ -193,7 +253,7 @@ in
       (lib.genAttrs (map (lib.removeSuffix ".service") cfg.failsafeUnits) (_: {
         after = [ "gpio-pwm-fan-init.service" ];
         requires = [ "gpio-pwm-fan-init.service" ];
-        serviceConfig.ExecStopPost = "-${lib.getExe setPwm} ${toString failsafeValue}";
+        serviceConfig.ExecStopPost = [ "-${lib.getExe setPwm} ${toString failsafeValue}" ];
       }))
     ];
   };
