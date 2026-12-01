@@ -21,6 +21,7 @@
     ../../modules/nixos/nas/accounts.nix
     ../../modules/nixos/nas/unlock.nix
     ../../modules/nixos/lockdown-guard.nix
+    ./hibernate.nix
   ];
 
   networking.hostName = "laptop";
