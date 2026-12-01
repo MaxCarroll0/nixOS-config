@@ -245,7 +245,7 @@ publishDeploy() {
   printf 'fleet_deploy_seconds{rev="%s",branch="%s",snapshot="%s",action="%s"} %s\n' \
     "$rev" "$branch" "$snapshot" "$action" "$(date +%s)" \
     | curl -fsS -m 5 --data-binary @- \
-      "http://${FLEET_PUSHGATEWAY:-pi:9093}/metrics/job/fleet_deploy/instance/$rebuildTarget" >/dev/null \
+      "http://${FLEET_PUSHGATEWAY:-$(cat /etc/fleet-pushgateway 2>/dev/null || echo pi:9093)}/metrics/job/fleet_deploy/instance/$rebuildTarget" >/dev/null \
     || echo "warning: could not publish the deploy record to the pushgateway" >&2
 }
 

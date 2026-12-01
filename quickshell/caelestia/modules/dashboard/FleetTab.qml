@@ -167,10 +167,10 @@ Item {
             }
 
             StyledText {
-                visible: !fleetData.reachable
-                text: fleetData.error
+                visible: !fleetData.reachable || !fleetData.piUp
+                text: fleetData.reachable ? `pi asleep: live from ${fleetData.liveLabel}` : fleetData.error
                 font: Tokens.font.body.small
-                color: Colours.palette.m3error
+                color: fleetData.reachable ? Colours.palette.m3onSurfaceVariant : Colours.palette.m3error
             }
 
             Item {

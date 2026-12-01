@@ -73,6 +73,14 @@ def store_uri(uri):
     return str(uri).split("?", 1)[0]
 
 
+def fleet_gateway():
+    try:
+        default = Path("/etc/fleet-pushgateway").read_text().strip()
+    except OSError:
+        default = "pi:9093"
+    return os.environ.get("FLEET_PUSHGATEWAY", default)
+
+
 def label(value):
     return str(value).replace("\\", "\\\\").replace('"', '\\"').replace("\n", " ")
 
@@ -80,7 +88,7 @@ def label(value):
 class LiveBuilds:
     def __init__(self, host, invocation):
         self.host = host
-        self.url = LIVE_URL % (os.environ.get("FLEET_PUSHGATEWAY", "pi:9093"), host, invocation)
+        self.url = LIVE_URL % (fleet_gateway(), host, invocation)
         self.lock = threading.Lock()
         self.changed = threading.Event()
         self.builds = {}

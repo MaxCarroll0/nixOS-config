@@ -19,6 +19,8 @@ let
       passFile="${toString (if p.passphraseFile == null then "" else p.passphraseFile)}"
       timeout="${toString p.timeoutSeconds}"
       lanHost="${toString (if p.address == null then "" else p.address)}"
+      guestOf="${toString (if p.guestOf == null then "" else p.guestOf)}"
+      guestPort="${toString p.guestPort}"
       ;;
   '';
 
@@ -47,6 +49,8 @@ let
 in
 
 {
+  imports = [ ./fleet-power.nix ];
+
   options.local.wake = {
     peers = lib.mkOption {
       default = { };
@@ -86,6 +90,16 @@ in
             timeoutSeconds = lib.mkOption {
               type = lib.types.int;
               default = 90;
+            };
+            guestOf = lib.mkOption {
+              type = lib.types.nullOr lib.types.str;
+              default = null;
+              description = "Host whose wake endpoint starts this guest VM after the host itself is woken; default none.";
+            };
+            guestPort = lib.mkOption {
+              type = lib.types.port;
+              default = 9099;
+              description = "Port of the host's wake endpoint that starts the guest; default 9099.";
             };
           };
         }
