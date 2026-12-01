@@ -25,9 +25,64 @@ let
   powerStatePort = 9093;
   fleetCachePort = 9095;
 
-  standbyAddresses = lib.mapAttrsToList (
-    name: host: if name == config.networking.hostName then "127.0.0.1" else host.tailscale
-  ) (lib.filterAttrs (_: host: host.standby or false) facts);
+  fleetGatewayFile = "/etc/fleet-pushgateway";
+  fleetForwardPort = 9097;
+
+  standbys = lib.sort (a: b: a.rank < b.rank) (
+    lib.mapAttrsToList (name: host: {
+      inherit name;
+      rank = host.standby;
+      address = if name == config.networking.hostName then "127.0.0.1" else host.tailscale;
+    }) (lib.filterAttrs (_: host: host ? standby) facts)
+  );
+  standbyAddresses = map (standby: standby.address) standbys;
+
+  fleetHosts = lib.attrNames (lib.filterAttrs (_: host: host ? systems) facts);
+
+  cacheScrapeConfig = yaml.generate "fleet-cache-scrape.yml" {
+    global.scrape_interval = "1s";
+    scrape_configs = [
+      {
+        job_name = "power-state";
+        honor_labels = true;
+        static_configs = [ { targets = [ "127.0.0.1:${toString powerStatePort}" ]; } ];
+      }
+    ];
+  };
+
+  fleetStandbyConfig = json.generate "fleet-standby.json" {
+    self = config.networking.hostName;
+    pi = {
+      address = facts.pi.tailscale;
+      port = hiresPort;
+    };
+    standbys = map (standby: { inherit (standby) name address; }) standbys;
+    cachePort = fleetCachePort;
+    gatewayPort = powerStatePort;
+    forwardPort = fleetForwardPort;
+    state = "/var/lib/fleet-standby/state.json";
+    retentionSeconds = 7 * 86400;
+    handbackJobs = [
+      "fleet_deploy"
+      "host_power_state"
+    ];
+    vmalert = [
+      "${pkgs.victoriametrics}/bin/vmalert"
+      "-rule=${
+        yaml.generate "fleet-collator-rules.yml" {
+          groups = rules.collator {
+            observer = instanceName;
+            hosts = fleetHosts;
+          };
+        }
+      }"
+      "-datasource.url=http://127.0.0.1:${toString fleetCachePort}"
+      "-remoteWrite.url=http://127.0.0.1:${toString fleetCachePort}"
+      "-remoteWrite.flushInterval=5s"
+      "-notifier.blackhole"
+      "-httpListenAddr=127.0.0.1:8882"
+    ];
+  };
 
   vmScrapeConfig = yaml.generate "vm-scrape.yml" {
     global = {
@@ -106,15 +161,26 @@ let
     runtimeInputs = [
       pkgs.curl
       pkgs.gzip
+      pkgs.jq
+      pkgs.coreutils
     ];
     text = ''
       for port in ${toString hiresPort} ${toString longtermPort}; do
         curl --fail --silent --max-time 5 "http://127.0.0.1:$port/health" >/dev/null 2>&1 || exit 0
       done
 
+      start=-3h
+      backfill=$(curl --fail --silent --get \
+        --data-urlencode 'query=min(min_over_time(fleet_backfill_from_seconds[2h]))' \
+        "http://127.0.0.1:${toString hiresPort}/api/v1/query" \
+        | jq -r '.data.result[0].value[1] // empty' || true)
+      if [ -n "$backfill" ] && [ "''${backfill%.*}" -lt "$(( $(date +%s) - 10800 ))" ]; then
+        start=''${backfill%.*}
+      fi
+
       curl --fail --silent --show-error --get \
         --data-urlencode 'match[]={__name__=~".*:1h(_max|_min)?"}' \
-        --data-urlencode "start=-3h" \
+        --data-urlencode "start=$start" \
         "http://127.0.0.1:${toString hiresPort}/api/v1/export" \
       | curl --fail --silent --show-error --data-binary @- \
         "http://127.0.0.1:${toString longtermPort}/api/v1/import"
@@ -130,10 +196,16 @@ let
         running|S3|S5) ;;
         *) exit 2 ;;
       esac
-      printf 'host_power_state{state="%s"} 1\n' "$state" \
-        | curl --fail --silent --show-error --max-time 5 --retry 2 \
-          --data-binary @- \
-          "http://${config.local.monitoring.telemetry.serverAddress}:${toString powerStatePort}/metrics/job/host_power_state/instance/${instanceName}"
+      direct=${config.local.monitoring.telemetry.serverAddress}:${toString powerStatePort}
+      push() {
+        printf 'host_power_state{state="%s"} 1\n' "$state" \
+          | curl --fail --silent --show-error --max-time 5 --retry 2 \
+            --data-binary @- "http://$1/metrics/job/host_power_state/instance/${instanceName}"
+      }
+      if [ -r ${fleetGatewayFile} ] && push "$(cat ${fleetGatewayFile})"; then
+        exit 0
+      fi
+      push "$direct"
     '';
   };
 
@@ -353,9 +425,9 @@ in
 
     fleetCache.enable = lib.mkOption {
       type = lib.types.bool;
-      default = facts.${config.networking.hostName}.standby or false;
-      defaultText = lib.literalExpression "facts.\${networking.hostName}.standby or false";
-      description = "Serves a 26-hour copy of the fleet metrics on port 9095 for the Fleet tab while the pi is off; default follows the host's standby flag in facts.";
+      default = facts.${config.networking.hostName} ? standby;
+      defaultText = lib.literalExpression "facts.\${networking.hostName} ? standby";
+      description = "Runs a 7-day fleet metrics cache on port 9095 and stands in for the pi while it is off; default on for hosts with a standby rank in facts.";
     };
 
     retention = {
@@ -598,9 +670,10 @@ in
           ExecStart = lib.concatStringsSep " " [
             "${pkgs.victoriametrics}/bin/victoria-metrics"
             "-httpListenAddr=:${toString fleetCachePort}"
-            "-retentionPeriod=26h"
+            "-retentionPeriod=7d"
             "-dedup.minScrapeInterval=1ms"
             "-search.maxStalenessInterval=2h"
+            "-promscrape.config=${cacheScrapeConfig}"
             "-storageDataPath=/var/lib/victoriametrics-fleet-cache"
           ];
           DynamicUser = true;
@@ -611,18 +684,36 @@ in
         };
       };
 
-      services.vmalert.instances.fleet-cache = {
+      services.prometheus.pushgateway = {
         enable = true;
-        settings = {
-          "httpListenAddr" = "127.0.0.1:8882";
-          "datasource.url" = "http://127.0.0.1:${toString fleetCachePort}";
-          "remoteWrite.url" = "http://127.0.0.1:${toString fleetCachePort}";
-          "notifier.blackhole" = true;
-        };
-        rules.groups = rules.cache instanceName;
+        persistMetrics = true;
+        web.listen-address = "0.0.0.0:${toString powerStatePort}";
       };
 
-      networking.firewall.interfaces.tailscale0.allowedTCPPorts = [ fleetCachePort ];
+      systemd.services.fleet-standby = {
+        description = "Elect the fleet collator while the pi is down and hand its data back";
+        wantedBy = [ "multi-user.target" ];
+        after = [
+          "victoriametrics-fleet-cache.service"
+          "pushgateway.service"
+          "tailscaled.service"
+        ];
+        serviceConfig = {
+          ExecStart = "${pkgs.python3}/bin/python3 -I ${./fleet-standby.py} ${fleetStandbyConfig}";
+          DynamicUser = true;
+          StateDirectory = "fleet-standby";
+          Restart = "always";
+          RestartSec = "10s";
+          Nice = 10;
+        };
+      };
+
+      environment.etc."fleet-pushgateway".text = "127.0.0.1:${toString fleetForwardPort}";
+
+      networking.firewall.interfaces.tailscale0.allowedTCPPorts = [
+        fleetCachePort
+        powerStatePort
+      ];
     })
 
     (lib.mkIf cfg.server.enable {

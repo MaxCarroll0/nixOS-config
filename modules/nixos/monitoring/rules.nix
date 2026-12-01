@@ -1019,18 +1019,47 @@ in
     }
   ];
 
-  cache = observer: [
-    {
-      name = "system";
-      interval = "5s";
-      rules = toRules (nameDevices (systemRules // { "host:up" = hostUp observer; }) // networkRules);
-    }
-    {
-      name = "system-slow";
-      interval = "30s";
-      rules = toRules slowSystemRules;
-    }
-  ];
+  collator =
+    { observer, hosts }:
+    let
+      asleep = lib.concatMapStrings (
+        host: '' or label_replace(vector(0), "instance", "${host}", "", "")''
+      ) hosts;
+    in
+    [
+      {
+        name = "sensors";
+        interval = "5s";
+        rules = toRules sensorRules ++ powerRules;
+      }
+      {
+        name = "system";
+        interval = "5s";
+        rules = toRules (
+          nameDevices (systemRules // { "host:up" = "${hostUp observer}${asleep}"; }) // networkRules
+        );
+      }
+      {
+        name = "system-slow";
+        interval = "30s";
+        rules = toRules slowSystemRules;
+      }
+      {
+        name = "capacity";
+        interval = "5m";
+        rules = toRules (capacityRules // nameDevices driveRules);
+      }
+      {
+        name = "downsample";
+        interval = "1m";
+        rules = minuteRollup;
+      }
+      {
+        name = "hourly";
+        interval = "5m";
+        rules = hourRollup;
+      }
+    ];
 
   hourly = [
     {
