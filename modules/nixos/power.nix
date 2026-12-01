@@ -863,6 +863,10 @@ in
           };
         };
       };
+      systemd.services.autosuspend.serviceConfig = {
+        Restart = "on-failure";
+        RestartSec = 15;
+      };
     })
 
     (lib.mkIf (cfg.idle.disableWakeSources != [ ]) {
