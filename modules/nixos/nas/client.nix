@@ -1,6 +1,6 @@
 # Automatic encrypted NAS mount through the shared LAN-first peer transport.
 
-{ config, pkgs, lib, utils, ... }:
+{ config, pkgs, lib, utils, facts, ... }:
 
 let
   cfg = config.local.nas.client;
@@ -43,6 +43,7 @@ in
       inherit (cfg) peer;
       listenPort = cfg.proxyPort;
       targetPort = 445;
+      tailnetAddress = facts.${cfg.peer}.serviceAddress or null;
     };
 
     environment.systemPackages = [ pkgs.cifs-utils setPassword ];
