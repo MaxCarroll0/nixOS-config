@@ -471,6 +471,7 @@ in
     };
     unlock = {
       server = true;
+      clevisJwe = "/var/lib/nas-unlock/passphrase.jwe";
       parityDevice = "/dev/disk/by-uuid/48be9161-8f27-4b53-94f7-a7aa67bd8f53";
     };
     checkpoints.enable = true;
@@ -491,6 +492,49 @@ in
     instrument = true;
     idle.optimise = false;
     oopsPanic = false;
+    wakeOnLan.externalWaker = true;
+    idle.policy = "autosuspend";
+    idle.autosuspend = {
+      action = "poweroff";
+      idleMinutes = 15;
+      watchPorts = [
+        22
+        2222
+        80
+        443
+        445
+        7780
+        8020
+        8021
+        9099
+      ];
+      watchInterfaces = [
+        "end0"
+        "wld0"
+        "tailscale0"
+      ];
+      wakeForTimers = [
+        "nas-snapraid-sync.timer"
+        "nas-snapraid-scrub.timer"
+        "bookshelf-backup.timer"
+        "flake-sync.timer"
+      ];
+      busyUnits = [
+        "nas-*.service"
+        "bookshelf-*.service"
+        "flake-sync.service"
+        "nixos-upgrade.service"
+      ];
+      powerOffCommands = "nas-lock-local || true";
+      extraChecks.UnlockUnsealed = {
+        class = "ExternalCommand";
+        command = "${pkgs.coreutils}/bin/test ! -e ${config.local.nas.unlock.clevisJwe}";
+      };
+      extraChecks.EspUnreachable = {
+        class = "ExternalCommand";
+        command = "${pkgs.bash}/bin/sh -c '! ${lib.getExe pkgs.curl} -sf --max-time 5 -o /dev/null http://${facts.esp-waker.tailscale}/health'";
+      };
+    };
   };
 
   powerManagement.cpuFreqGovernor = "schedutil";

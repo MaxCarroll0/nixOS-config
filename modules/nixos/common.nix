@@ -23,6 +23,7 @@ let
   tailnetNames = lib.mapAttrs (_: f: f.tailscale or f.tailnetAddress) (
     lib.filterAttrs (_: f: f ? tailscale || f ? tailnetAddress) facts
   );
+  servicePeers = lib.filterAttrs (name: f: f ? serviceAddress && name != selfName) facts;
   wakeable = lib.filterAttrs (name: f: name != selfName && (f ? mac || wakersFor name != [ ])) facts;
 
   editSecrets = pkgs.writeShellApplication {
@@ -71,13 +72,16 @@ in
   config = {
     # Proton owns resolv.conf and Tailscale DNS is deliberately disabled, while
     # Tailscale Serve still requires the node's MagicDNS host name.
-    networking.hosts = lib.mapAttrs' (
-      name: address:
-      lib.nameValuePair address [
-        name
-        "${name}.taild5b88a.ts.net"
-      ]
-    ) tailnetNames;
+    networking.hosts =
+      lib.mapAttrs' (
+        name: address:
+        lib.nameValuePair address (
+          [ name ] ++ lib.optional (!servicePeers ? ${name}) "${name}.taild5b88a.ts.net"
+        )
+      ) tailnetNames
+      // lib.mapAttrs' (
+        name: f: lib.nameValuePair f.serviceAddress [ "${name}.taild5b88a.ts.net" ]
+      ) servicePeers;
 
     local.peerTransport = {
       enable = true;
