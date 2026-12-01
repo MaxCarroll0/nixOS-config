@@ -11,6 +11,7 @@
 
 let
   tailnetName = "pi.taild5b88a.ts.net";
+  serviceDnat = "-i tailscale0 -d ${facts.pi.serviceAddress} -j DNAT --to-destination ${facts.pi.tailscale}";
   tailnetCertDir = "/var/lib/tailscale-cert";
   tailnetOnly = ''
     allow 100.64.0.0/10;
@@ -276,6 +277,8 @@ in
       RandomizedDelaySec = "1h";
     };
   };
+  local.server.tailscale.advertiseRoutes = [ "${facts.pi.serviceAddress}/32" ];
+
   # end0 and wld0 on one subnet break interface-scoped matching, so open both.
   networking.firewall.interfaces = {
     tailscale0.allowedTCPPorts = [ 80 ];
@@ -284,6 +287,8 @@ in
   };
   # tailscaled's ts-input accepts all of tailscale0 ahead of nixos-fw, so this runs in mangle.
   networking.firewall.extraCommands = ''
+    iptables -w -t nat -D PREROUTING ${serviceDnat} 2>/dev/null || true
+    iptables -w -t nat -A PREROUTING ${serviceDnat}
     iptables -w -t mangle -D PREROUTING -s ${facts.mc-server.tailnetAddress} -j mc-vm-guard 2>/dev/null || true
     ip6tables -w -t mangle -D PREROUTING -s ${facts.mc-server.tailnetAddress6} -j mc-vm-guard 2>/dev/null || true
     for tool in iptables ip6tables; do
@@ -297,6 +302,7 @@ in
     ip6tables -w -t mangle -I PREROUTING -s ${facts.mc-server.tailnetAddress6} -j mc-vm-guard
   '';
   networking.firewall.extraStopCommands = ''
+    iptables -w -t nat -D PREROUTING ${serviceDnat} 2>/dev/null || true
     iptables -w -t mangle -D PREROUTING -s ${facts.mc-server.tailnetAddress} -j mc-vm-guard 2>/dev/null || true
     ip6tables -w -t mangle -D PREROUTING -s ${facts.mc-server.tailnetAddress6} -j mc-vm-guard 2>/dev/null || true
     iptables -w -t mangle -F mc-vm-guard 2>/dev/null || true
@@ -603,14 +609,44 @@ in
   ];
   systemd.services.victoriametrics.environment.GOMEMLIMIT = "200MiB";
 
-  # false for 3 pin, true for 4 pin PWM
   local.gpioPwmFan = {
-    enable = false;
+    enable = true;
+    channel = 2;
+    speedMap = [
+      {
+        speed = 40;
+        duty = 40;
+      }
+      {
+        speed = 56;
+        duty = 50;
+      }
+      {
+        speed = 67;
+        duty = 60;
+      }
+      {
+        speed = 75;
+        duty = 70;
+      }
+      {
+        speed = 83;
+        duty = 80;
+      }
+      {
+        speed = 92;
+        duty = 90;
+      }
+      {
+        speed = 100;
+        duty = 100;
+      }
+    ];
     failsafeUnits = [ "fan2go.service" ];
   };
 
   local.fancontrol = {
-    enable = false;
+    enable = true;
     configFile = ./fan2go.yaml;
   };
 }
