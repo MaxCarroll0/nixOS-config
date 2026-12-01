@@ -59,6 +59,7 @@ overlayOnto() {
   local base=$1 index=$2 work patch path mode blob had from
   shift 2
   from=$(worktreeBase)
+  git -C "$flake" merge-base --is-ancestor "$base" "$from" || from=$(git -C "$flake" merge-base "$base" "$from")
   work=$(mktemp)
   patch=$(mktemp)
   GIT_INDEX_FILE=$work git -C "$flake" read-tree "$from"
@@ -66,7 +67,7 @@ overlayOnto() {
     rm -f "$work" "$patch"
     return 1
   fi
-  GIT_INDEX_FILE=$work git -C "$flake" diff --cached --binary --diff-filter=a "$from" > "$patch"
+  GIT_INDEX_FILE=$work git -C "$flake" diff --cached --binary --diff-filter=a "$from" -- "$@" > "$patch"
   GIT_INDEX_FILE=$index git -C "$flake" read-tree "$base"
   if [ -s "$patch" ] && ! GIT_INDEX_FILE=$index git -C "$flake" apply --cached --3way "$patch" >&2; then
     rm -f "$work" "$patch"
@@ -79,6 +80,6 @@ overlayOnto() {
       echo "warning: $path is new to this clone but ${base:0:7} has another copy of it; using this clone's" >&2
     fi
     GIT_INDEX_FILE=$index git -C "$flake" update-index --add --cacheinfo "$mode,$blob,$path"
-  done < <(GIT_INDEX_FILE=$work git -C "$flake" diff --cached --name-only -z --diff-filter=A "$from")
+  done < <(GIT_INDEX_FILE=$work git -C "$flake" diff --cached --name-only -z --diff-filter=A "$from" -- "$@")
   rm -f "$work" "$patch"
 }
