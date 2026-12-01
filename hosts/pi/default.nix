@@ -11,6 +11,7 @@
 
 let
   tailnetName = "pi.taild5b88a.ts.net";
+  serviceDnat = "-i tailscale0 -d ${facts.pi.serviceAddress} -j DNAT --to-destination ${facts.pi.tailscale}";
   tailnetCertDir = "/var/lib/tailscale-cert";
   tailnetOnly = ''
     allow 100.64.0.0/10;
@@ -276,6 +277,8 @@ in
       RandomizedDelaySec = "1h";
     };
   };
+  local.server.tailscale.advertiseRoutes = [ "${facts.pi.serviceAddress}/32" ];
+
   # end0 and wld0 on one subnet break interface-scoped matching, so open both.
   networking.firewall.interfaces = {
     tailscale0.allowedTCPPorts = [ 80 ];
@@ -284,6 +287,8 @@ in
   };
   # tailscaled's ts-input accepts all of tailscale0 ahead of nixos-fw, so this runs in mangle.
   networking.firewall.extraCommands = ''
+    iptables -w -t nat -D PREROUTING ${serviceDnat} 2>/dev/null || true
+    iptables -w -t nat -A PREROUTING ${serviceDnat}
     iptables -w -t mangle -D PREROUTING -s ${facts.mc-server.tailnetAddress} -j mc-vm-guard 2>/dev/null || true
     ip6tables -w -t mangle -D PREROUTING -s ${facts.mc-server.tailnetAddress6} -j mc-vm-guard 2>/dev/null || true
     for tool in iptables ip6tables; do
@@ -297,6 +302,7 @@ in
     ip6tables -w -t mangle -I PREROUTING -s ${facts.mc-server.tailnetAddress6} -j mc-vm-guard
   '';
   networking.firewall.extraStopCommands = ''
+    iptables -w -t nat -D PREROUTING ${serviceDnat} 2>/dev/null || true
     iptables -w -t mangle -D PREROUTING -s ${facts.mc-server.tailnetAddress} -j mc-vm-guard 2>/dev/null || true
     ip6tables -w -t mangle -D PREROUTING -s ${facts.mc-server.tailnetAddress6} -j mc-vm-guard 2>/dev/null || true
     iptables -w -t mangle -F mc-vm-guard 2>/dev/null || true
@@ -465,6 +471,7 @@ in
     };
     unlock = {
       server = true;
+      clevisJwe = "/var/lib/nas-unlock/passphrase.jwe";
       parityDevice = "/dev/disk/by-uuid/48be9161-8f27-4b53-94f7-a7aa67bd8f53";
     };
     checkpoints.enable = true;
@@ -485,6 +492,49 @@ in
     instrument = true;
     idle.optimise = false;
     oopsPanic = false;
+    wakeOnLan.externalWaker = true;
+    idle.policy = "autosuspend";
+    idle.autosuspend = {
+      action = "poweroff";
+      idleMinutes = 15;
+      watchPorts = [
+        22
+        2222
+        80
+        443
+        445
+        7780
+        8020
+        8021
+        9099
+      ];
+      watchInterfaces = [
+        "end0"
+        "wld0"
+        "tailscale0"
+      ];
+      wakeForTimers = [
+        "nas-snapraid-sync.timer"
+        "nas-snapraid-scrub.timer"
+        "bookshelf-backup.timer"
+        "flake-sync.timer"
+      ];
+      busyUnits = [
+        "nas-*.service"
+        "bookshelf-*.service"
+        "flake-sync.service"
+        "nixos-upgrade.service"
+      ];
+      powerOffCommands = "nas-lock-local || true";
+      extraChecks.UnlockUnsealed = {
+        class = "ExternalCommand";
+        command = "${pkgs.coreutils}/bin/test ! -e ${config.local.nas.unlock.clevisJwe}";
+      };
+      extraChecks.EspUnreachable = {
+        class = "ExternalCommand";
+        command = "${pkgs.bash}/bin/sh -c '! ${lib.getExe pkgs.curl} -sf --max-time 5 -o /dev/null http://${facts.esp-waker.tailscale}/health'";
+      };
+    };
   };
 
   powerManagement.cpuFreqGovernor = "schedutil";
@@ -603,14 +653,44 @@ in
   ];
   systemd.services.victoriametrics.environment.GOMEMLIMIT = "200MiB";
 
-  # false for 3 pin, true for 4 pin PWM
   local.gpioPwmFan = {
-    enable = false;
+    enable = true;
+    channel = 2;
+    speedMap = [
+      {
+        speed = 40;
+        duty = 40;
+      }
+      {
+        speed = 56;
+        duty = 50;
+      }
+      {
+        speed = 67;
+        duty = 60;
+      }
+      {
+        speed = 75;
+        duty = 70;
+      }
+      {
+        speed = 83;
+        duty = 80;
+      }
+      {
+        speed = 92;
+        duty = 90;
+      }
+      {
+        speed = 100;
+        duty = 100;
+      }
+    ];
     failsafeUnits = [ "fan2go.service" ];
   };
 
   local.fancontrol = {
-    enable = false;
+    enable = true;
     configFile = ./fan2go.yaml;
   };
 }
