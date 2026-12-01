@@ -243,7 +243,9 @@ let
       procps
       systemd
     ];
-    text = builtins.replaceStrings [ "@idleSeconds@" ] [ (toString (cfg.idle.autosuspend.idleMinutes * 60)) ] (builtins.readFile ./session-activity.sh);
+    text =
+      builtins.replaceStrings [ "@idleSeconds@" ] [ (toString (cfg.idle.autosuspend.idleMinutes * 60)) ]
+        (builtins.readFile ./session-activity.sh);
   };
 
   keepAwake = pkgs.writeShellApplication {
@@ -252,7 +254,9 @@ let
       coreutils
       systemd
     ];
-    text = builtins.replaceStrings [ "@sleep@" ] [ "${pkgs.coreutils}/bin/sleep" ] (builtins.readFile ./keep-awake.sh);
+    text = builtins.replaceStrings [ "@sleep@" ] [ "${pkgs.coreutils}/bin/sleep" ] (
+      builtins.readFile ./keep-awake.sh
+    );
   };
 
   keepAwakeActive = pkgs.writeShellApplication {
@@ -291,6 +295,23 @@ let
     '';
   };
 
+  idlePowerOff = pkgs.writeShellApplication {
+    name = "idle-power-off";
+    runtimeInputs = [ pkgs.systemd ];
+    text = ''
+      ${cfg.idle.autosuspend.powerOffCommands}
+      systemctl poweroff
+    '';
+  };
+
+  busyUnits = pkgs.writeShellApplication {
+    name = "busy-units";
+    runtimeInputs = [ pkgs.systemd ];
+    text = ''
+      [ -n "$(systemctl list-units --no-legend --plain --state=activating --type=service ${lib.escapeShellArgs cfg.idle.autosuspend.busyUnits})" ]
+    '';
+  };
+
   deepSleepTarget = "/run/deep-sleep-target";
 
   disarmWakeSources = ''
@@ -308,7 +329,14 @@ let
         gawk
         systemd
       ];
-      text = builtins.replaceStrings [ "@hoursSeconds@" "@deepSleepTarget@" ] [ (toString (hours * 3600)) deepSleepTarget ] (builtins.readFile ./suspend-then-power-off.sh);
+      text =
+        builtins.replaceStrings
+          [ "@hoursSeconds@" "@deepSleepTarget@" ]
+          [
+            (toString (hours * 3600))
+            deepSleepTarget
+          ]
+          (builtins.readFile ./suspend-then-power-off.sh);
     };
 in
 
@@ -369,6 +397,39 @@ in
       type = lib.types.nullOr lib.types.int;
       default = null;
       description = "Hours still idle before suspend escalates to power off; null never escalates.";
+    };
+
+    idle.autosuspend.action = lib.mkOption {
+      type = lib.types.enum [
+        "suspend"
+        "poweroff"
+      ];
+      default = "suspend";
+      description = "What an idle host does: suspend, or power off and rely on the RTC or an external waker; default suspend.";
+    };
+
+    idle.autosuspend.powerOffCommands = lib.mkOption {
+      type = lib.types.lines;
+      default = "";
+      description = "Shell run as root before an idle power off; default nothing.";
+    };
+
+    idle.autosuspend.wakeForTimers = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [ ];
+      description = "Timer units whose next elapse arms the RTC before sleeping, two minutes early; default none.";
+    };
+
+    idle.autosuspend.busyUnits = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [ ];
+      description = "Service name globs that hold the host awake while a start job runs; default none.";
+    };
+
+    idle.autosuspend.extraChecks = lib.mkOption {
+      type = lib.types.attrsOf (lib.types.attrsOf lib.types.anything);
+      default = { };
+      description = "Additional autosuspend activity checks, by name; default none.";
     };
 
     idle.autosuspend.keepAwake = lib.mkOption {
@@ -448,6 +509,12 @@ in
       default = null;
     };
 
+    wakeOnLan.externalWaker = lib.mkOption {
+      type = lib.types.bool;
+      default = false;
+      description = "Whether a device outside this host powers it on, so idling without a Wake-on-LAN MAC is expected; default off.";
+    };
+
     wakeOnLan.mac = lib.mkOption {
       type = lib.types.nullOr lib.types.str;
       default = null;
@@ -465,7 +532,7 @@ in
       ];
 
       warnings = lib.optional (
-        cfg.idle.policy != "always-on" && cfg.wakeOnLan.mac == null
+        cfg.idle.policy != "always-on" && cfg.wakeOnLan.mac == null && !cfg.wakeOnLan.externalWaker
       ) "idle.policy \"${cfg.idle.policy}\" with no Wake-on-LAN, so nothing can wake this host remotely.";
 
       environment.systemPackages = [
@@ -742,10 +809,16 @@ in
         settings = {
           idle_time = cfg.idle.autosuspend.idleMinutes * 60;
           suspend_cmd =
-            if cfg.idle.autosuspend.powerOffAfterHours == null then
+            if cfg.idle.autosuspend.action == "poweroff" then
+              lib.getExe idlePowerOff
+            else if cfg.idle.autosuspend.powerOffAfterHours == null then
               "${pkgs.systemd}/bin/systemctl suspend"
             else
               lib.getExe (suspendThenPowerOff cfg.idle.autosuspend.powerOffAfterHours);
+        }
+        // lib.optionalAttrs (cfg.idle.autosuspend.wakeForTimers != [ ]) {
+          wakeup_cmd = "${pkgs.bash}/bin/sh -c 'echo 0 > /sys/class/rtc/rtc0/wakealarm && echo {timestamp:.0f} > /sys/class/rtc/rtc0/wakealarm'";
+          wakeup_delta = 120;
         };
         checks = {
           SessionActivity = {
@@ -774,6 +847,19 @@ in
           SshConnections = {
             class = "ActiveConnection";
             ports = lib.concatMapStringsSep "," toString cfg.idle.autosuspend.watchPorts;
+          };
+        }
+        // lib.optionalAttrs (cfg.idle.autosuspend.busyUnits != [ ]) {
+          BusyUnits = {
+            class = "ExternalCommand";
+            command = lib.getExe busyUnits;
+          };
+        }
+        // cfg.idle.autosuspend.extraChecks;
+        wakeups = lib.optionalAttrs (cfg.idle.autosuspend.wakeForTimers != [ ]) {
+          Timers = {
+            class = "SystemdTimer";
+            match = lib.concatMapStringsSep "|" lib.escapeRegex cfg.idle.autosuspend.wakeForTimers;
           };
         };
       };
