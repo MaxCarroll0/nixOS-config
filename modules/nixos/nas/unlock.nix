@@ -1,9 +1,10 @@
-# NAS unlocking: the array never unlocks at boot; the laptop drives it over Tailscale SSH.
+# NAS unlocking: by hand from the laptop over Tailscale SSH, or unattended at boot from a Tang-sealed passphrase.
 
 {
   config,
   pkgs,
   lib,
+  facts,
   ...
 }:
 
@@ -163,6 +164,27 @@ let
     '';
   };
 
+  clevisUnlock = pkgs.writeShellApplication {
+    name = "nas-unlock-clevis";
+    runtimeInputs = [
+      pkgs.clevis
+      serverState
+      serverUnlock
+    ];
+    text = ''
+      for _ in $(seq 40); do
+        [ "$(nas-unlock-state)" = locked ] || exit 0
+        if key=$(clevis decrypt < ${ucfg.clevisJwe}); then
+          printf '%s' "$key" | nas-unlock-local
+          exit
+        fi
+        sleep 15
+      done
+      echo "no tang server answered" >&2
+      exit 1
+    '';
+  };
+
   clientLock = pkgs.writeShellApplication {
     name = "nas-lock";
     runtimeInputs = [
@@ -212,6 +234,18 @@ in
       description = "Passphrase on the client, provisioned by sops and readable by the operator.";
     };
 
+    clevisJwe = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      description = "Passphrase sealed with clevis to Tang servers, decrypted at boot to unlock unattended; null disables.";
+    };
+
+    tangPort = lib.mkOption {
+      type = lib.types.nullOr lib.types.port;
+      default = null;
+      description = "Port of a Tang server on the client that only the NAS host may reach; null disables.";
+    };
+
     allowUser = lib.mkOption {
       type = lib.types.str;
       default = "max";
@@ -247,6 +281,33 @@ in
         description = "NAS shares, started once the array is unlocked";
         wantedBy = [ ];
       };
+    })
+
+    (lib.mkIf (cfg.enable && ucfg.server && ucfg.clevisJwe != null) {
+      environment.systemPackages = [ pkgs.clevis ];
+      systemd.services.nas-unlock-clevis = {
+        description = "Unlock the NAS from its Tang-sealed passphrase";
+        wants = [ "network-online.target" ];
+        after = [
+          "network-online.target"
+          "tailscaled.service"
+        ];
+        wantedBy = [ "multi-user.target" ];
+        unitConfig.ConditionPathExists = ucfg.clevisJwe;
+        serviceConfig = {
+          Type = "oneshot";
+          ExecStart = lib.getExe clevisUnlock;
+        };
+      };
+    })
+
+    (lib.mkIf (ucfg.client && ucfg.tangPort != null) {
+      services.tang = {
+        enable = true;
+        listenStream = [ (toString ucfg.tangPort) ];
+        ipAddressAllow = [ "${facts.${ucfg.host}.tailscale}/32" ];
+      };
+      networking.firewall.interfaces.tailscale0.allowedTCPPorts = [ ucfg.tangPort ];
     })
 
     (lib.mkIf ucfg.client {

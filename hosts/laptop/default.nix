@@ -50,6 +50,7 @@
   local.nas.unlock = {
     client = true;
     auto = true;
+    tangPort = 7500;
   };
   sops.secrets."nas-luks-key" = {
     sopsFile = ../../secrets/nas.yaml;

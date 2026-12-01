@@ -1,6 +1,7 @@
 # Baseline every tailnet member host gets: tailscale, sshd, NAS and attic clients, exporter.
 
 {
+  config,
   lib,
   facts,
   ...
@@ -15,7 +16,10 @@
     ../monitoring
   ];
 
-  networking.hosts.${facts.pi.tailscale} = [
+  networking.hosts.${
+    if config.networking.hostName == "pi" then facts.pi.tailscale else facts.pi.serviceAddress
+  } = [
+    "nas"
     "observatory"
     "grafana"
     "pi.grafana"

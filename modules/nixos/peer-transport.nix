@@ -38,6 +38,7 @@ let
       peer="''${1:?usage: peer-connect PEER PORT}"
       port="''${2:?usage: peer-connect PEER PORT}"
       mode="''${3:-connect}"
+      tail_override="''${4:-}"
 
       case "$peer" in
         ${lib.concatMapStringsSep "\n" (peer: ''
@@ -77,7 +78,7 @@ let
         fi
         exit 1
       fi
-      exec nc "$tail_address" "$port"
+      exec nc "''${tail_override:-$tail_address}" "$port"
     '';
   };
 
@@ -86,6 +87,11 @@ let
       peer = lib.mkOption { type = lib.types.str; };
       listenPort = lib.mkOption { type = lib.types.port; };
       targetPort = lib.mkOption { type = lib.types.port; };
+      tailnetAddress = lib.mkOption {
+        type = lib.types.nullOr lib.types.str;
+        default = null;
+        description = "Address dialled when the peer is not on the LAN; null uses the peer's Tailscale address.";
+      };
     };
   };
 in
@@ -137,7 +143,9 @@ in
     systemd.services = lib.mapAttrs' (name: forward:
       let
         connector = pkgs.writeShellScript "peer-forward-${name}-connect" ''
-          exec ${connect}/bin/peer-connect ${lib.escapeShellArg forward.peer} ${toString forward.targetPort}
+          exec ${connect}/bin/peer-connect ${lib.escapeShellArg forward.peer} ${toString forward.targetPort} connect ${
+            lib.optionalString (forward.tailnetAddress != null) (lib.escapeShellArg forward.tailnetAddress)
+          }
         '';
       in
       lib.nameValuePair "peer-forward-${name}" {
