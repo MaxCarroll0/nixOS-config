@@ -39,6 +39,13 @@ in
     environment.OLLAMA_URL = "http://127.0.0.1:11434";
   };
 
+  systemd.user.services.jobs-worker.Service.ExecCondition = toString (
+    pkgs.writeShellScript "jobs-pi-online" ''
+      ${pkgs.tailscale}/bin/tailscale status --json \
+        | ${lib.getExe pkgs.jq} -e '[.Peer[] | select(.HostName == "pi") | .Online] | any' > /dev/null
+    ''
+  );
+
   local.wm.enable = true;
 
   local.wm.caelestia.patches = [ ./patches/caelestia-headless.patch ];
