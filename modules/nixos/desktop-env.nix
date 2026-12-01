@@ -211,6 +211,15 @@ in
             actions.update-props."api.alsa.soft-mixer" = true;
           }
         ];
+        wireplumber.extraConfig."52-spacetouch-mic-below-internal"."monitor.alsa.rules" = [
+          {
+            matches = [ { "node.name" = "~alsa_input.usb-SPACETOUCH_USB_Audio.*"; } ];
+            actions.update-props = {
+              "priority.session" = 1000;
+              "priority.driver" = 1000;
+            };
+          }
+        ];
       };
       services.udev.extraRules = ''
         ACTION=="add", SUBSYSTEM=="sound", KERNEL=="controlC*", ATTRS{idVendor}=="0666", ATTRS{idProduct}=="0880", RUN+="${pkgs.alsa-utils}/bin/amixer -c %n set PCM 100%% unmute"
