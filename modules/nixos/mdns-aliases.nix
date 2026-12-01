@@ -54,6 +54,10 @@ in
       };
     };
 
+    systemd.services.avahi-daemon.serviceConfig.ExecStartPre = [
+      "${pkgs.coreutils}/bin/rm -f /run/avahi-daemon/pid"
+    ];
+
     systemd.services.mdns-aliases = {
       description = "Publish this host's extra names over mDNS";
       after = [ "avahi-daemon.service" ];
