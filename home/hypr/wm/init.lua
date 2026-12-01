@@ -445,9 +445,7 @@ end
 function wm.focus_dir(direction)
     local active = hl.get_active_window()
     if active and (direction == "l" or direction == "r") then
-        local m = model.read(workspace())
-        local c = model.find(m, active.address)
-        if c and m.columns[c + (direction == "r" and 1 or -1)] then
+        if model.find(model.read(workspace()), active.address) then
             hl.dispatch(hl.dsp.layout("focus " .. direction))
             return
         end
