@@ -4,9 +4,22 @@ import qs.services
 Item {
     id: root
 
-    property string live: "http://pi:9090"
+    property string piLive: "http://pi:9090"
+    readonly property var standbys: fleetFacts.standbys
+    readonly property var sources: [piLive].concat(standbys.map(standby => standby.url))
+    property var reach: ({})
+    readonly property bool piUp: reach[piLive] !== false
+    readonly property string live: sources.find(url => reach[url] !== false) ?? piLive
+    readonly property var liveStandby: standbys.find(standby => standby.url === live) ?? null
+    readonly property string liveLabel: liveStandby ? liveStandby.name : "pi"
+    readonly property int requestTimeout: 3000
+    property var inflight: []
     property string history: "http://pi/fleet-history"
-    property string gateway: "http://pi:9093"
+    readonly property string gateway: liveStandby ? liveStandby.gateway : "http://pi:9093"
+    property real backfilledAt: 0
+    property var sleep: ({})
+    readonly property var guests: fleetFacts.guests
+    readonly property var sleepVerbs: fleetFacts.sleepVerbs
     property string repo: "https://github.com/MaxCarroll0/nixOS-config"
     readonly property real liveRetention: 7 * 86400 - 3600
     readonly property var hosts: ["pi", "laptop", "desktopnew"]
@@ -92,6 +105,167 @@ Item {
     }
 
     property bool ticking: false
+
+    function track(xhr: var): void {
+        root.inflight = root.inflight.concat([{
+                xhr: xhr,
+                started: Date.now()
+            }]);
+    }
+
+    Timer {
+        interval: 500
+        repeat: true
+        running: root.inflight.length > 0
+        onTriggered: {
+            const now = Date.now();
+            const keep = [];
+            for (const entry of root.inflight) {
+                if (entry.xhr.readyState === XMLHttpRequest.DONE)
+                    continue;
+                if (now - entry.started > root.requestTimeout)
+                    entry.xhr.abort();
+                else
+                    keep.push(entry);
+            }
+            root.inflight = keep;
+        }
+    }
+
+    Timer {
+        interval: root.piUp ? 15000 : 5000
+        repeat: true
+        running: root.active
+        triggeredOnStart: true
+        onTriggered: {
+            for (const url of root.sources)
+                root.probe(url);
+            root.checkBackfill();
+        }
+    }
+
+    Timer {
+        interval: 10000
+        repeat: true
+        running: root.active
+        triggeredOnStart: true
+        onTriggered: root.fetchSleep()
+    }
+
+    function getJson(url: string, done: var): void {
+        const xhr = new XMLHttpRequest();
+        xhr.onreadystatechange = () => {
+            if (xhr.readyState !== XMLHttpRequest.DONE || !root)
+                return;
+            let body = null;
+            try {
+                body = xhr.status === 200 ? JSON.parse(xhr.responseText) : null;
+            } catch (e) {}
+            done(body);
+        };
+        xhr.open("GET", url);
+        xhr.send();
+        root.track(xhr);
+    }
+
+    function query(base: string, expr: string, done: var): void {
+        root.getJson(`${base}/api/v1/query?query=${encodeURIComponent(expr)}`, body => done(body?.data?.result ?? null));
+    }
+
+    function checkBackfill(): void {
+        if (!root.piUp)
+            return;
+        root.query(root.piLive, "max(last_over_time(fleet_backfill_completed_seconds[1d]))", result => {
+            if (!result)
+                return;
+            const at = result.length ? parseFloat(result[0].value[1]) : 0;
+            if (at === root.backfilledAt)
+                return;
+            root.backfilledAt = at;
+            root.rowsFetchedAt = 0;
+            rowsDebounce.restart();
+            sliceDebounce.restart();
+        });
+    }
+
+    function fetchSleep(): void {
+        const awake = "and on(instance) (host:up > 0)";
+        const jobs = {
+            since: done => root.query(root.live, `autosuspend_idle_since_seconds ${awake}`, done),
+            idle: done => root.query(root.live, `autosuspend_idle_time_seconds ${awake}`, done),
+            held: done => root.query(root.live, `autosuspend_held ${awake}`, done)
+        };
+        for (const guest in root.guests)
+            jobs[guest] = done => root.getJson(`http://${root.guests[guest]}:7782/`, done);
+        const results = {};
+        let left = Object.keys(jobs).length;
+        for (const key in jobs)
+            jobs[key](result => {
+                results[key] = result;
+                if (--left === 0)
+                    root.sleep = root.shapeSleep(results);
+            });
+    }
+
+    function shapeSleep(results: var): var {
+        const sleep = {};
+        const entry = name => sleep[name] = sleep[name] ?? {
+            at: 0,
+            held: []
+        };
+        const idle = {};
+        for (const sample of results.idle ?? [])
+            idle[sample.metric.instance] = parseFloat(sample.value[1]);
+        for (const sample of results.since ?? []) {
+            const name = sample.metric.instance;
+            const since = parseFloat(sample.value[1]);
+            entry(name).at = since > 0 ? since + (idle[name] ?? 0) : 0;
+        }
+        for (const sample of results.held ?? [])
+            entry(sample.metric.instance).held.push(sample.metric.check);
+        for (const guest in root.guests) {
+            const status = results[guest];
+            if (!status || status.state !== "running")
+                continue;
+            entry(guest).at = status.shutsDownAt ?? 0;
+            if (status.logins > 0)
+                entry(guest).held.push(`${status.logins} players`);
+            if (status.locks > 0)
+                entry(guest).held.push("locked");
+        }
+        return sleep;
+    }
+
+    function sleepText(name: string): string {
+        const entry = root.sleep[name];
+        if (!entry)
+            return "";
+        if (entry.at > 0) {
+            const left = entry.at - root.now;
+            return left > 60 ? `sleeps in ${Math.ceil(left / 60)}m` : "sleeping soon";
+        }
+        return entry.held.length ? `awake: ${entry.held.join(", ")}` : "awake";
+    }
+
+    function probe(url: string): void {
+        const xhr = new XMLHttpRequest();
+        xhr.onreadystatechange = () => {
+            if (xhr.readyState !== XMLHttpRequest.DONE || !root)
+                return;
+            const before = root.live;
+            root.reach = Object.assign({}, root.reach, {
+                [url]: xhr.status === 200
+            });
+            if (root.live !== before) {
+                root.rowsFetchedAt = 0;
+                rowsDebounce.restart();
+                sliceDebounce.restart();
+            }
+        };
+        xhr.open("GET", `${url}/health`);
+        xhr.send();
+        root.track(xhr);
+    }
     property real rowsFetchedAt: 0
 
     Timer {
@@ -208,7 +382,7 @@ Item {
             root.pending--;
             if (xhr.status !== 200) {
                 root.reachable = false;
-                root.error = xhr.status ? `${xhr.status} ${path}` : "pi unreachable";
+                root.error = xhr.status ? `${xhr.status} ${path}` : base === root.history ? "history unavailable while pi is asleep" : `${base} unreachable`;
                 done([], true);
                 return;
             }
@@ -222,6 +396,7 @@ Item {
         };
         xhr.open("GET", `${base}/api/v1/${path}?${query}`);
         xhr.send();
+        root.track(xhr);
     }
 
     function instant(archive: bool, expr: string, at: real, done: var): void {
@@ -630,6 +805,8 @@ Item {
     }
 
     function fetchBuilds(): void {
+        if (root.inflight.some(entry => entry.builds))
+            return;
         const xhr = new XMLHttpRequest();
         xhr.onreadystatechange = () => {
             if (xhr.readyState !== XMLHttpRequest.DONE || !root || !root.following || xhr.status !== 200)
@@ -655,6 +832,11 @@ Item {
         };
         xhr.open("GET", `${root.gateway}/api/v1/metrics`);
         xhr.send();
+        root.inflight = root.inflight.concat([{
+                xhr: xhr,
+                started: Date.now(),
+                builds: true
+            }]);
     }
 
     function value(result: var): real {

@@ -68,16 +68,37 @@ Item {
     readonly property var hovered: pointer ? hit(pointer) : null
 
     property var order: []
-    property var raised: fleet.wakers
+    property var levels: ({})
     property var dragging: null
     property var emitted: ({})
+    readonly property real rowSpacing: 64
+    readonly property real rowCeiling: 12
 
     function isHost(name: string): bool {
         return !!root.nodeByName[name]?.host || fleet.hosts.includes(name);
     }
 
-    function upper(name: string): bool {
-        return root.isHost(name) || root.raised.includes(name);
+    function levelOf(name: string): int {
+        if (root.isHost(name))
+            return 0;
+        if (name in root.levels)
+            return root.levels[name];
+        return fleet.wakers.includes(name) ? 1 : -1;
+    }
+
+    readonly property int topLevel: Math.max(1, ...slice.nodes.map(node => root.levelOf(node.name)))
+    readonly property real rowStride: Math.min(root.rowSpacing, (root.hostRow - root.rowCeiling) / root.topLevel)
+
+    function rowY(level: int): real {
+        return level < 0 ? root.peerRow : root.hostRow - level * root.rowStride;
+    }
+
+    function legacyLevels(top: var): var {
+        const out = {};
+        for (const name of top ?? [])
+            if (!fleet.wakers.includes(name))
+                out[name] = 0;
+        return out;
     }
 
     function arranged(defaults: var): var {
@@ -96,17 +117,29 @@ Item {
         const peers = slice.nodes.filter(node => !node.host).sort((a, b) => (a.os + a.name).localeCompare(b.os + b.name)).map(node => node.name);
         const ring = ["pi"];
         fleet.hosts.filter(name => name !== "pi").forEach((name, index) => index % 2 === 0 ? ring.unshift(name) : ring.push(name));
-        const row = ring.filter(name => fleet.hosts.includes(name)).concat(peers.filter(name => root.raised.includes(name)));
-        const gap = span * Math.min(0.34, 0.8 / Math.max(1, row.length - 1));
-        const hosts = {};
-        row.forEach((name, index) => hosts[name] = Qt.point(cx + (index - (row.length - 1) / 2) * gap, root.hostRow));
-        const lower = peers.filter(name => !root.raised.includes(name));
+        const rows = {};
+        const enrol = (level, name) => rows[level] = (rows[level] ?? []).concat([name]);
+        ring.filter(name => fleet.hosts.includes(name)).forEach(name => enrol(0, name));
+        peers.forEach(name => {
+            const level = root.levelOf(name);
+            if (level >= 0)
+                enrol(level, name);
+        });
+        const out = {};
+        Object.keys(rows).forEach(key => {
+            const names = rows[key];
+            const gap = span * Math.min(0.34, 0.8 / Math.max(1, names.length - 1));
+            const slots = {};
+            names.forEach((name, index) => slots[name] = Qt.point(cx + (index - (names.length - 1) / 2) * gap, root.rowY(Number(key))));
+            Object.assign(out, root.arranged(slots));
+        });
+        const lower = peers.filter(name => root.levelOf(name) < 0);
         const others = {};
         lower.forEach((name, index) => {
             const spread = lower.length === 1 ? 0.5 : index / (lower.length - 1);
             others[name] = Qt.point(left + span * (0.24 + 0.52 * spread), root.peerRow);
         });
-        const out = Object.assign(root.arranged(hosts), root.arranged(others));
+        Object.assign(out, root.arranged(others));
         if (root.dragging && out[root.dragging.name])
             out[root.dragging.name] = root.dragging.point;
         return out;
@@ -115,17 +148,19 @@ Item {
     function drop(): void {
         const name = root.dragging.name;
         if (!root.isHost(name)) {
-            const raise = root.dragging.point.y < (root.hostRow + root.peerRow) / 2;
-            const rest = root.raised.filter(other => other !== name);
-            root.raised = raise ? rest.concat([name]) : rest;
+            const y = root.dragging.point.y;
+            const level = y < (root.hostRow + root.peerRow) / 2 ? Math.max(0, Math.round((root.hostRow - y) / root.rowSpacing)) : -1;
+            root.levels = Object.assign({}, root.levels, {
+                [name]: level
+            });
         }
-        const up = root.upper(name);
-        const row = Object.keys(root.positions).filter(other => root.upper(other) === up).sort((a, b) => root.positions[a].x - root.positions[b].x);
+        const level = root.levelOf(name);
+        const row = Object.keys(root.positions).filter(other => root.levelOf(other) === level).sort((a, b) => root.positions[a].x - root.positions[b].x);
         root.order = root.order.filter(other => !row.includes(other)).concat(row);
         root.dragging = null;
         orderFile.setText(JSON.stringify({
             order: root.order,
-            top: root.raised
+            levels: root.levels
         }));
     }
 
@@ -663,8 +698,10 @@ Item {
             root.place = Object.assign({}, root.place);
             root.rebuild();
         }
-        if (moved || changed)
+        if (moved || changed) {
             canvas.requestPaint();
+            flow.requestPaint();
+        }
     }
 
     function tick(dt: real): void {
@@ -716,6 +753,10 @@ Item {
         }
         root.easeBlooms(1 - Math.exp(-dt / 0.9));
         root.clock += dt;
+    }
+
+    function controllable(name: string): bool {
+        return root.fleet.hosts.includes(name) || name in root.fleet.guests;
     }
 
     function hostStats(name: string): string {
@@ -1096,6 +1137,7 @@ Item {
         syncBlobs();
         Qt.callLater(rebuild);
         canvas.requestPaint();
+        flow.requestPaint();
     }
     onLanesChanged: {
         canvas.requestPaint();
@@ -1109,6 +1151,7 @@ Item {
     }
     onHoveredChanged: {
         canvas.requestPaint();
+        flow.requestPaint();
         overlay.requestPaint();
     }
 
@@ -1414,7 +1457,6 @@ Item {
             faded(root.edgeFade, (edge, alpha) => canvas.drawEdge(ctx, edge, alpha));
             faded(root.nodeFade, (node, alpha) => canvas.drawNode(ctx, node, alpha));
             faded(root.laneFade, lane => canvas.drawRate(ctx, lane));
-            faded(root.badgeFade, (badge, alpha) => canvas.drawBadge(ctx, badge, alpha));
         }
     }
 
@@ -1495,25 +1537,38 @@ Item {
             }
         }
 
+        function drawBuilds(ctx: var): void {
+            for (const entry of root.shown(root.boxFade))
+                flow.drawBox(ctx, entry.item.key, entry.item.count, entry.alpha);
+            for (const blob of Object.values(root.blobs))
+                flow.drawBlob(ctx, blob);
+            for (const entry of root.shown(root.badgeFade))
+                canvas.drawBadge(ctx, entry.item, entry.alpha);
+        }
+
         onPaint: {
             const ctx = getContext("2d");
             ctx.reset();
             for (const entry of root.shown(root.laneFade))
                 flow.drawDots(ctx, entry.item, entry.alpha);
-            for (const entry of root.shown(root.boxFade))
-                flow.drawBox(ctx, entry.item.key, entry.item.count, entry.alpha);
-            for (const blob of Object.values(root.blobs))
-                flow.drawBlob(ctx, blob);
+            flow.drawBuilds(ctx);
         }
     }
 
     MouseArea {
         anchors.fill: parent
         hoverEnabled: true
-        acceptedButtons: Qt.LeftButton
+        acceptedButtons: Qt.LeftButton | Qt.RightButton
         cursorShape: root.dragging ? Qt.ClosedHandCursor : Qt.ArrowCursor
         onPressed: mouse => {
             const name = Object.keys(root.place).find(name => Math.hypot(root.place[name].x - mouse.x, root.place[name].y - mouse.y) < root.coreRadius + 10);
+            if (mouse.button === Qt.RightButton) {
+                if (name && root.controllable(name))
+                    powerMenu.open(name, mouse.x, mouse.y);
+                else
+                    mouse.accepted = false;
+                return;
+            }
             if (!name) {
                 mouse.accepted = false;
                 return;
@@ -1593,6 +1648,14 @@ Item {
                     textFormat: Text.StyledText
                     text: label.node.host ? root.hostStats(label.modelData) : ""
                     font: Tokens.font.label.small
+                }
+
+                StyledText {
+                    Layout.alignment: Qt.AlignHCenter
+                    visible: text !== ""
+                    text: root.fleet.following ? root.fleet.sleepText(label.modelData) : ""
+                    font: Tokens.font.label.small
+                    color: Colours.palette.m3onSurfaceVariant
                 }
 
                 StyledText {
@@ -1681,6 +1744,7 @@ Item {
             canvas.drawEdge(ctx, edge, 1);
             for (const lane of lanes)
                 flow.drawDots(ctx, lane, 1);
+            flow.drawBuilds(ctx);
             for (const lane of lanes)
                 canvas.drawRate(ctx, lane);
         }
@@ -1695,10 +1759,10 @@ Item {
             try {
                 const saved = JSON.parse(text());
                 root.order = Array.isArray(saved) ? saved : saved.order ?? [];
-                root.raised = Array.isArray(saved) ? fleet.wakers : saved.top ?? fleet.wakers;
+                root.levels = Array.isArray(saved) ? ({}) : saved.levels ?? root.legacyLevels(saved.top);
             } catch (error) {
                 root.order = [];
-                root.raised = fleet.wakers;
+                root.levels = ({});
             }
         }
     }
@@ -1709,5 +1773,148 @@ Item {
         boundsHeight: root.height
         lines: root.describe(root.hovered)
         graph: root.graphOf(root.hovered)
+    }
+
+    Process {
+        id: powerAction
+
+        property string label: ""
+
+        stderr: StdioCollector {
+            onStreamFinished: powerMenu.result = text.trim()
+        }
+        onExited: code => {
+            powerMenu.status = code === 0 ? `${powerAction.label} done` : `${powerAction.label} failed${powerMenu.result ? ": " + powerMenu.result : ""}`;
+            statusClear.restart();
+        }
+    }
+
+    Timer {
+        id: statusClear
+
+        interval: 8000
+        onTriggered: powerMenu.status = ""
+    }
+
+    MouseArea {
+        anchors.fill: parent
+        visible: powerMenu.target !== ""
+        acceptedButtons: Qt.LeftButton | Qt.RightButton
+        onPressed: powerMenu.target = ""
+    }
+
+    StyledRect {
+        id: powerMenu
+
+        property string target: ""
+        property string status: ""
+        property string result: ""
+        readonly property var actions: [
+            {
+                verb: "wake",
+                label: "Wake",
+                icon: "power"
+            },
+            {
+                verb: "sleep",
+                label: "Sleep",
+                icon: "bedtime"
+            },
+            {
+                verb: "reboot",
+                label: "Reboot",
+                icon: "restart_alt"
+            },
+            {
+                verb: "shutdown",
+                label: "Shut down",
+                icon: "power_settings_new"
+            }
+        ].filter(action => action.verb !== "sleep" || root.fleet.sleepVerbs[target] !== "poweroff")
+
+        function open(name: string, x: real, y: real): void {
+            target = name;
+            powerMenu.x = Math.min(x, root.width - width - 4);
+            powerMenu.y = Math.min(y, root.height - height - 4);
+        }
+
+        function run(verb: string, label: string): void {
+            powerAction.label = `${label} ${target}`;
+            status = `${label} ${target}...`;
+            result = "";
+            statusClear.stop();
+            powerAction.command = ["fleet-power", verb, target];
+            powerAction.running = true;
+            target = "";
+        }
+
+        visible: target !== ""
+        implicitWidth: menuColumn.implicitWidth + Tokens.padding.small * 2
+        implicitHeight: menuColumn.implicitHeight + Tokens.padding.small * 2
+        radius: Tokens.rounding.small
+        color: Colours.palette.m3surfaceContainerHigh
+
+        ColumnLayout {
+            id: menuColumn
+
+            anchors.fill: parent
+            anchors.margins: Tokens.padding.small
+            spacing: 0
+
+            StyledText {
+                Layout.leftMargin: Tokens.padding.normal
+                Layout.bottomMargin: Tokens.padding.small
+                text: powerMenu.target
+                font: Tokens.font.label.small
+                color: Colours.palette.m3onSurfaceVariant
+            }
+
+            Repeater {
+                model: powerMenu.actions
+
+                Item {
+                    id: entry
+
+                    required property var modelData
+
+                    Layout.fillWidth: true
+                    implicitWidth: entryRow.implicitWidth + Tokens.padding.normal * 2
+                    implicitHeight: entryRow.implicitHeight + Tokens.padding.small * 2
+
+                    RowLayout {
+                        id: entryRow
+
+                        anchors.verticalCenter: parent.verticalCenter
+                        anchors.left: parent.left
+                        anchors.leftMargin: Tokens.padding.normal
+                        spacing: Tokens.spacing.small
+
+                        MaterialIcon {
+                            text: entry.modelData.icon
+                        }
+
+                        StyledText {
+                            text: entry.modelData.label
+                        }
+                    }
+
+                    StateLayer {
+                        radius: Tokens.rounding.small
+                        disabled: powerAction.running
+                        onClicked: powerMenu.run(entry.modelData.verb, entry.modelData.label)
+                    }
+                }
+            }
+        }
+    }
+
+    StyledText {
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        anchors.margins: Tokens.padding.small
+        visible: powerMenu.status !== ""
+        text: powerMenu.status
+        font: Tokens.font.label.small
+        color: Colours.palette.m3onSurfaceVariant
     }
 }

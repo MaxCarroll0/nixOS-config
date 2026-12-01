@@ -8,7 +8,7 @@ host="${1:?usage: wake-peer [--send-only] <host>}"
 probe() { nc -z -w 2 "$1" "$2" 2>/dev/null; }
 
 mac=""; wakers=""; bcast=""; unlockPort=""; passFile=""; timeout=90
-lanHost=""
+lanHost=""; guestOf=""; guestPort=""
 case "$host" in
   @peers@
   *) ;;
@@ -77,6 +77,19 @@ if [ "$sendOnly" = 1 ]; then
 fi
 
 ready && exit 0
+
+if [ -n "$guestOf" ]; then
+  if [ "$guestOf" != "$(< /proc/sys/kernel/hostname)" ]; then
+    "$0" "$guestOf" || exit 1
+  fi
+  curl -fsS -m 30 "http://$guestOf:$guestPort/" || true
+  deadline=$(( $(date +%s) + timeout ))
+  while [ "$(date +%s)" -lt "$deadline" ]; do
+    ready && exit 0
+    sleep 1
+  done
+  exit 1
+fi
 
 send_magic
 delegate || true

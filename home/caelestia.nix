@@ -21,6 +21,21 @@ let
         readonly property var wakes: (${
           builtins.toJSON (lib.mapAttrs (_: host: host.wakes) (lib.filterAttrs (_: host: host ? wakes) facts))
         })
+        readonly property var standbys: (${
+          builtins.toJSON (
+            map (name: {
+              inherit name;
+              url = "http://${facts.${name}.tailscale}:9095";
+              gateway = "http://${facts.${name}.tailscale}:9093";
+            }) (lib.sort (a: b: facts.${a}.standby < facts.${b}.standby) (lib.attrNames (lib.filterAttrs (_: host: host ? standby) facts)))
+          )
+        })
+        readonly property var guests: (${
+          builtins.toJSON (lib.mapAttrs (_: host: host.guestOf) (lib.filterAttrs (_: host: host ? guestOf) facts))
+        })
+        readonly property var sleepVerbs: (${
+          builtins.toJSON (lib.mapAttrs (_: host: host.sleep) (lib.filterAttrs (_: host: host ? sleep) facts))
+        })
     }
   '';
 
