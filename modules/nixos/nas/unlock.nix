@@ -172,16 +172,14 @@ let
       serverUnlock
     ];
     text = ''
-      for _ in $(seq 40); do
-        [ "$(nas-unlock-state)" = locked ] || exit 0
+      while [ "$(nas-unlock-state)" = locked ]; do
         if key=$(clevis decrypt < ${ucfg.clevisJwe}); then
           printf '%s' "$key" | nas-unlock-local
           exit
         fi
+        echo "no tang server answered; retrying" >&2
         sleep 15
       done
-      echo "no tang server answered" >&2
-      exit 1
     '';
   };
 
@@ -295,7 +293,7 @@ in
         wantedBy = [ "multi-user.target" ];
         unitConfig.ConditionPathExists = ucfg.clevisJwe;
         serviceConfig = {
-          Type = "oneshot";
+          Type = "exec";
           ExecStart = lib.getExe clevisUnlock;
         };
       };
@@ -305,9 +303,9 @@ in
       services.tang = {
         enable = true;
         listenStream = [ (toString ucfg.tangPort) ];
-        ipAddressAllow = [ "${facts.${ucfg.host}.tailscale}/32" ];
+        ipAddressAllow = map (a: "${a}/32") facts.${ucfg.host}.lan;
       };
-      networking.firewall.interfaces.tailscale0.allowedTCPPorts = [ ucfg.tangPort ];
+      networking.firewall.extraInputRules = "ip saddr { ${lib.concatStringsSep ", " facts.${ucfg.host}.lan} } tcp dport ${toString ucfg.tangPort} accept";
     })
 
     (lib.mkIf ucfg.client {
