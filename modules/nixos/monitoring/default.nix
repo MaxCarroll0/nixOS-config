@@ -55,6 +55,20 @@ let
           max_lookback = [ "1m" ];
         };
         static_configs = [ { targets = [ "127.0.0.1:${toString hiresPort}" ]; } ];
+        metric_relabel_configs = [
+          {
+            source_labels = [ "job" ];
+            regex = "fleet-cache-mirror";
+            target_label = "job";
+            replacement = "";
+          }
+          {
+            source_labels = [ "instance" ];
+            regex = "127\\.0\\.0\\.1:${toString hiresPort}";
+            target_label = "instance";
+            replacement = "";
+          }
+        ];
       }
     ];
   };
