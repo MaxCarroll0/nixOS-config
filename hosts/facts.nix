@@ -20,7 +20,7 @@
   };
 
   esp-waker = {
-    tailscale = "100.117.94.103";
+    tailscale = "100.115.139.72";
     wakes = [
       "desktopnew"
       "pi"
