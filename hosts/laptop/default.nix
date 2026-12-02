@@ -116,6 +116,7 @@
   swapDevices = lib.mkForce [
     {
       device = "/swapfile";
+      priority = 10;
       size = 12 * 1024;
     }
   ];
@@ -136,7 +137,13 @@
       read -r _ total _ < <(grep MemTotal /proc/meminfo)
       read -r _ free _ < <(grep SwapFree /proc/meminfo)
       default=$(( total * 1024 * 2 / 5 ))
-      fit=$(( free * 1024 / 2 ))
+      room=$(${pkgs.gawk}/bin/awk '$1 == "/var/lib/hibernate-room/swapfile" { print ($3 - $4) * 1024 }' /proc/swaps)
+      if [ -n "$room" ]; then
+        fit=$(( room * 9 / 10 ))
+        free=$(( room / 1024 ))
+      else
+        fit=$(( free * 1024 / 2 ))
+      fi
       target=$(( fit < default ? fit : default ))
       echo "$target" > /sys/power/image_size
       echo "image target $(( target >> 20 )) MiB from $(( free >> 10 )) MiB free swap"
