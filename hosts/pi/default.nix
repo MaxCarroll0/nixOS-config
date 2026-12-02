@@ -513,11 +513,101 @@ in
         "wld0"
         "tailscale0"
       ];
-      wakeForTimers = [
-        "nas-snapraid-sync.timer"
-        "nas-snapraid-scrub.timer"
-        "bookshelf-backup.timer"
-        "flake-sync.timer"
+      deferred = [
+        {
+          unit = "bookshelf-works";
+          every = "20min";
+        }
+        {
+          unit = "bookshelf-backfill";
+          every = "2h";
+        }
+        {
+          unit = "bookshelf-revalue";
+          every = "1h";
+        }
+        {
+          unit = "bookshelf-used";
+          every = "4h";
+        }
+        {
+          unit = "bookshelf-prices";
+          every = "1d";
+        }
+        {
+          unit = "bookshelf-link";
+          every = "1d";
+        }
+        {
+          unit = "bookshelf-audit";
+          every = "1d";
+        }
+        {
+          unit = "bookshelf-fit";
+          every = "7d";
+        }
+        {
+          unit = "bookshelf-backup";
+          every = "1d";
+        }
+        { unit = "nas-checkpoint-promote"; }
+        { unit = "nas-index"; }
+        {
+          unit = "nas-history-walk";
+          every = "1d";
+        }
+        {
+          unit = "nas-index-full";
+          every = "1d";
+        }
+        {
+          unit = "nas-stream-compact";
+          every = "1d";
+        }
+        {
+          unit = "nas-snapraid-sync";
+          every = "1d";
+        }
+        {
+          unit = "nas-snapraid-scrub";
+          every = "7d";
+        }
+        {
+          unit = "nas-metadata-warm";
+          every = "1d";
+        }
+        {
+          unit = "vm-rollup-copy";
+          every = "1h";
+        }
+        {
+          unit = "vm-energy-repair";
+          every = "1h";
+        }
+        {
+          unit = "logrotate";
+          every = "1d";
+        }
+        {
+          unit = "systemd-tmpfiles-clean";
+          every = "1d";
+        }
+        {
+          unit = "fstrim";
+          every = "7d";
+        }
+        {
+          unit = "tailscale-cert";
+          every = "1d";
+        }
+        {
+          unit = "flake-sync";
+          every = "1d";
+        }
+        {
+          unit = "nixos-upgrade";
+          every = "1d";
+        }
       ];
       busyUnits = [
         "nas-*.service"
