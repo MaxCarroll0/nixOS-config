@@ -39,6 +39,26 @@ let
 
   fleetHosts = lib.attrNames (lib.filterAttrs (_: host: host ? systems) facts);
 
+  cacheMirrorConfig = yaml.generate "fleet-cache-mirror.yml" {
+    global.scrape_interval = "5s";
+    scrape_configs = [
+      {
+        job_name = "fleet-cache-mirror";
+        honor_labels = true;
+        honor_timestamps = true;
+        metrics_path = "/federate";
+        params = {
+          "match[]" = [
+            "{__name__=~\"(host|ts|psi|load|nix|fleet):.+\"}"
+            "{__name__=~\"fleet_.+\"}"
+          ];
+          max_lookback = [ "1m" ];
+        };
+        static_configs = [ { targets = [ "127.0.0.1:${toString hiresPort}" ]; } ];
+      }
+    ];
+  };
+
   cacheScrapeConfig = yaml.generate "fleet-cache-scrape.yml" {
     global.scrape_interval = "1s";
     scrape_configs = [
@@ -717,6 +737,33 @@ in
     })
 
     (lib.mkIf cfg.server.enable {
+      systemd.services.fleet-cache-mirror = {
+        description = "Mirror the pi's recorded fleet series into the standby caches";
+        wantedBy = [ "multi-user.target" ];
+        after = [
+          "victoriametrics.service"
+          "tailscaled.service"
+        ];
+        serviceConfig = {
+          ExecStart = lib.concatStringsSep " " (
+            [
+              "${pkgs.victoriametrics}/bin/vmagent"
+              "-httpListenAddr=127.0.0.1:8431"
+              "-promscrape.config=${cacheMirrorConfig}"
+              "-remoteWrite.tmpDataPath=/var/lib/fleet-cache-mirror"
+              "-remoteWrite.maxDiskUsagePerURL=256MB"
+              "-remoteWrite.flushInterval=5s"
+            ]
+            ++ map (address: "-remoteWrite.url=http://${address}:${toString fleetCachePort}/api/v1/write") standbyAddresses
+          );
+          DynamicUser = true;
+          StateDirectory = "fleet-cache-mirror";
+          Restart = "always";
+          RestartSec = "30s";
+          Nice = 10;
+        };
+      };
+
       services.victoriametrics = {
         enable = true;
         listenAddress = "0.0.0.0:${toString hiresPort}";
