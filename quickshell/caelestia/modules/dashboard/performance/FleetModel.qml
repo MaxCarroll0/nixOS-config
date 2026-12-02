@@ -9,6 +9,8 @@ Item {
     readonly property var sources: [piLive].concat(standbys.map(standby => standby.url))
     property var reach: ({})
     property var probeMisses: ({})
+    property var slowUntil: ({})
+    readonly property real slowPenalty: 60
     readonly property int probeTolerance: 2
     readonly property bool piUp: reach[piLive] !== false
     readonly property string live: sources.find(url => reach[url] !== false) ?? piLive
@@ -276,22 +278,27 @@ Item {
         return entry.held.length ? `awake: ${entry.held.join(", ")}` : "awake";
     }
 
+    function judge(url: string): void {
+        const before = root.live;
+        const healthy = (root.probeMisses[url] ?? 0) < root.probeTolerance;
+        const prompt = Date.now() / 1000 >= (root.slowUntil[url] ?? 0);
+        root.reach = Object.assign({}, root.reach, {
+            [url]: healthy && prompt
+        });
+        if (root.live !== before) {
+            root.rowsFetchedAt = 0;
+            rowsDebounce.restart();
+            sliceDebounce.restart();
+        }
+    }
+
     function probe(url: string): void {
         const xhr = new XMLHttpRequest();
         xhr.onreadystatechange = () => {
             if (xhr.readyState !== XMLHttpRequest.DONE || !root)
                 return;
-            const before = root.live;
-            const misses = xhr.status === 200 ? 0 : (root.probeMisses[url] ?? 0) + 1;
-            root.probeMisses[url] = misses;
-            root.reach = Object.assign({}, root.reach, {
-                [url]: misses < root.probeTolerance
-            });
-            if (root.live !== before) {
-                root.rowsFetchedAt = 0;
-                rowsDebounce.restart();
-                sliceDebounce.restart();
-            }
+            root.probeMisses[url] = xhr.status === 200 ? 0 : (root.probeMisses[url] ?? 0) + 1;
+            root.judge(url);
         };
         xhr.open("GET", `${url}/health`);
         xhr.send();
@@ -411,6 +418,10 @@ Item {
             if (xhr.readyState !== XMLHttpRequest.DONE || !root)
                 return;
             root.pending--;
+            if (xhr.status === 0 && base === root.live && root.sources.includes(base)) {
+                root.slowUntil[base] = Date.now() / 1000 + root.slowPenalty;
+                root.judge(base);
+            }
             if (xhr.status !== 200) {
                 root.reachable = false;
                 root.error = xhr.status ? `${xhr.status} ${path}` : base === root.history ? "history unavailable while pi is asleep" : `${base} unreachable`;
