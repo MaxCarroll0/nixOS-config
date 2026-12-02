@@ -542,8 +542,10 @@ Item {
                 };
             return byName[name];
         };
-        for (const result of results.up.filter(result => root.hosts.includes(result.metric.instance)))
-            row(result.metric.instance, "linux").online = root.valuesOf(result, from, step, count);
+        for (const result of results.up.filter(result => root.hosts.includes(result.metric.instance))) {
+            const target = row(result.metric.instance, "linux");
+            target.online = root.merge(target.online, root.valuesOf(result, from, step, count), Math.max);
+        }
         for (const result of results.online) {
             const target = row(result.metric.peer, result.metric.peer_os ?? "");
             if (!target.host)
@@ -556,6 +558,17 @@ Item {
         for (const result of results.traffic) {
             const target = row(result.metric.peer, "");
             target.traffic = root.merge(target.traffic, root.valuesOf(result, from, step, count), (a, b) => a + b);
+        }
+        for (const name of root.hosts) {
+            const online = byName[name]?.online;
+            if (!online)
+                continue;
+            let last = online.length - 1;
+            while (last >= 0 && !isFinite(online[last]))
+                last--;
+            for (let index = online.findIndex(isFinite); index >= 0 && index < last; index++)
+                if (!isFinite(online[index]))
+                    online[index] = 0;
         }
         const order = name => {
             const host = root.hosts.indexOf(name);
@@ -809,6 +822,8 @@ Item {
         root.gather({
             up: done => point(`avg_over_time(${s("host:up")}[${window}])`, done),
             online: done => point(`max_over_time(${s("ts:peer_online")}[${window}])`, done),
+            upNow: done => point(`last_over_time(${s("host:up")}[${lookback}])`, done),
+            onlineNow: done => point(`max by (peer) (last_over_time(${s("ts:peer_online")}[${lookback}]))`, done),
             direct: done => point(`avg_over_time(${s("ts:peer_direct")}[${window}])`, done),
             tx: done => point(`avg_over_time(${s("ts:peer_tx_bytes")}[${window}])`, done),
             rx: done => point(`avg_over_time(${s("ts:peer_rx_bytes")}[${window}])`, done),
@@ -903,13 +918,24 @@ Item {
         };
         for (const name of root.hosts)
             node(name, "linux");
-        for (const result of results.up.filter(result => root.hosts.includes(result.metric.instance)))
-            node(result.metric.instance, "linux").up = root.value(result);
+        for (const result of results.up.filter(result => root.hosts.includes(result.metric.instance))) {
+            const host = node(result.metric.instance, "linux");
+            host.up = Math.max(host.up, root.value(result));
+        }
         for (const result of results.online) {
             const peer = node(result.metric.peer, result.metric.peer_os);
             if (!peer.host)
                 peer.up = Math.max(peer.up, root.value(result));
         }
+        const upNow = {};
+        for (const result of results.upNow)
+            upNow[result.metric.instance] = Math.max(upNow[result.metric.instance] ?? 0, root.value(result));
+        for (const result of results.onlineNow) {
+            const name = root.canonical(result.metric.peer);
+            upNow[name] = Math.max(upNow[name] ?? 0, root.value(result));
+        }
+        for (const item of Object.values(nodes))
+            item.offline = !((upNow[item.name] ?? 0) > 0.5);
         for (const result of results.shared)
             if (root.value(result) > 0 && nodes[root.canonical(result.metric.peer)])
                 nodes[root.canonical(result.metric.peer)].shared = true;

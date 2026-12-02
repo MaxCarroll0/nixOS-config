@@ -1393,9 +1393,8 @@ Item {
             ctx.strokeStyle = Colours.palette.m3surfaceContainer;
             ctx.lineWidth = 1.5;
             ctx.stroke();
-            const broken = 1 - Math.min(1, Math.max(0, (up - 0.9) / 0.09));
-            if (broken > 0) {
-                ctx.strokeStyle = Qt.alpha(root.colours.offline, broken);
+            if (node.offline) {
+                ctx.strokeStyle = root.colours.offline;
                 ctx.lineWidth = 2;
                 ctx.stroke();
             }
