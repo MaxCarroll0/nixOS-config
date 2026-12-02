@@ -8,6 +8,8 @@ Item {
     readonly property var standbys: fleetFacts.standbys
     readonly property var sources: [piLive].concat(standbys.map(standby => standby.url))
     property var reach: ({})
+    property var probeMisses: ({})
+    readonly property int probeTolerance: 2
     readonly property bool piUp: reach[piLive] !== false
     readonly property string live: sources.find(url => reach[url] !== false) ?? piLive
     readonly property var liveStandby: standbys.find(standby => standby.url === live) ?? null
@@ -18,6 +20,9 @@ Item {
     readonly property string gateway: liveStandby ? liveStandby.gateway : "http://pi:9093"
     property real backfilledAt: 0
     property var sleep: ({})
+    property var sleepRaw: ({})
+    readonly property real sleepGrace: 90
+    readonly property var wakes: fleetFacts.wakes
     readonly property var guests: fleetFacts.guests
     readonly property var sleepVerbs: fleetFacts.sleepVerbs
     property string repo: "https://github.com/MaxCarroll0/nixOS-config"
@@ -189,7 +194,7 @@ Item {
     }
 
     function fetchSleep(): void {
-        const awake = "and on(instance) (host:up > 0)";
+        const awake = "and on(instance) (host:up > 0 or max by (instance) (up) > 0)";
         const jobs = {
             since: done => root.query(root.live, `autosuspend_idle_since_seconds ${awake}`, done),
             idle: done => root.query(root.live, `autosuspend_idle_time_seconds ${awake}`, done),
@@ -203,8 +208,27 @@ Item {
             jobs[key](result => {
                 results[key] = result;
                 if (--left === 0)
-                    root.sleep = root.shapeSleep(results);
+                    root.settleSleep(results);
             });
+    }
+
+    function settleSleep(results: var): void {
+        const kept = {};
+        for (const key in results) {
+            const last = root.sleepRaw[key];
+            if (results[key] !== null)
+                kept[key] = {
+                    value: results[key],
+                    at: root.now
+                };
+            else if (last && root.now - last.at < root.sleepGrace)
+                kept[key] = last;
+        }
+        root.sleepRaw = kept;
+        const values = {};
+        for (const key in kept)
+            values[key] = kept[key].value;
+        root.sleep = root.shapeSleep(values);
     }
 
     function shapeSleep(results: var): var {
@@ -225,7 +249,10 @@ Item {
             entry(sample.metric.instance).held.push(sample.metric.check);
         for (const guest in root.guests) {
             const status = results[guest];
-            if (!status || status.state !== "running")
+            if (!status)
+                continue;
+            entry(guest).state = status.state;
+            if (status.state !== "running")
                 continue;
             entry(guest).at = status.shutsDownAt ?? 0;
             if (status.logins > 0)
@@ -240,6 +267,8 @@ Item {
         const entry = root.sleep[name];
         if (!entry)
             return "";
+        if (entry.state && entry.state !== "running")
+            return entry.state === "paused" ? "paused" : "";
         if (entry.at > 0) {
             const left = entry.at - root.now;
             return left > 60 ? `sleeps in ${Math.ceil(left / 60)}m` : "sleeping soon";
@@ -253,8 +282,10 @@ Item {
             if (xhr.readyState !== XMLHttpRequest.DONE || !root)
                 return;
             const before = root.live;
+            const misses = xhr.status === 200 ? 0 : (root.probeMisses[url] ?? 0) + 1;
+            root.probeMisses[url] = misses;
             root.reach = Object.assign({}, root.reach, {
-                [url]: xhr.status === 200
+                [url]: misses < root.probeTolerance
             });
             if (root.live !== before) {
                 root.rowsFetchedAt = 0;

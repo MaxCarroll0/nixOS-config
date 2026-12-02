@@ -1564,7 +1564,7 @@ Item {
             const name = Object.keys(root.place).find(name => Math.hypot(root.place[name].x - mouse.x, root.place[name].y - mouse.y) < root.coreRadius + 10);
             if (mouse.button === Qt.RightButton) {
                 if (name && root.controllable(name))
-                    powerMenu.open(name, mouse.x, mouse.y);
+                    powerMenu.open(name);
                 else
                     mouse.accepted = false;
                 return;
@@ -1775,146 +1775,12 @@ Item {
         graph: root.graphOf(root.hovered)
     }
 
-    Process {
-        id: powerAction
-
-        property string label: ""
-
-        stderr: StdioCollector {
-            onStreamFinished: powerMenu.result = text.trim()
-        }
-        onExited: code => {
-            powerMenu.status = code === 0 ? `${powerAction.label} done` : `${powerAction.label} failed${powerMenu.result ? ": " + powerMenu.result : ""}`;
-            statusClear.restart();
-        }
-    }
-
-    Timer {
-        id: statusClear
-
-        interval: 8000
-        onTriggered: powerMenu.status = ""
-    }
-
-    MouseArea {
-        anchors.fill: parent
-        visible: powerMenu.target !== ""
-        acceptedButtons: Qt.LeftButton | Qt.RightButton
-        onPressed: powerMenu.target = ""
-    }
-
-    StyledRect {
+    FleetPowerMenu {
         id: powerMenu
 
-        property string target: ""
-        property string status: ""
-        property string result: ""
-        readonly property var actions: [
-            {
-                verb: "wake",
-                label: "Wake",
-                icon: "power"
-            },
-            {
-                verb: "sleep",
-                label: "Sleep",
-                icon: "bedtime"
-            },
-            {
-                verb: "reboot",
-                label: "Reboot",
-                icon: "restart_alt"
-            },
-            {
-                verb: "shutdown",
-                label: "Shut down",
-                icon: "power_settings_new"
-            }
-        ].filter(action => action.verb !== "sleep" || root.fleet.sleepVerbs[target] !== "poweroff")
-
-        function open(name: string, x: real, y: real): void {
-            target = name;
-            powerMenu.x = Math.min(x, root.width - width - 4);
-            powerMenu.y = Math.min(y, root.height - height - 4);
-        }
-
-        function run(verb: string, label: string): void {
-            powerAction.label = `${label} ${target}`;
-            status = `${label} ${target}...`;
-            result = "";
-            statusClear.stop();
-            powerAction.command = ["fleet-power", verb, target];
-            powerAction.running = true;
-            target = "";
-        }
-
-        visible: target !== ""
-        implicitWidth: menuColumn.implicitWidth + Tokens.padding.small * 2
-        implicitHeight: menuColumn.implicitHeight + Tokens.padding.small * 2
-        radius: Tokens.rounding.small
-        color: Colours.palette.m3surfaceContainerHigh
-
-        ColumnLayout {
-            id: menuColumn
-
-            anchors.fill: parent
-            anchors.margins: Tokens.padding.small
-            spacing: 0
-
-            StyledText {
-                Layout.leftMargin: Tokens.padding.normal
-                Layout.bottomMargin: Tokens.padding.small
-                text: powerMenu.target
-                font: Tokens.font.label.small
-                color: Colours.palette.m3onSurfaceVariant
-            }
-
-            Repeater {
-                model: powerMenu.actions
-
-                Item {
-                    id: entry
-
-                    required property var modelData
-
-                    Layout.fillWidth: true
-                    implicitWidth: entryRow.implicitWidth + Tokens.padding.normal * 2
-                    implicitHeight: entryRow.implicitHeight + Tokens.padding.small * 2
-
-                    RowLayout {
-                        id: entryRow
-
-                        anchors.verticalCenter: parent.verticalCenter
-                        anchors.left: parent.left
-                        anchors.leftMargin: Tokens.padding.normal
-                        spacing: Tokens.spacing.small
-
-                        MaterialIcon {
-                            text: entry.modelData.icon
-                        }
-
-                        StyledText {
-                            text: entry.modelData.label
-                        }
-                    }
-
-                    StateLayer {
-                        radius: Tokens.rounding.small
-                        disabled: powerAction.running
-                        onClicked: powerMenu.run(entry.modelData.verb, entry.modelData.label)
-                    }
-                }
-            }
-        }
-    }
-
-    StyledText {
-        anchors.right: parent.right
-        anchors.bottom: parent.bottom
-        anchors.margins: Tokens.padding.small
-        visible: powerMenu.status !== ""
-        text: powerMenu.status
-        font: Tokens.font.label.small
-        color: Colours.palette.m3onSurfaceVariant
+        fleet: root.fleet
+        map: root
+        placeOf: name => root.place[name] ?? null
+        upOf: name => (root.shownUp[name] ?? root.nodeByName[name]?.up ?? 0) > 0.5
     }
 }
