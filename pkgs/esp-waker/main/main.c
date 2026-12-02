@@ -19,6 +19,7 @@
 #include "lwip/sockets.h"
 #include "nvs.h"
 #include "nvs_flash.h"
+#include "esp_partition.h"
 
 #include "microlink.h"
 #include "microlink_internal.h"
@@ -318,12 +319,14 @@ static long long quiet_left_s(void) { return now_ms() < quiet_until_ms ? (quiet_
 
 static esp_err_t health_get(httpd_req_t *req) {
     if (!from_tailnet(req)) return refuse(req);
-    char body[448];
+    struct in_addr bcast, self = {0};
+    lan_broadcast(&bcast, &self);
+    char body[512];
     snprintf(body, sizeof(body),
-             "{\"uptime_s\":%lld,\"rssi\":%d,\"pi_online\":%s,\"pi_alive\":%s,\"route\":%s,\"vip_packets\":%u,"
+             "{\"lan_ip\":\"%s\",\"uptime_s\":%lld,\"rssi\":%d,\"pi_online\":%s,\"pi_alive\":%s,\"route\":%s,\"vip_packets\":%u,"
              "\"drill_s\":%lld,\"wake_line\":%s,\"safe_asserted\":%s,\"safe_reboots\":%lu,\"forcing\":%s,"
              "\"forced_offs\":%lu,\"force_drop_ms\":%lld,\"quiet_s\":%lld}\n",
-             now_ms() / 1000, rssi(), pi_online ? "true" : "false", pi_alive() ? "true" : "false",
+             inet_ntoa(self), now_ms() / 1000, rssi(), pi_online ? "true" : "false", pi_alive() ? "true" : "false",
              ml->routes_enabled ? "true" : "false", atomic_load(&vip_packets), drill_left_s(),
              wake_line() ? "true" : "false", safe_asserted() ? "true" : "false", (unsigned long)safe_reboots,
              atomic_load(&forcing) ? "true" : "false", (unsigned long)forced_offs, force_drop_ms, quiet_left_s());
@@ -469,7 +472,11 @@ static void wifi_start(void) {
 }
 
 static bool load_secrets(void) {
-    if (nvs_flash_init_partition("waker") != ESP_OK) return false;
+    const esp_partition_t *keys =
+        esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_DATA_NVS_KEYS, NULL);
+    nvs_sec_cfg_t sec;
+    if (!keys || nvs_flash_read_security_cfg(keys, &sec) != ESP_OK) return false;
+    if (nvs_flash_secure_init_partition("waker", &sec) != ESP_OK) return false;
     nvs_handle_t h;
     if (nvs_open_from_partition("waker", "waker", NVS_READONLY, &h) != ESP_OK) return false;
     size_t a = sizeof(wifi_ssid), b = sizeof(wifi_psk), c = sizeof(ts_key);
@@ -538,13 +545,13 @@ void app_main(void) {
     }
     ml->routes_enabled = false;
     ESP_ERROR_CHECK(microlink_start(ml));
+    if (tang_init() != ESP_OK) ESP_LOGE(TAG, "tang init failed");
+    http_start();
     while (!microlink_is_connected(ml)) vTaskDelay(pdMS_TO_TICKS(500));
 
     char ip[16];
     microlink_ip_to_str(microlink_get_vpn_ip(ml), ip);
     ESP_LOGI(TAG, "tailnet up as %s", ip);
 
-    if (tang_init() != ESP_OK) ESP_LOGE(TAG, "tang init failed");
-    http_start();
     xTaskCreate(control_task, "waker_ctl", 4096, NULL, 5, NULL);
 }

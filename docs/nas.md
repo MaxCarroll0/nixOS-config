@@ -1246,26 +1246,35 @@ The LUKS headers hold only the passphrase keyslot. Two paths feed that passphras
   `nas-unlock-auto`, a laptop user timer, does the same whenever the pi reports `locked` (not
   `held`, which marks a deliberate `nas-lock`).
 - **Unattended at boot.** `/var/lib/nas-unlock/passphrase.jwe` on the pi is the passphrase
-  sealed with `clevis encrypt sss` at threshold 1 to two Tang servers: the ESP waker
-  (`http://100.117.94.103`, P-521 keys in its NVS) and the laptop (`services.tang` on port 7500,
-  reachable only from the pi's tailnet address). `nas-unlock-clevis.service` retries every
-  15 s for ten minutes, then gives up and leaves the array to the by-hand path.
+  sealed with `clevis encrypt sss` at threshold 1 to two Tang servers on the home LAN: the ESP
+  waker (its LAN address, P-521 keys in encrypted NVS) and the laptop (`services.tang` on
+  `laptop.local:7500`). Both answer only the pi's two LAN addresses, and the ESP also only on
+  its own Wi-Fi address, so neither is reachable over the tailnet. `nas-unlock-clevis.service`
+  retries every 15 s until a server answers or the array is unlocked by hand.
 
 The headers are deliberately not bound with `clevis luks bind`: the JWE is a file, so
 re-sealing it to different Tang servers never rewrites a LUKS header on the UAS-attached
 disks, and removing it disables the unattended path at once.
 
-**Theft model.** Tang releases nothing to a disconnected pi: recovery needs a live round trip
-to a Tang server over the tailnet, and the pi's tailnet identity is revocable in the admin
-console.
+**The ESP is locked down.** Secure Boot V2 and AES-256-XTS flash encryption in release mode,
+with the signing key, flash key and NVS key held only in sops (`esp-waker-signing-key`,
+`esp-waker-flash-key`, `esp-waker-nvs-keys`). JTAG is fused off and the ROM runs secure
+download mode, which accepts flash writes but never reads, so the Tang keys and Wi-Fi
+credentials cannot be dumped. `esp-waker-flash` signs and encrypts on a sops recipient and
+ships only ciphertext to the host the ESP is plugged into (`--host pi`); `--first` also blanks
+the default NVS, which regenerates the Tang keys and needs a reseal; `--lockdown` burns the
+eFuses once, after a typed confirmation.
 
-- *Pi and disks stolen, ESP left behind:* the JWE cannot be opened off the tailnet, and the
-  disks alone hold only LUKS. Revoke the pi's node key.
-- *Pi, disks and ESP stolen together:* the ESP is a Tang server, so a thief who powers both
-  on a network where the ESP reaches its Wi-Fi and the tailnet gets the passphrase. The ESP's
-  Wi-Fi credentials are for this house, so this needs the house network; revoke both node
-  keys and the ESP loses the tailnet too. Moving the ESP pin to threshold 2 with the laptop
-  closes this at the cost of unattended unlock while the laptop sleeps.
+**Theft model.** Tang releases nothing to a pi away from the house: recovery needs a LAN round
+trip from one of the pi's own addresses to a Tang server on the same network.
+
+- *Pi and disks stolen, ESP left behind:* no Tang server is reachable, and the disks alone
+  hold only LUKS.
+- *Pi, disks and ESP stolen together:* the ESP still needs its home Wi-Fi to answer, and its
+  flash cannot be read to lift the Tang keys or the PSK. A thief who rebuilds the house
+  network (SSID, PSK and the pi's LAN addresses) gets the passphrase, and needs the PSK for
+  that. Threshold 2 with the laptop closes this at the cost of unattended unlock while the
+  laptop is away.
 - *Disks alone:* LUKS with a passphrase; nothing on them or the pi reveals it.
 
 A Grafana alert fires while the array is locked, so a failed unattended unlock is never

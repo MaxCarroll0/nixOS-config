@@ -327,6 +327,7 @@
           esp-idf = inputs.esp-dev.packages.x86_64-linux.esp-idf-esp32s3;
           inherit (inputs) microlink;
           piIp = facts.pi.tailscale;
+          tangClients = facts.pi.lan;
           vip = facts.pi.serviceAddress;
           desktopMac = facts.desktopnew.mac;
           ssid = self.nixosConfigurations.pi.config.local.wifi.ssid;

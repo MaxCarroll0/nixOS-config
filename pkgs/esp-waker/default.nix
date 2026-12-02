@@ -6,8 +6,10 @@
   microlink,
   writeShellApplication,
   sops,
+  jq,
   ssh-to-age,
   piIp,
+  tangClients,
   desktopMac,
   vip,
   ssid,
@@ -40,6 +42,7 @@ let
       CONFIG_WAKER_PI_IP="${piIp}"
       CONFIG_WAKER_VIP="${vip}"
       CONFIG_WAKER_DESKTOP_MAC="${desktopMac}"
+      CONFIG_WAKER_TANG_CLIENTS="${lib.concatStringsSep "," tangClients}"
       EOF
     '';
 
@@ -67,8 +70,10 @@ let
 in
 writeShellApplication {
   name = "esp-waker-flash";
+  excludeShellChecks = [ "SC2029" ];
   runtimeInputs = [
     esp-idf
+    jq
     sops
     ssh-to-age
   ];

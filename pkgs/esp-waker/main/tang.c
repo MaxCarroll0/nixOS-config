@@ -7,6 +7,8 @@
 #include <string.h>
 
 #include "esp_log.h"
+#include "esp_netif.h"
+#include "lwip/sockets.h"
 #include "esp_random.h"
 #include "mbedtls/ecdsa.h"
 #include "mbedtls/ecp.h"
@@ -178,7 +180,42 @@ esp_err_t tang_init(void) {
     return err;
 }
 
+static uint32_t v4_of(const struct sockaddr_storage *a) {
+    if (a->ss_family == AF_INET) return ((const struct sockaddr_in *)a)->sin_addr.s_addr;
+    if (a->ss_family == AF_INET6) {
+        const struct sockaddr_in6 *v6 = (const struct sockaddr_in6 *)a;
+        const uint32_t *w = (const uint32_t *)&v6->sin6_addr;
+        if (w[0] == 0 && w[1] == 0 && w[2] == htonl(0xffff)) return w[3];
+    }
+    return 0;
+}
+
+static bool allowed_client(uint32_t peer) {
+    char list[] = CONFIG_WAKER_TANG_CLIENTS;
+    for (char *tok = strtok(list, ","); tok; tok = strtok(NULL, ","))
+        if (peer && inet_addr(tok) == peer) return true;
+    return false;
+}
+
+static bool from_lan_client(httpd_req_t *req) {
+    int fd = httpd_req_to_sockfd(req);
+    struct sockaddr_storage peer, local;
+    socklen_t pl = sizeof peer, ll = sizeof local;
+    if (getpeername(fd, (struct sockaddr *)&peer, &pl) != 0 || getsockname(fd, (struct sockaddr *)&local, &ll) != 0)
+        return false;
+    esp_netif_t *sta = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
+    esp_netif_ip_info_t info;
+    if (!sta || esp_netif_get_ip_info(sta, &info) != ESP_OK || info.ip.addr == 0) return false;
+    return v4_of(&local) == info.ip.addr && allowed_client(v4_of(&peer));
+}
+
+static esp_err_t forbidden(httpd_req_t *req) {
+    httpd_resp_set_status(req, "403 Forbidden");
+    return httpd_resp_sendstr(req, "lan only\n");
+}
+
 static esp_err_t adv_get(httpd_req_t *req) {
+    if (!from_lan_client(req)) return forbidden(req);
     if (!adv) return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "no keys");
     httpd_resp_set_type(req, "application/jose+json");
     return httpd_resp_send(req, adv, adv_len);
@@ -199,6 +236,7 @@ static const char *json_str(const char *body, const char *key, size_t *len) {
 }
 
 static esp_err_t rec_post(httpd_req_t *req) {
+    if (!from_lan_client(req)) return forbidden(req);
     const char *kid = req->uri + strlen("/rec/");
     if (!adv || (strcmp(kid, exc.thp256) != 0 && strcmp(kid, exc.thp1) != 0))
         return httpd_resp_send_err(req, HTTPD_404_NOT_FOUND, "unknown key");

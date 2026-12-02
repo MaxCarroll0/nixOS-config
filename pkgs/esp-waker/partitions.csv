@@ -1,4 +1,5 @@
-nvs,      data, nvs,     0x9000,   0x6000,
-phy_init, data, phy,     0xf000,   0x1000,
-factory,  app,  factory, 0x10000,  0x1E0000,
-waker,    data, nvs,     0x1F0000, 0x6000,
+nvs,      data, nvs,      0x11000,  0x6000,
+nvs_keys, data, nvs_keys, 0x17000,  0x1000, encrypted
+phy_init, data, phy,      0x18000,  0x1000,
+factory,  app,  factory,  0x20000,  0x1E0000,
+waker,    data, nvs,      0x200000, 0x6000,
