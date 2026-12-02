@@ -9,6 +9,7 @@ let
     name = "hibernate-with-room";
     runtimeInputs = with pkgs; [
       coreutils
+      e2fsprogs
       gawk
       gnugrep
       util-linux
@@ -29,8 +30,8 @@ let
         swapoff ${swap}
       fi
       rm -f ${swap}
-      mkdir -p /run/battery-guard
-      date +%s > /run/battery-guard/released
+      echo 0 > /sys/power/resume_offset
+      echo 0:0 > /sys/power/resume
     '';
   };
 

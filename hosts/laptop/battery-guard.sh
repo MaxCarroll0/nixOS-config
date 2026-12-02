@@ -10,7 +10,7 @@ status=$(cat "$bat/status")
 charge=$(cat "$bat/energy_now" 2>/dev/null || cat "$bat/charge_now")
 now=$(date +%s)
 
-if [ -f "$state/released" ] && [ $((now - $(cat "$state/released"))) -lt 90 ]; then
+if [ -f "$state/attempt" ] && [ $((now - $(cat "$state/attempt"))) -lt 120 ]; then
   exit 0
 fi
 
@@ -35,4 +35,5 @@ fi
 
 echo "battery $capacity% and $status but falling; hibernating"
 rm -f "$state/history"
+echo "$now" >"$state/attempt"
 exec hibernate-with-room

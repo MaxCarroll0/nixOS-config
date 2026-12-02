@@ -16,12 +16,17 @@ size_mib=$((size_kib / 1024))
 
 if [ "$size_mib" -lt 1024 ]; then
   echo "only $((avail_kib >> 10)) MiB free on disk; hibernating on the standing swap alone" >&2
+  echo 0 >/sys/power/resume_offset
+  echo 0:0 >/sys/power/resume
 else
   fallocate -l "${size_mib}M" "$swap"
   chmod 600 "$swap"
   mkswap "$swap" >/dev/null
-  swapon --priority 32767 "$swap"
-  echo "temporary swap $size_mib MiB for $((anon_kib >> 10)) MiB of anonymous memory"
+  swapon --priority 0 "$swap"
+  offset=$(filefrag -v "$swap" | awk '$1 == "0:" { sub(/\.\./, "", $4); print $4 }')
+  echo "$offset" >/sys/power/resume_offset
+  stat -c '%Hd:%Ld' "$swap" >/sys/power/resume
+  echo "temporary swap $size_mib MiB at offset $offset for $((anon_kib >> 10)) MiB of anonymous memory"
 fi
 
 if ! systemctl hibernate; then
