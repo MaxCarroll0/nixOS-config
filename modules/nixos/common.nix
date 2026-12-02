@@ -177,8 +177,7 @@ in
       "@wheel"
     ];
 
-    nix.optimise.automatic = true;
-    nix.optimise.dates = [ "*-*-2,16 04:15:00" ];
+    nix.settings.auto-optimise-store = true;
 
     programs.nh = {
       enable = true;
