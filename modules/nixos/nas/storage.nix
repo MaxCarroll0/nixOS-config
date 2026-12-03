@@ -227,8 +227,17 @@ in
             "nonempty"
             "allow_other"
             "use_ino"
-            "noauto"
-          ];
+          ]
+          ++ (
+            if cfg.unlock.attachModule != null && cfg.unlock.clevisJwe != null then
+              [
+                "x-systemd.automount"
+                "x-systemd.requires=nas-unlock-clevis.service"
+                "nofail"
+              ]
+            else
+              [ "noauto" ]
+          );
         };
       }
     ];
