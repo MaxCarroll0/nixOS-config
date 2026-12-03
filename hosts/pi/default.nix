@@ -473,6 +473,17 @@ in
       server = true;
       clevisJwe = "/var/lib/nas-unlock/passphrase.jwe";
       parityDevice = "/dev/disk/by-uuid/48be9161-8f27-4b53-94f7-a7aa67bd8f53";
+      attachModule = "ahci";
+      attachedUnits = [
+        "nas-checkpoint-promote"
+        "nas-index"
+        "nas-history-walk"
+        "nas-index-full"
+        "nas-stream-compact"
+        "nas-snapraid-sync"
+        "nas-snapraid-scrub"
+        "nas-metadata-warm"
+      ];
     };
     checkpoints.enable = true;
     prefetch.enable = true;
@@ -615,7 +626,7 @@ in
         "flake-sync.service"
         "nixos-upgrade.service"
       ];
-      powerOffCommands = "nas-lock-local || true";
+      powerOffCommands = "/run/current-system/sw/bin/nas-lock-local || true";
       extraChecks.UnlockUnsealed = {
         class = "ExternalCommand";
         command = "${pkgs.coreutils}/bin/test ! -e ${config.local.nas.unlock.clevisJwe}";

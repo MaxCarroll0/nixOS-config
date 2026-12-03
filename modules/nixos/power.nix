@@ -355,6 +355,10 @@ let
         [ $(( $(date +%s) - last )) -ge "$seconds" ] || continue
         echo "running $unit"
         if systemctl start "$unit.service"; then
+          if [ "$(systemctl show -P ConditionResult "$unit.service")" = no ]; then
+            echo "$unit skipped by its conditions"
+            continue
+          fi
           date +%s > ${deferredState}/"$unit"
         else
           echo "$unit failed" >&2

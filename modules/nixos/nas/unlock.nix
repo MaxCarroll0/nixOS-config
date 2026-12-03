@@ -4,6 +4,7 @@
   config,
   pkgs,
   lib,
+  utils,
   facts,
   ...
 }:
@@ -22,6 +23,39 @@ let
 
   heldLocked = "/run/nas-held-locked";
 
+  dataRootMount = "${utils.escapeSystemdPath cfg.dataRoot}.mount";
+
+  devices = lib.escapeShellArgs (
+    lib.mapAttrsToList (_: d: d.device) cfg.storage.dataDisks ++ [ ucfg.parityDevice ]
+  );
+
+  standbyCheck = lib.optionalString (ucfg.attachModule != null) ''
+    if [ ! -d /sys/module/${ucfg.attachModule} ]; then
+      echo standby
+      exit 0
+    fi
+  '';
+
+  attach = lib.optionalString (ucfg.attachModule != null) ''
+    modprobe ${ucfg.attachModule}
+    for _ in $(seq 90); do
+      missing=0
+      for dev in ${devices}; do
+        [ -b "$dev" ] || missing=1
+      done
+      [ "$missing" = 0 ] && break
+      udevadm settle --timeout=5 || true
+      sleep 1
+    done
+    for dev in ${devices}; do
+      [ -b "$dev" ] || continue
+      parent=$(lsblk -ndo PKNAME "$dev")
+      disk=/dev/''${parent:-$(basename "$(readlink -f "$dev")")}
+      hdparm -I "$disk" | grep -q '\*[[:space:]]*Power-Up In Standby' ||
+        hdparm -s1 --yes-i-know-what-i-am-doing "$disk" >/dev/null || true
+    done
+  '';
+
   serverState = pkgs.writeShellApplication {
     name = "nas-unlock-state";
     runtimeInputs = [ pkgs.util-linux ];
@@ -30,6 +64,7 @@ let
         echo held
         exit 0
       fi
+      ${standbyCheck}
       for m in ${mountTargets}; do
         mountpoint -q "$m" || { echo locked; exit 0; }
       done
@@ -43,11 +78,15 @@ let
       pkgs.cryptsetup
       pkgs.util-linux
       pkgs.systemd
+      pkgs.kmod
+      pkgs.hdparm
+      pkgs.gnugrep
     ];
     text = ''
       key=$(cat)
       [ -n "$key" ] || { echo "no key on stdin" >&2; exit 2; }
       rm -f ${heldLocked}
+      ${attach}
 
       opened=0
       for spec in ${lib.escapeShellArgs (disks cfg.storage)} ${lib.escapeShellArg "parity=${ucfg.parityDevice}"}; do
@@ -70,8 +109,8 @@ let
         mountpoint -q "$m" && continue
         systemctl start "$(systemd-escape -p --suffix=mount "$m")" || mount "$m" || true
       done
-      systemctl start "$(systemd-escape -p --suffix=mount ${cfg.dataRoot})" || true
-      systemctl start ${ucfg.target} || true
+      systemctl start --no-block "$(systemd-escape -p --suffix=mount ${cfg.dataRoot})" || true
+      systemctl start --no-block ${ucfg.target} || true
 
       mounted=0
       expected=0
@@ -94,6 +133,7 @@ let
     ];
     text = ''
       touch ${heldLocked}
+      systemctl stop nas-unlock-clevis.service || true
       systemctl stop ${ucfg.target} || true
 
       # Stop the .mount unit: only that reaches the PartOf= watchers, a bare umount leaves them holding the branch.
@@ -172,7 +212,8 @@ let
       serverUnlock
     ];
     text = ''
-      while [ "$(nas-unlock-state)" = locked ]; do
+      until [ "$(nas-unlock-state)" = unlocked ]; do
+        [ "$(nas-unlock-state)" = held ] && exit 1
         if key=$(clevis decrypt < ${ucfg.clevisJwe}); then
           printf '%s' "$key" | nas-unlock-local
           exit
@@ -232,6 +273,18 @@ in
       description = "Passphrase on the client, provisioned by sops and readable by the operator.";
     };
 
+    attachModule = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      description = "Disk controller module kept unloaded at boot and loaded on first NAS access, with the disks set to power up in standby; null attaches at boot.";
+    };
+
+    attachedUnits = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [ ];
+      description = "Services that run only while every data disk is mounted; default none.";
+    };
+
     clevisJwe = lib.mkOption {
       type = lib.types.nullOr lib.types.str;
       default = null;
@@ -279,6 +332,14 @@ in
         description = "NAS shares, started once the array is unlocked";
         wantedBy = [ ];
       };
+
+      boot.blacklistedKernelModules = lib.optional (ucfg.attachModule != null) ucfg.attachModule;
+
+      systemd.services = lib.genAttrs ucfg.attachedUnits (_: {
+        unitConfig.ConditionPathIsMountPoint = lib.mapAttrsToList (
+          n: _: "${cfg.storage.diskRoot}/${n}"
+        ) cfg.storage.dataDisks;
+      });
     })
 
     (lib.mkIf (cfg.enable && ucfg.server && ucfg.clevisJwe != null) {
@@ -290,12 +351,29 @@ in
           "network-online.target"
           "tailscaled.service"
         ];
-        wantedBy = [ "multi-user.target" ];
+        wantedBy = lib.optional (ucfg.attachModule == null) "multi-user.target";
+        requiredBy = lib.optional (ucfg.attachModule != null) dataRootMount;
+        before = lib.optional (ucfg.attachModule != null) dataRootMount;
         unitConfig.ConditionPathExists = ucfg.clevisJwe;
         serviceConfig = {
-          Type = "exec";
           ExecStart = lib.getExe clevisUnlock;
-        };
+        }
+        // (
+          if ucfg.attachModule == null then
+            { Type = "exec"; }
+          else
+            {
+              Type = "oneshot";
+              RemainAfterExit = true;
+              TimeoutStartSec = "5min";
+            }
+        );
+      };
+
+      systemd.automounts = lib.optional (ucfg.attachModule != null) {
+        where = cfg.dataRoot;
+        wantedBy = [ "local-fs.target" ];
+        unitConfig.ConditionPathIsMountPoint = "!${cfg.dataRoot}";
       };
     })
 
