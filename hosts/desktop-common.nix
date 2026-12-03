@@ -159,5 +159,27 @@
       2222
     ];
     idle.autosuspend.maxHoldHours = 24;
+    idle.autosuspend.deferred = [
+      {
+        unit = "logrotate";
+        every = "1d";
+      }
+      {
+        unit = "systemd-tmpfiles-clean";
+        every = "1d";
+      }
+      {
+        unit = "fstrim";
+        every = "7d";
+      }
+      {
+        unit = "flake-sync";
+        every = "1d";
+      }
+      {
+        unit = "nixos-upgrade";
+        every = "1d";
+      }
+    ];
   };
 }

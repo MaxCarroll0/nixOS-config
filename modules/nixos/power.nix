@@ -312,6 +312,76 @@ let
     '';
   };
 
+  deferred = cfg.idle.autosuspend.deferred;
+  deferredState = "/var/lib/deferred-work";
+
+  activityReturned = pkgs.writeShellApplication {
+    name = "activity-returned";
+    runtimeInputs = [ pkgs.iproute2 ];
+    text = ''
+      ${lib.getExe sessionActivity} && exit 0
+      ${lib.optionalString cfg.idle.autosuspend.keepAwake "${lib.getExe keepAwakeActive} && exit 0"}
+      ${lib.optionalString (cfg.idle.autosuspend.watchPorts != [ ]) ''
+        [ -n "$(ss -Htn state established '( ${
+          lib.concatMapStringsSep " or " (p: "sport = :${toString p}") cfg.idle.autosuspend.watchPorts
+        } )')" ] && exit 0
+      ''}
+      exit 1
+    '';
+  };
+
+  deferredWork = pkgs.writeShellApplication {
+    name = "deferred-work";
+    runtimeInputs = with pkgs; [
+      coreutils
+      gawk
+      systemd
+    ];
+    text = ''
+      mode=''${1:-due}
+      grace=$(systemd-analyze timespan ${lib.escapeShellArg cfg.idle.autosuspend.deferredMaxAge} | awk '/μs:/ { print int($2 / 1000000) }')
+      while read -r unit every; do
+        if [ "$mode" = due ] && ${lib.getExe activityReturned}; then
+          echo "activity returned; leaving the rest for the next idle sleep"
+          exit 0
+        fi
+        seconds=$(systemd-analyze timespan "$every" | awk '/μs:/ { print int($2 / 1000000) }')
+        [ "$mode" = overdue ] && seconds=$(( seconds + grace ))
+        if [ "$mode" = overdue ] && [ ! -e ${deferredState}/"$unit" ]; then
+          date +%s > ${deferredState}/"$unit"
+          continue
+        fi
+        last=$(cat ${deferredState}/"$unit" 2>/dev/null || echo 0)
+        [ $(( $(date +%s) - last )) -ge "$seconds" ] || continue
+        echo "running $unit"
+        if systemctl start "$unit.service"; then
+          date +%s > ${deferredState}/"$unit"
+        else
+          echo "$unit failed" >&2
+        fi
+      done < ${
+        pkgs.writeText "deferred-jobs" (lib.concatMapStrings (j: "${j.unit} ${j.every}\n") deferred)
+      }
+    '';
+  };
+
+  thenSleep =
+    sleepCommand:
+    if deferred == [ ] then
+      sleepCommand
+    else
+      lib.getExe (
+        pkgs.writeShellApplication {
+          name = "deferred-then-sleep";
+          runtimeInputs = [ pkgs.systemd ];
+          text = ''
+            systemctl start deferred-work.service
+            ${lib.getExe activityReturned} && exit 0
+            exec ${sleepCommand}
+          '';
+        }
+      );
+
   deepSleepTarget = "/run/deep-sleep-target";
 
   disarmWakeSources = ''
@@ -448,6 +518,30 @@ in
       type = lib.types.nullOr lib.types.int;
       default = null;
       description = "Hours after which an inhibitor stops holding the host awake; null means no limit.";
+    };
+
+    idle.autosuspend.deferred = lib.mkOption {
+      type = lib.types.listOf (
+        lib.types.submodule {
+          options.unit = lib.mkOption {
+            type = lib.types.str;
+            description = "Service name without the .service suffix; its timer, if any, is masked.";
+          };
+          options.every = lib.mkOption {
+            type = lib.types.str;
+            default = "0";
+            description = "Minimum systemd timespan between runs; default 0, every idle sleep.";
+          };
+        }
+      );
+      default = [ ];
+      description = "Bookkeeping services run in this order when the host is about to sleep, instead of on their timers; default none.";
+    };
+
+    idle.autosuspend.deferredMaxAge = lib.mkOption {
+      type = lib.types.str;
+      default = "2d";
+      description = "How far past its interval a deferred job may fall on a host that never idles before an hourly check runs it anyway; default 2d.";
     };
 
     idle.autosuspend.watchInterfaces = lib.mkOption {
@@ -808,13 +902,14 @@ in
         enable = true;
         settings = {
           idle_time = cfg.idle.autosuspend.idleMinutes * 60;
-          suspend_cmd =
+          suspend_cmd = thenSleep (
             if cfg.idle.autosuspend.action == "poweroff" then
               lib.getExe idlePowerOff
             else if cfg.idle.autosuspend.powerOffAfterHours == null then
               "${pkgs.systemd}/bin/systemctl suspend"
             else
-              lib.getExe (suspendThenPowerOff cfg.idle.autosuspend.powerOffAfterHours);
+              lib.getExe (suspendThenPowerOff cfg.idle.autosuspend.powerOffAfterHours)
+          );
         }
         // lib.optionalAttrs (cfg.idle.autosuspend.wakeForTimers != [ ]) {
           wakeup_cmd = "${pkgs.bash}/bin/sh -c 'echo 0 > /sys/class/rtc/rtc0/wakealarm && echo {timestamp:.0f} > /sys/class/rtc/rtc0/wakealarm'";
@@ -869,6 +964,42 @@ in
       };
     })
 
+    (lib.mkIf (cfg.idle.policy == "autosuspend" && deferred != [ ]) {
+      environment.systemPackages = [ deferredWork ];
+
+      systemd.timers =
+        lib.listToAttrs (map (j: lib.nameValuePair j.unit { enable = false; }) deferred)
+        // {
+          deferred-work-overdue = {
+            wantedBy = [ "timers.target" ];
+            timerConfig = {
+              OnBootSec = "1h";
+              OnUnitInactiveSec = "1h";
+            };
+          };
+        };
+
+      systemd.services.deferred-work = {
+        description = "Run due bookkeeping before an idle sleep";
+        serviceConfig = {
+          Type = "oneshot";
+          ExecStart = lib.getExe deferredWork;
+          StateDirectory = "deferred-work";
+          TimeoutStartSec = "infinity";
+        };
+      };
+
+      systemd.services.deferred-work-overdue = {
+        description = "Run bookkeeping a host that never idles has left overdue";
+        serviceConfig = {
+          Type = "oneshot";
+          ExecStart = "${lib.getExe deferredWork} overdue";
+          StateDirectory = "deferred-work";
+          TimeoutStartSec = "infinity";
+        };
+      };
+    })
+
     (lib.mkIf (cfg.idle.disableWakeSources != [ ]) {
       powerManagement.powerDownCommands = disarmWakeSources;
     })
@@ -905,10 +1036,6 @@ in
         };
         script = ''
           sleep 5
-          while [ "$(${pkgs.systemd}/bin/systemctl show -p ActiveState --value flake-sync.service)" = activating ] \
-            || [ -n "$(${pkgs.systemd}/bin/systemctl list-jobs --no-legend flake-sync.service)" ]; do
-            sleep 10
-          done
           if ${lib.getExe keepAwakeActive} || ${lib.getExe sessionActivity}; then
             exit 0
           fi
