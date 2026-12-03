@@ -128,7 +128,24 @@ in
   boot.kernelParams = [
     "usbcore.quirks=1235:8202:b"
     "sysctl.vm.mem_profiling=never"
+    "panic=10"
+    "softlockup_panic=1"
+    "nmi_watchdog=panic"
   ];
+
+  systemd.settings.Manager = {
+    RuntimeWatchdogSec = "60s";
+    RebootWatchdogSec = "3min";
+  };
+
+  # powertop --auto-tune writes 0 to kernel.nmi_watchdog.
+  systemd.services.nmi-watchdog-after-powertop = {
+    description = "Re-arm the hard lockup detector after powertop";
+    after = [ "powertop.service" ];
+    wantedBy = [ "powertop.service" ];
+    serviceConfig.Type = "oneshot";
+    script = "echo 1 > /proc/sys/kernel/nmi_watchdog";
+  };
 
   # serio0 and the Promontory root hubs latch an immediate S3 wake; a keypress cannot wake this board.
   local.power.idle.disableWakeSources = [
