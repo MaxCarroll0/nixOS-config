@@ -1082,11 +1082,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1795374186,
-        "narHash": "sha256-TMkI4gSbS6SNI7TxQ9o83WCenhrWK67L689CYMg4qys=",
+        "lastModified": 1796582797,
+        "narHash": "sha256-PeBUhlj/e4fDpKKyjcykC6ztONOW9h5KwXmctVkYDmo=",
         "ref": "main",
-        "rev": "4cf93492b5cbd56bfcfe0043a0c700d13a9c4c7a",
-        "revCount": 26,
+        "rev": "bbd5dfbd62e1903866e97a148937fc90991e0926",
+        "revCount": 27,
         "type": "git",
         "url": "ssh://git@github.com/MaxCarroll0/SatisfactoryServer"
       },

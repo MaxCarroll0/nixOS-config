@@ -394,23 +394,22 @@ let
     done
   '';
 
-  suspendThenPowerOff =
+  armDeepSleep =
     hours:
     pkgs.writeShellApplication {
-      name = "suspend-then-power-off";
-      runtimeInputs = with pkgs; [
-        coreutils
-        gawk
-        systemd
-      ];
-      text =
-        builtins.replaceStrings
-          [ "@hoursSeconds@" "@deepSleepTarget@" ]
-          [
-            (toString (hours * 3600))
-            deepSleepTarget
-          ]
-          (builtins.readFile ./suspend-then-power-off.sh);
+      name = "arm-deep-sleep";
+      runtimeInputs = [ pkgs.coreutils ];
+      text = ''
+        alarm=/sys/class/rtc/rtc0/wakealarm
+        target=$(( $(date +%s) + ${toString (hours * 3600)} ))
+        armed=$(cat "$alarm")
+        echo "$target" > ${deepSleepTarget}
+        if [ -n "$armed" ] && [ "$armed" -lt "$target" ]; then
+          exit 0
+        fi
+        echo 0 > "$alarm"
+        echo "$target" > "$alarm"
+      '';
     };
 in
 
@@ -632,6 +631,8 @@ in
       warnings = lib.optional (
         cfg.idle.policy != "always-on" && cfg.wakeOnLan.mac == null && !cfg.wakeOnLan.externalWaker
       ) "idle.policy \"${cfg.idle.policy}\" with no Wake-on-LAN, so nothing can wake this host remotely.";
+
+      boot.kernel.sysctl."kernel.panic" = 10;
 
       environment.systemPackages = [
         powerReport
@@ -863,10 +864,7 @@ in
     })
 
     (lib.mkIf (cfg.idle.policy == "always-on") {
-      boot.kernelParams = [
-        "panic=10"
-      ]
-      ++ lib.optional cfg.oopsPanic "oops=panic";
+      boot.kernelParams = lib.optional cfg.oopsPanic "oops=panic";
 
       boot.kernel.sysctl."kernel.panic_on_oops" = if cfg.oopsPanic then 1 else 0;
 
@@ -909,10 +907,8 @@ in
           suspend_cmd = thenSleep (
             if cfg.idle.autosuspend.action == "poweroff" then
               lib.getExe idlePowerOff
-            else if cfg.idle.autosuspend.powerOffAfterHours == null then
-              "${pkgs.systemd}/bin/systemctl suspend"
             else
-              lib.getExe (suspendThenPowerOff cfg.idle.autosuspend.powerOffAfterHours)
+              "${pkgs.systemd}/bin/systemctl suspend"
           );
         }
         // lib.optionalAttrs (cfg.idle.autosuspend.wakeForTimers != [ ]) {
@@ -1046,6 +1042,10 @@ in
           ${pkgs.systemd}/bin/systemctl poweroff
         '';
       };
+
+      powerManagement.powerDownCommands = lib.mkAfter (
+        lib.getExe (armDeepSleep cfg.idle.autosuspend.powerOffAfterHours)
+      );
 
       powerManagement.resumeCommands = lib.mkBefore ''
         target=$(cat ${deepSleepTarget} 2>/dev/null || echo 0)
