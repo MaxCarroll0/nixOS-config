@@ -1,0 +1,69 @@
+--- a/plugin/src/Caelestia/Services/storage.cpp	2026-12-06 17:15:18.749754743 +0000
++++ b/plugin/src/Caelestia/Services/storage.cpp	2026-12-06 17:15:28.755971902 +0000
+@@ -8,6 +8,7 @@
+ #include <qtconcurrentrun.h>
+ 
+ #include <sys/stat.h>
++#include <sys/statvfs.h>
+ #include <sys/sysmacros.h>
+ 
+ #include <algorithm>
+@@ -207,22 +208,49 @@
+ QHash<QByteArray, Storage::DeviceEntry> Storage::collectDevices() {
+     QHash<QByteArray, DeviceEntry> byDevice;
+ 
+-    const auto mountedVols = QStorageInfo::mountedVolumes();
+-    for (const QStorageInfo& v : mountedVols) {
+-        if (!v.isReady() || !v.isValid() || v.bytesTotal() <= 0)
++    QFile mounts(u"/proc/self/mounts"_s);
++    if (!mounts.open(QIODevice::ReadOnly))
++        return byDevice;
++
++    const auto unescape = [](const QByteArray& field) {
++        QByteArray out;
++        out.reserve(field.size());
++        for (qsizetype i = 0; i < field.size(); ++i) {
++            if (field.at(i) == '\\' && i + 3 < field.size()) {
++                out.append(static_cast<char>(field.mid(i + 1, 3).toInt(nullptr, 8)));
++                i += 3;
++            } else {
++                out.append(field.at(i));
++            }
++        }
++        return out;
++    };
++
++    for (const QByteArray& line : mounts.readAll().split('\n')) {
++        const auto fields = line.split(' ');
++        if (fields.size() < 3)
+             continue;
+-        if (isPseudoFs(QByteArrayView(v.fileSystemType())))
++        const QByteArray device = unescape(fields.at(0));
++        const QByteArray& fsType = fields.at(2);
++        if (isPseudoFs(QByteArrayView(fsType)))
++            continue;
++        if (!device.startsWith("/dev/") && fsType != "zfs")
+             continue;
+ 
+-        const auto device = v.device();
+-        const auto totalBytes = static_cast<quint64>(v.bytesTotal());
+-        const auto availBytes = static_cast<quint64>(v.bytesAvailable());
++        const QByteArray mountPoint = unescape(fields.at(1));
++        struct statvfs s{};
++        if (::statvfs(mountPoint.constData(), &s) != 0)
++            continue;
++        const auto totalBytes = static_cast<quint64>(s.f_blocks) * s.f_frsize;
++        const auto availBytes = static_cast<quint64>(s.f_bavail) * s.f_frsize;
++        if (totalBytes == 0)
++            continue;
+         const auto usedBytes = totalBytes > availBytes ? totalBytes - availBytes : 0;
+-        const auto isRoot = v.rootPath() == u"/"_s;
++        const auto isRoot = mountPoint == "/";
+ 
+         DeviceEntry& e = byDevice[device];
+         e.device = device;
+-        e.fsType = v.fileSystemType();
++        e.fsType = fsType;
+         e.totalBytes = totalBytes;
+         e.usedBytes = usedBytes;
+         e.hasRoot = e.hasRoot || isRoot;

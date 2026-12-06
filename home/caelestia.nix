@@ -60,6 +60,7 @@ let
             ./patches/caelestia-wm.patch
             ./patches/caelestia-vpn.patch
             ./patches/caelestia-click-popouts.patch
+            ./patches/caelestia-storage-block-only.patch
           ]
           ++ cfg.caelestia.patches;
         postPatch = (old.postPatch or "") + ''
