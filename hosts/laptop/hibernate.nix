@@ -1,4 +1,4 @@
-# Battery guard that hibernates onto a swapfile created for that one hibernation.
+# Battery guard and power key, both hibernating onto a swapfile created for that one hibernation.
 
 { pkgs, ... }:
 
@@ -47,6 +47,17 @@ let
 in
 {
   environment.systemPackages = [ hibernateWithRoom ];
+
+  services.logind.settings.Login.HandlePowerKey = "ignore";
+
+  services.acpid = {
+    enable = true;
+    powerEventCommands = ''
+      if ! ${pkgs.systemd}/bin/systemctl list-jobs --no-legend | ${pkgs.gnugrep}/bin/grep -q hibernate; then
+        ${pkgs.util-linux}/bin/flock -n /run/hibernate-power-key.lock ${pkgs.lib.getExe hibernateWithRoom}
+      fi
+    '';
+  };
 
   systemd.services.hibernate-room-release = {
     description = "Remove the temporary hibernation swapfile";
