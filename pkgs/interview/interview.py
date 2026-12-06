@@ -290,6 +290,16 @@ def coding_left(cur: dict, at: float) -> float:
     return cur["coding_budget"] - coding_used(cur, at)
 
 
+def untimed(cur: dict) -> bool:
+    return cur["coding_budget"] == 0
+
+
+def clock_text(cur: dict, at: float) -> str:
+    if untimed(cur):
+        return f"untimed, {round(coding_used(cur, at) / 60)} minutes in"
+    return f"{round(coding_left(cur, at) / 60)} minutes left"
+
+
 def run_hook(command: list[str] | None) -> None:
     if command:
         subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
@@ -376,7 +386,7 @@ def open_review(cur: dict, early: bool) -> None:
         if not review.exists():
             text = REVIEW_TEMPLATE.format(
                 lang=cur["lang"], problem=cur["problem"], dir=cur["dir"], solutions=solutions.name,
-                how="early" if early else "at time", minutes=round(cur["used_before"] / 60),
+                how="submitted, untimed," if untimed(cur) else "early" if early else "at time", minutes=round(cur["used_before"] / 60),
                 hidden=cur.get("hidden_tests") or "not run", benchmark=cur.get("benchmark") or "not run", hints=len(cur.get("hints", [])),
                 extended=extensions_line(cur),
                 sections="".join(f"* {name}\n\n-\n\n" for name in review_sections(config(), cur["track"])))
@@ -452,7 +462,7 @@ def tick(at: float) -> None:
     if not cur:
         return
     warned = set(cur.get("warned", []))
-    if cur["phase"] == "coding":
+    if cur["phase"] == "coding" and not untimed(cur):
         left = coding_left(cur, at)
         for mark, name in ((15 * 60, "WARN_15"), (5 * 60, "WARN_5")):
             if left <= mark and name not in warned and cur["coding_budget"] > mark:
@@ -626,7 +636,10 @@ def status_dict(at: float) -> dict:
             "benchmark": cur.get("benchmark") and (cur["benchmark"].split(" (")[0] if cur["phase"] in ("coding", "paused") else cur["benchmark"]),
             "hints": len(cur.get("hints", [])),
         })
-        if cur["phase"] in ("coding", "paused"):
+        if cur["phase"] in ("coding", "paused") and untimed(cur):
+            out["untimed"] = True
+            out["coding_elapsed"] = round(coding_used(cur, at))
+        elif cur["phase"] in ("coding", "paused"):
             out["coding_left"] = max(0, round(coding_left(cur, at)))
         if cur["phase"] == "review":
             out["review_started"] = cur["review_started"]
@@ -642,6 +655,11 @@ def status_line(s: dict) -> str:
         blank = "".join(f" Review {r} is still the blank template: it must be filled in before the next interview or the unlock." for r in s["unreviewed"])
         return head + " No interview running." + blank
     where = f"{s['lang']} {s['problem']} ({s['dir']})"
+    if s.get("untimed"):
+        spent = f"{s['coding_elapsed'] // 60}m{s['coding_elapsed'] % 60:02d}s"
+        if s["phase"] == "coding":
+            return head + f" CODING {where}: untimed and exploratory, {spent} in; coding ends when the candidate submits, whether or not the hidden tests pass."
+        return head + f" PAUSED {where}: untimed, stopped at {spent} in; candidate is with the tutor."
     if s["phase"] == "coding":
         return head + f" CODING {where}: {s['coding_left'] // 60}m{s['coding_left'] % 60:02d}s of coding left; scope every request to fit."
     if s["phase"] == "paused":
@@ -655,7 +673,7 @@ def problem_dir(problem: str) -> Path:
 
 HOWTO = """#+title: Working on {lang} {problem}
 
-The clock is running: {minutes} minutes of coding, paused with SUPER+F5 or the bar. Read {prompt},
+{clock} Read {prompt},
 then edit {main}. All commands work without the interviewer.
 
 | step                                                                               | command                                     |
@@ -663,12 +681,11 @@ then edit {main}. All commands work without the interviewer.
 | run the visible tests                                                              | ~interview run~                             |
 | run the hidden tests, then the benchmark (pass or fail and a count, met or not met) | ~interview submit-tests~                    |
 | next hint from the ladder                                                          | ~interview hint~                            |
-| time left                                                                          | ~interview status~                          |
-| submit: runs the hidden tests and ends coding only if they pass                     | ~interview submit~ or the Submit button     |
+| {status_row:<82} | ~interview status~                          |
+| {submit_row:<82} | ~interview submit~ or the Submit button     |
 | end the review                                                                     | the End interview button, or ~interview end~ |
 
-~interview submit~ runs the hidden tests on the files as they are and ends coding only if they
-pass; otherwise coding ends with the clock. Hidden tests are small: any
+{submit_text} Hidden tests are small: any
 correct solution passes them, brute force included, and passing them solves the problem. The
 benchmark runs large inputs against a time limit per case; meeting it is the ideal complexity, not
 a requirement. When coding ends the files freeze, and the solutions (a short list of methods with
@@ -678,6 +695,22 @@ has no time limit: End interview counts it at once; the interviewer then writes 
 you fill in the review file yourself. It must differ from its template before the next interview
 starts or the day unlocks.
 """
+
+
+HOWTO_CLOCK = {
+    False: {
+        "clock": "The clock is running: {minutes} minutes of coding, paused with SUPER+F5 or the bar.",
+        "status_row": "time left",
+        "submit_row": "submit: runs the hidden tests and ends coding only if they pass",
+        "submit_text": "~interview submit~ runs the hidden tests on the files as they are and ends coding only if they\npass; otherwise coding ends with the clock.",
+    },
+    True: {
+        "clock": "No time limit: explore at your own pace. Time spent is recorded, and SUPER+F5 or the bar pauses it.",
+        "status_row": "time so far",
+        "submit_row": "submit: runs the hidden tests, records the result and ends coding",
+        "submit_text": "~interview submit~ runs the hidden tests on the files as they are, records the result and ends\ncoding whether or not they pass.",
+    },
+}
 
 
 def doc(folder: Path, stem: str) -> Path:
@@ -733,7 +766,9 @@ def begin(at: float, lang: str | None, problem: str | None, minutes: int | None 
     prompt = doc(problem_dir(problem), "PROMPT")
     if prompt.exists():
         shutil.copyfile(prompt, dest / prompt.name)
-    (dest / "HOWTO.org").write_text(HOWTO.format(lang=lang, problem=problem, minutes=budget // 60, main=known[lang]["main"], prompt=prompt.name))
+    clock = HOWTO_CLOCK[budget == 0]
+    (dest / "HOWTO.org").write_text(HOWTO.format(lang=lang, problem=problem, main=known[lang]["main"], prompt=prompt.name,
+                                                 **clock | {"clock": clock["clock"].format(minutes=budget // 60)}))
     repo = Path(cfg["repo"])
     write_envrc(repo, lang, dest)
     git(repo, "add", "--", str(dest))
@@ -753,7 +788,7 @@ def begin(at: float, lang: str | None, problem: str | None, minutes: int | None 
         "warned": [],
     }
     save_current(cur)
-    emit(cur, "STARTED", f"{lang} {problem}, {budget // 60} minutes, files in {dest}")
+    emit(cur, "STARTED", f"{lang} {problem}, {'untimed' if budget == 0 else f'{budget // 60} minutes'}, files in {dest}")
     return cur, dest
 
 
@@ -822,7 +857,7 @@ def snoozed(at: float) -> bool:
 def ask(cfg: dict, track: str, lang: str, problem: str) -> bool:
     command = [cfg["auto"].get("notify", "notify-send"), "--app-name=interview", "--urgency=critical", "--wait",
                "--action=start=Start", "--action=later=Later",
-               "Interview due", f"{lang} {problem}: start the {track_minutes(cfg, track, 'coding_minutes')}-minute clock?"]
+               "Interview due", f"{lang} {problem}: " + ("start it, untimed?" if track_minutes(cfg, track, 'coding_minutes') == 0 else f"start the {track_minutes(cfg, track, 'coding_minutes')}-minute clock?")]
     try:
         answer = subprocess.run(command, capture_output=True, text=True).stdout.strip()
     except OSError:
@@ -884,7 +919,7 @@ def do_pause(cur: dict, at: float):
     cur["pause_started"] = at
     cur["phase"] = "paused"
     save_current(cur)
-    emit(cur, "PAUSED", f"{round(coding_left(cur, at) / 60)} minutes left on the clock")
+    emit(cur, "PAUSED", clock_text(cur, at))
     run_hook(config()["on_pause"])
     return "paused"
 
@@ -899,7 +934,7 @@ def do_resume(cur: dict, at: float):
     cur["running_since"] = at
     cur["phase"] = "coding"
     save_current(cur)
-    emit(cur, "RESUMED", f"{round(coding_left(cur, at) / 60)} minutes left")
+    emit(cur, "RESUMED", clock_text(cur, at))
     run_hook(config()["on_resume"])
     return "resumed"
 
@@ -912,7 +947,7 @@ def do_submit(cur: dict, at: float):
     if cur["phase"] not in ("coding", "paused"):
         print(f"cannot submit during {cur['phase']}", file=sys.stderr)
         return 1
-    if not (cur.get("hidden_tests") == "pass" and cur.get("hidden_digest") == digest(Path(cur["dir"]))):
+    if not ((cur.get("hidden_tests") == "pass" or untimed(cur)) and cur.get("hidden_digest") == digest(Path(cur["dir"]))):
         print("not submitted: the files changed after the hidden tests ran; submit again", file=sys.stderr)
         return 1
     save_current(end_coding(cur, at, early=True))
@@ -923,6 +958,9 @@ def cmd_extend(args) -> int:
     def extend(cur: dict, at: float):
         if cur["phase"] not in ("coding", "paused"):
             print(f"the clock can only be extended before coding ends, not during {cur['phase']}", file=sys.stderr)
+            return 1
+        if untimed(cur):
+            print("this interview is untimed; there is no clock to extend", file=sys.stderr)
             return 1
         if args.minutes <= 0:
             print("extend by a positive number of minutes", file=sys.stderr)
@@ -1389,7 +1427,7 @@ def cmd_submit_tests(args) -> int:
             cur = load_current()
             if cur and cur["id"] == meta["id"]:
                 cur["hidden_tests"] = hidden_result
-                cur["hidden_digest"] = state if hidden_result == "pass" else None
+                cur["hidden_digest"] = state if hidden_result == "pass" or untimed(cur) else None
                 cur["benchmark"] = line
                 save_current(cur)
     return 0 if hidden_result == "pass" else 1
@@ -1401,7 +1439,7 @@ def cmd_submit(args) -> int:
         print("submit works only while coding; see `interview status`", file=sys.stderr)
         return 1
     args.dir, args.show = None, False
-    if cmd_submit_tests(args) != 0:
+    if cmd_submit_tests(args) != 0 and not untimed(cur):
         print("not submitted: the hidden tests must pass (the benchmark is optional); keep coding")
         return 1
     return mutate(do_submit)
@@ -1987,8 +2025,8 @@ def check_settings(raw: dict, known: dict) -> tuple[dict, list[str]]:
             lengths = {}
             for key, low, high in (("coding_minutes", 5, 240),):
                 value = t.get(key)
-                if need(value is None or (isinstance(value, int) and not isinstance(value, bool) and low <= value <= high),
-                        f"{label}: {key} empty for the default, or a whole number from {low} to {high}"):
+                if need(value is None or (isinstance(value, int) and not isinstance(value, bool) and (value == 0 or low <= value <= high)),
+                        f"{label}: {key} empty for the default, 0 for untimed, or a whole number from {low} to {high}"):
                     lengths[key] = value
             if good_langs and isinstance(name, str) and len(texts) == 3:
                 cleaned.append(track_entry(name, list(dict.fromkeys(langs)), **texts,
@@ -2037,7 +2075,7 @@ def cmd_settings(args) -> int:
             print(f"interviewer: {s['interviewer'] or '(none)'}")
             print(f"review sections: {', '.join(s['review_sections'])}")
             for t in s["tracks"]:
-                lengths = "".join(f"; {t[k]} min {k.split('_')[0]}" for k in ("coding_minutes",) if t[k] is not None)
+                lengths = "".join("; untimed" if t[k] == 0 else f"; {t[k]} min {k.split('_')[0]}" for k in ("coding_minutes",) if t[k] is not None)
                 print(f"track {t['name']}{'' if t['enabled'] else ' (off)'}: {', '.join(t['langs'])}; {t['difficulty']}{lengths}; {t['progression']}{'; review ' + ', '.join(t['review_sections']) if t['review_sections'] is not None else ''}; {t['context'] or '(no extra context)'}")
                 print(f"  memory: {t['memory'] or '(none)'}")
                 print(f"  interviewer: {t['interviewer'] or '(none)'}")

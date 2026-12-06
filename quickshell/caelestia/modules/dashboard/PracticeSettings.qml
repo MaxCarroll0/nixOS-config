@@ -471,7 +471,8 @@ Item {
                         readonly property var track: root.draft.tracks[index] ?? ({})
                         readonly property var langs: track.langs ?? []
                         readonly property color accent: langs.length ? (Practice.langColours[langs[0]] ?? Colours.palette.m3primary) : Colours.palette.m3outline
-                        readonly property bool customLength: track.coding_minutes != null
+                        readonly property bool untimedLength: track.coding_minutes === 0
+                        readonly property bool customLength: track.coding_minutes != null && !untimedLength
                         property bool pickingLangs: langs.length === 0
 
                         Layout.fillWidth: true
@@ -669,7 +670,7 @@ Item {
 
                                 RowLabel {
                                     text: "Length"
-                                    subtext: card.customLength ? "Minutes for this track" : `Default: ${root.draft?.coding_minutes ?? 45} min coding`
+                                    subtext: card.untimedLength ? "No time limit; Submit ends coding" : card.customLength ? "Minutes for this track" : `Default: ${root.draft?.coding_minutes ?? 45} min coding`
                                 }
 
                                 StyledText {
@@ -690,9 +691,9 @@ Item {
                                 }
 
                                 Segmented {
-                                    options: ["default", "custom"]
-                                    current: card.customLength ? "custom" : "default"
-                                    onPicked: value => value === "custom" ? root.setTrackLength(card.index, root.draft.coding_minutes) : root.setTrackLength(card.index, null)
+                                    options: ["default", "custom", "untimed"]
+                                    current: card.untimedLength ? "untimed" : card.customLength ? "custom" : "default"
+                                    onPicked: value => root.setTrackLength(card.index, value === "custom" ? root.draft.coding_minutes : value === "untimed" ? 0 : null)
                                 }
                             }
                         }

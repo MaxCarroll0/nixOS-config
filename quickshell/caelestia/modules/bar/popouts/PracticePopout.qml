@@ -88,7 +88,7 @@ ColumnLayout {
 
             StyledProgressBar {
                 Layout.fillWidth: true
-                visible: !Practice.reviewing
+                visible: !Practice.reviewing && !Practice.untimed
                 value: root.cur && root.cur.coding_budget > 0 ? 1 - Practice.left / root.cur.coding_budget : 0
             }
 

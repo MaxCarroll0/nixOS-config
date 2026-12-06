@@ -96,6 +96,8 @@ Scope {
                                 return `${done} · no interview running`;
                             if (Practice.phase === "review")
                                 return `${done} · review ${Practice.clock(Practice.left)} in, End interview when done`;
+                            if (Practice.untimed)
+                                return `${done} · ${Practice.phase} ${Practice.clock(Practice.left)} in, untimed`;
                             return `${done} · ${Practice.phase} ${Practice.clock(Practice.left)} left`;
                         }
                     }

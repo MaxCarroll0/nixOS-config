@@ -30,10 +30,12 @@ Singleton {
 
     readonly property string phase: current?.phase ?? "idle"
     readonly property bool active: phase !== "idle"
-    readonly property real codingLeft: current ? Math.max(0, current.coding_budget - current.used_before - (current.running_since ? now - current.running_since : 0)) : 0
+    readonly property bool untimed: current?.coding_budget === 0
+    readonly property real codingElapsed: current ? current.used_before + (current.running_since ? now - current.running_since : 0) : 0
+    readonly property real codingLeft: untimed ? Infinity : current ? Math.max(0, current.coding_budget - codingElapsed) : 0
     readonly property bool reviewing: phase === "review"
     readonly property real reviewElapsed: current?.review_started ? Math.max(0, (current.review_ended ?? now) - current.review_started) : 0
-    readonly property real left: reviewing ? reviewElapsed : codingLeft
+    readonly property real left: reviewing ? reviewElapsed : untimed ? codingElapsed : codingLeft
     readonly property var today: log.days[log.today] ?? null
     readonly property int completedToday: today?.completed ?? 0
     readonly property int unreviewed: today?.unreviewed ?? 0
