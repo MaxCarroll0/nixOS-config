@@ -56,4 +56,21 @@
       };
     }
   ];
+
+  systemd.services.sof-audio-rebind = let
+    sleepTargets = [ "suspend.target" "hibernate.target" "hybrid-sleep.target" "suspend-then-hibernate.target" ];
+    driver = "/sys/bus/pci/drivers/sof-audio-pci-intel-tgl";
+  in {
+    description = "Rebind SOF audio after resume so the Samsung speaker amps are reinitialised";
+    wantedBy = sleepTargets;
+    after = sleepTargets;
+    serviceConfig.Type = "oneshot";
+    script = ''
+      if [ -e ${driver}/0000:00:1f.3 ]; then
+        echo 0000:00:1f.3 > ${driver}/unbind
+        sleep 1
+      fi
+      echo 0000:00:1f.3 > ${driver}/bind
+    '';
+  };
 }
