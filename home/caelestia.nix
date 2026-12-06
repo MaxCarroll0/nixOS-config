@@ -53,7 +53,18 @@ let
       inherit hyprland;
       caelestia-cli = cli;
     }).overrideAttrs
-      (old: {
+      (
+        old:
+        let
+          plugin = old.passthru.plugin.overrideAttrs (p: {
+            patches = (p.patches or [ ]) ++ [ ./patches/caelestia-storage-block-only.patch ];
+          });
+        in
+        {
+        buildInputs = map (i: if i == old.passthru.plugin then plugin else i) old.buildInputs;
+        passthru = old.passthru // {
+          inherit plugin;
+        };
         patches =
           (old.patches or [ ])
           ++ [
@@ -68,7 +79,8 @@ let
           sed -i 's/flickableDirection: Flickable.HorizontalFlick/&\n            interactive: false/' modules/dashboard/Content.qml
           sed -i 's/screenState.launcher || screenState.session ? WlrKeyboardFocus.OnDemand/screenState.launcher || screenState.session || screenState.dashboard ? WlrKeyboardFocus.OnDemand/' modules/drawers/ContentWindow.qml
         '';
-      });
+      }
+      );
 
   hyprModules = [
     "env"

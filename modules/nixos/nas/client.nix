@@ -68,7 +68,7 @@ in
         "nofail"
         "x-systemd.automount"
         "x-systemd.idle-timeout=10min"
-        "x-systemd.mount-timeout=15s"
+        "x-systemd.mount-timeout=3min"
         "x-systemd.requires=peer-forward-nas.service"
         "_netdev"
       ];
