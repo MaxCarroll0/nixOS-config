@@ -1066,8 +1066,8 @@ def clean_output(raw: str, session: Path) -> list[str]:
     echoes = recipe_lines(session)
     out = []
     for line in ANSI.sub("", raw).replace("\r", "\n").splitlines():
-        line = re.sub(r"⏱ \d+s", "", line).replace(f"{session}/", "").rstrip()
-        if line in echoes or re.match(r"^(Finished at |error: recipe `|warning: Nix search path)", line):
+        line = re.sub(r"⏱ \d+s|^Finished at \S+ after \S+", "", line).replace(f"{session}/", "").rstrip()
+        if line in echoes or re.match(r"^(error: recipe `|warning: Nix search path)", line):
             continue
         out.append(line)
     return out

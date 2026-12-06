@@ -8416,12 +8416,22 @@ Eglot's default maps =reason-mode= to =ocamllsp=, picked up from the devshell PA
 #+end_src
 
 ** Lean
-=lean4-mode= uses =lsp-mode= rather than eglot. The Lean toolchain itself is project-local via direnv.
+=lean4-mode= uses =lsp-mode= rather than eglot. The Lean toolchain itself is project-local via direnv,
+so =lsp= waits for envrc like =eglot-ensure= does, and takes the project root without asking.
 #+begin_src emacs-lisp
+(defun max/lean4-lsp ()
+  (require 'lsp-mode)
+  (setq-local lsp-auto-guess-root t)
+  (unless (project-current)
+    (lsp-workspace-folders-add default-directory))
+  (if (fboundp 'max/envrc-defer-eglot-ensure)
+      (max/envrc-defer-eglot-ensure #'lsp)
+    (lsp)))
+
 (use-package lean4-mode
   :ensure nil
   :mode "\\.lean\\'"
-  :hook (lean4-mode . lsp))
+  :hook (lean4-mode . max/lean4-lsp))
 #+end_src
 
 ** Roc
