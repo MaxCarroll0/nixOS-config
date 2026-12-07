@@ -29,17 +29,22 @@ pub fn rebuild_penalty(seconds: f64) -> f64 {
 pub const UNKNOWN_TEMP_FACTOR: f64 = 1.0 / 4.0;
 pub const UNMERGED_AGENT_FACTOR: f64 = 1.0 / 4.0;
 pub const DIRTY_CLONE_FACTOR: f64 = 1.0 / 4.0;
-pub const WEIGHT_PEAK_SECONDS: f64 = 30.0 * 86400.0;
-pub const WEIGHT_TAIL_SECONDS: f64 = 60.0 * 86400.0;
-pub const WEIGHT_STRENGTH: f64 = 0.5;
+pub const WEIGHT_RISE_SECONDS: f64 = 3.0 * 3600.0;
+pub const WEIGHT_FULL_SECONDS: f64 = 14.0 * 86400.0;
+pub const WEIGHT_FADE_SECONDS: f64 = 8.0 * 86400.0;
+pub const MOST_DISPOSABLE_WEIGHT: f64 = 64.0;
+pub const LEAST_DISPOSABLE_WEIGHT: f64 = 1.0 / 64.0;
 
-pub fn weight_influence(age: f64) -> f64 {
-    WEIGHT_STRENGTH
-        * if age <= WEIGHT_PEAK_SECONDS {
-            age / WEIGHT_PEAK_SECONDS
-        } else {
-            (-(age - WEIGHT_PEAK_SECONDS) / WEIGHT_TAIL_SECONDS).exp()
-        }
+pub fn protection(weight: f64, age: f64) -> f64 {
+    let weight = weight.clamp(LEAST_DISPOSABLE_WEIGHT, MOST_DISPOSABLE_WEIGHT);
+    if age <= WEIGHT_FULL_SECONDS {
+        let rise = 1.0 - (-age / WEIGHT_RISE_SECONDS).exp();
+        LEAST_DISPOSABLE_WEIGHT / MOST_DISPOSABLE_WEIGHT
+            * (weight / LEAST_DISPOSABLE_WEIGHT).powf(rise)
+    } else {
+        let fade = (-(age - WEIGHT_FULL_SECONDS) / WEIGHT_FADE_SECONDS).exp();
+        (weight / MOST_DISPOSABLE_WEIGHT).powf(fade)
+    }
 }
 const TRUSTED_SPAN: i64 = 3600;
 const EMPTY_LOG: u64 = 64;
@@ -189,9 +194,10 @@ impl Kind {
             Kind::Dead | Kind::StaleShell => 64.0,
             Kind::Build | Kind::Stray => 16.0,
             Kind::Cache | Kind::Project | Kind::Deploy => 4.0,
-            Kind::Temp | Kind::Generation | Kind::Agent | Kind::Trash | Kind::Download => 1.0,
+            Kind::Temp | Kind::Generation | Kind::Agent | Kind::Trash => 1.0,
             Kind::Repo => 1.0 / 16.0,
             Kind::Game => 1.0 / 4.0,
+            Kind::Download => 1.0 / 64.0,
         }
     }
 
@@ -279,7 +285,7 @@ impl Item {
 
     pub fn score(&self, now: i64) -> f64 {
         let age = (now - self.last_used).max(0) as f64;
-        age * self.weight().powf(weight_influence(age)) / rebuild_penalty(self.build as f64)
+        age * protection(self.weight(), age) / rebuild_penalty(self.build as f64)
     }
 
     pub fn flag(&self, key: &str) -> bool {
@@ -1460,7 +1466,16 @@ impl Scope {
                     }
                 }
                 Kind::Download => {
-                    if parent != join(&self.home, "Downloads") || name == ".." {
+                    let downloads = join(&self.home, "Downloads");
+                    let inside = path
+                        .strip_prefix(downloads.as_str())
+                        .and_then(|rest| rest.strip_prefix('/'))
+                        .map(|rest| {
+                            rest.split('/')
+                                .all(|part| !part.is_empty() && part != "." && part != "..")
+                        })
+                        .unwrap_or(false);
+                    if !inside {
                         return Some("not in Downloads".into());
                     }
                 }
@@ -3834,16 +3849,25 @@ impl Model {
     }
 
     fn download_items(&self, files: &dyn Files) -> Vec<Item> {
-        let downloads = join(&self.home, "Downloads");
-        list_sorted(&downloads)
-            .into_iter()
-            .map(|name| {
-                let path = join(&downloads, &name);
-                Item::new(Kind::Download, path.clone(), files.used(&path))
-                    .with_files(vec![path])
-                    .with_detail(json!({"owner": self.user}))
-            })
-            .collect()
+        let mut found = Vec::new();
+        self.download_tree(&join(&self.home, "Downloads"), files, &mut found);
+        found
+    }
+
+    fn download_tree(&self, dir: &str, files: &dyn Files, found: &mut Vec<Item>) {
+        for name in list_sorted(dir) {
+            let path = join(dir, &name);
+            let whole = !is_dir(&path) || is_symlink(&path) || lexists(&join(&path, ".git"));
+            if whole {
+                found.push(
+                    Item::new(Kind::Download, path.clone(), files.used(&path))
+                        .with_files(vec![path])
+                        .with_detail(json!({"owner": self.user})),
+                );
+            } else {
+                self.download_tree(&path, files, found);
+            }
+        }
     }
 
     fn game_items(&mut self) -> Vec<Item> {

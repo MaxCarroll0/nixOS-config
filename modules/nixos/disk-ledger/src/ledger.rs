@@ -1333,7 +1333,7 @@ impl Ledger {
         }
     }
 
-    fn cut(&self, deficit: i64) -> (i64, Vec<bool>) {
+    fn cut(&self, deficit: i64, free: i64) -> (i64, Vec<bool>) {
         let mut planned = vec![false; self.model.items.len()];
         let mut last = -1i64;
         let mut remaining = deficit;
@@ -1360,7 +1360,7 @@ impl Ledger {
             last = last.max(index as i64);
         }
         for index in deferred {
-            if remaining <= 0 {
+            if remaining <= 0 || free >= self.emergency {
                 break;
             }
             planned[index] = true;
@@ -1400,7 +1400,7 @@ impl Ledger {
         let target = self.target();
         let deficit = (target + MARGIN - disk.free).max(0);
         if clock() - self.cut_at >= 1.0 || self.planned.len() != self.model.items.len() {
-            let (cut, planned) = self.cut(deficit);
+            let (cut, planned) = self.cut(deficit, disk.free);
             self.cut_rank = cut;
             self.planned = planned;
             self.cut_at = clock();
@@ -3771,7 +3771,7 @@ impl Ledger {
         }
         (first..self.model.items.len())
             .find(|index| fits(self.model.items[*index].freed() as i64, remaining) && self.eligible(*index))
-            .or(Some(first))
+            .or_else(|| (self.disk().free < self.emergency).then_some(first))
     }
 
     fn remaining(&mut self) -> i64 {

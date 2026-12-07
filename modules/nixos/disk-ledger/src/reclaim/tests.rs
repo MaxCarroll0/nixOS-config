@@ -315,22 +315,34 @@ fn everything_in_cache_but_roots_is_reclaimable() {
 }
 
 #[test]
-fn age_outweighs_kind_weight() {
+fn kind_weight_fades_over_a_month() {
     let now = 1_000 * 86400;
     let at = |days: f64| now as f64 - days * 86400.0;
-    let unknown_temp = |days: f64| {
-        let mut item = Item::new(Kind::Temp, "unknown", at(days));
-        item.factor = UNKNOWN_TEMP_FACTOR;
-        item
-    };
-    assert!(Item::new(Kind::Dead, "dead", at(1.0)).score(now) > unknown_temp(1.0).score(now));
-    assert!(unknown_temp(4.5).score(now) > Item::new(Kind::Cache, "cache", at(1.0)).score(now));
-    assert!(
-        Item::new(Kind::Project, "old", at(90.0)).score(now)
-            > Item::new(Kind::Temp, "young", at(22.0)).score(now)
-    );
-    assert!(Item::new(Kind::Cache, "cache", at(30.0)).score(now) > unknown_temp(60.0).score(now));
-    assert!(unknown_temp(365.0).score(now) > Item::new(Kind::Cache, "cache", at(60.0)).score(now));
+    let score = |kind: Kind, days: f64| Item::new(kind, "x", at(days)).score(now);
+    assert!(score(Kind::Cache, 1.0) > score(Kind::Download, 13.0));
+    assert!(score(Kind::Dead, 1.0) > score(Kind::Cache, 13.0));
+    assert!(score(Kind::Temp, 1.0) > score(Kind::Download, 13.0));
+    assert!(score(Kind::Cache, 30.0) > score(Kind::Download, 30.0));
+    assert!(score(Kind::Download, 30.0) > score(Kind::Cache, 10.0));
+    assert!(score(Kind::Download, 90.0) > score(Kind::Dead, 60.0));
+    let hours = |count: f64| count / 24.0;
+    assert!(score(Kind::Download, 1.0) > score(Kind::Dead, hours(1.0)));
+    assert!(score(Kind::Download, hours(1.0)) > score(Kind::Dead, hours(0.1)));
+    assert!(score(Kind::Dead, hours(6.0)) > score(Kind::Download, 13.0));
+    for kind in [Kind::Dead, Kind::Cache, Kind::Temp, Kind::Download, Kind::Repo] {
+        let ages: Vec<f64> = (1..2000)
+            .map(|step| step as f64 / 1440.0)
+            .chain((1..400).map(|step| 2.0 + step as f64 * 0.25))
+            .collect();
+        for pair in ages.windows(2) {
+            assert!(
+                score(kind, pair[1]) > score(kind, pair[0]),
+                "{} at {} days",
+                kind.name(),
+                pair[1]
+            );
+        }
+    }
 }
 
 #[test]
@@ -886,5 +898,61 @@ fn a_bound_unix_socket_holds_its_temp_dir() {
     fs::remove_file(&socket).unwrap();
     assert!(busy_paths().contains(&dir));
     drop(listener);
-    assert!(!busy_paths().contains(&dir));
+    let released = (0..50).any(|_| {
+        std::thread::sleep(Duration::from_millis(20));
+        !busy_paths().contains(&dir)
+    });
+    assert!(released);
+}
+
+#[test]
+fn downloads_split_to_single_files() {
+    let fx = fixture("downloads");
+    let home = format!("{}/home", fx.base);
+    let downloads = format!("{home}/Downloads");
+    for dir in ["p/season", "repo/.git", "loose"] {
+        fs::create_dir_all(format!("{downloads}/{dir}")).unwrap();
+    }
+    for file in ["p/a.mp4", "p/season/b.mp4", "repo/README", "c.pdf"] {
+        fs::write(format!("{downloads}/{file}"), "v").unwrap();
+    }
+    std::os::unix::fs::symlink(format!("{downloads}/p"), format!("{downloads}/link")).unwrap();
+    let mut model = Model::new(&home, &me(), None, BuildTimes::new(None));
+    model.now = sys::now() as i64 + 1;
+    let mut paths: Vec<String> = model
+        .download_items(&Walked)
+        .into_iter()
+        .inspect(|item| assert_eq!(item.kind, Kind::Download))
+        .map(|item| item.path[downloads.len() + 1..].to_string())
+        .collect();
+    paths.sort();
+    assert_eq!(paths, ["c.pdf", "link", "p/a.mp4", "p/season/b.mp4", "repo"]);
+    let work = |path: String| Work {
+        kind: Kind::Download,
+        path: path.clone(),
+        links: Vec::new(),
+        files: vec![path],
+        freed: 1,
+        last_used: 0,
+        detail: Map::new(),
+        store: Vec::new(),
+    };
+    let refusal = |path: String| {
+        model
+            .scope()
+            .refusal(&work(path), &HashSet::new(), &[], &process_starts())
+    };
+    assert_eq!(refusal(format!("{downloads}/p/season/b.mp4")), None);
+    for escape in [
+        downloads.clone(),
+        format!("{downloads}/p/../../.ssh"),
+        format!("{downloads}x/a"),
+        format!("{home}/Documents/a"),
+    ] {
+        if escape != downloads {
+            fs::create_dir_all(dirname(&escape)).unwrap();
+            fs::write(&escape, "s").unwrap();
+        }
+        assert_eq!(refusal(escape).as_deref(), Some("not in Downloads"));
+    }
 }
