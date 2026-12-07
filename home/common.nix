@@ -253,6 +253,7 @@ in
 
   home.packages = [
     browser-sync
+    (pkgs.callPackage ../pkgs/freedownloadmanager.nix { })
     nas-user
     chromium
     curdWrapped

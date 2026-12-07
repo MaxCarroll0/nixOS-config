@@ -96,6 +96,7 @@ buildFHSEnv {
       libva
       libxkbcommon
       pango
+      pipewire
       wayland
       zlib
       zstd
