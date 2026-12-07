@@ -25,8 +25,16 @@
 (defun interview-compile (dir command)
   (when-let* ((frame (interview--graphical-frame)))
     (select-frame-set-input-focus frame))
-  (let ((default-directory (file-name-as-directory dir))
-        (compilation-buffer-name-function (lambda (_) "*interview tests*")))
+  (let* ((root (file-name-as-directory (expand-file-name dir)))
+         (default-directory root)
+         (compilation-buffer-name-function (lambda (_) "*interview tests*"))
+         (compilation-ask-about-save nil)
+         (compilation-always-kill t)
+         (compilation-save-buffers-predicate
+          (lambda ()
+            (and buffer-file-name
+                 (string-prefix-p root (expand-file-name buffer-file-name))
+                 (file-writable-p buffer-file-name)))))
     (compile command)))
 
 (defun interview-open-session (prompt main)
@@ -60,7 +68,10 @@
      :main "Program.cs"
      :files (("Scratch.csproj" . "<Project Sdk=\"Microsoft.NET.Sdk\">\n  <PropertyGroup>\n    <OutputType>Exe</OutputType>\n    <TargetFramework>net8.0</TargetFramework>\n    <ImplicitUsings>enable</ImplicitUsings>\n    <Nullable>enable</Nullable>\n  </PropertyGroup>\n</Project>\n")
              ("Program.cs" . ""))
-     :compile "dotnet run")))
+     :compile "dotnet run")
+    ("lean"
+     :main "Scratch.lean"
+     :files (("Scratch.lean" . "import Mathlib\n\n#eval 1 + 1\n\nexample (a b : ℕ) : a + b = b + a := by\n  omega\n")))))
 
 (defun interview-tutor-scratch (lang root)
   (let* ((spec (or (cdr (assoc lang interview-tutor-langs))

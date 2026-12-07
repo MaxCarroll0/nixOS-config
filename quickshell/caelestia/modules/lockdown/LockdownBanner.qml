@@ -16,6 +16,7 @@ Scope {
 
     readonly property var active: Practice.lockdown
     property string feedback: ""
+    property bool typing: false
 
     function unlock(): void {
         if (!password.text || unlocker.running)
@@ -39,6 +40,7 @@ Scope {
         }
         onExited: code => {
             password.text = "";
+            root.typing = false;
             stdinEnabled = true;
             if (code === 0)
                 root.feedback = "";
@@ -57,7 +59,7 @@ Scope {
         implicitHeight: panel.implicitHeight
         exclusiveZone: implicitHeight
         WlrLayershell.layer: WlrLayer.Top
-        WlrLayershell.keyboardFocus: WlrKeyboardFocus.OnDemand
+        WlrLayershell.keyboardFocus: root.typing ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
 
         StyledRect {
             id: panel
@@ -65,6 +67,11 @@ Scope {
             anchors.fill: parent
             implicitHeight: row.implicitHeight + Tokens.padding.large * 2
             color: Colours.tPalette.m3surfaceContainer
+
+            HoverHandler {
+                onHoveredChanged: if (!hovered && password.text === "")
+                    root.typing = false
+            }
 
             RowLayout {
                 id: row
@@ -131,6 +138,14 @@ Scope {
                     isError: root.feedback !== ""
                     errorText: root.feedback
                     onAccepted: root.unlock()
+                    onPressed: {
+                        root.typing = true;
+                        forceActiveFocus();
+                    }
+                    Keys.onEscapePressed: {
+                        text = "";
+                        root.typing = false;
+                    }
                 }
 
                 TextButton {
