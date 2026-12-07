@@ -836,7 +836,7 @@ Surround/change/delete pairs around region or semantic units. Works directly on 
 
 ** Spelling
 
-Aspell with a British dictionary backs =ispell=; =flyspell= checks prose buffers and comments in code.
+Aspell with a British dictionary backs =ispell=; =flyspell= checks prose buffers and comments in code, leaving =C-M-i= to Corfu.
 
 #+begin_src emacs-lisp
 
@@ -853,6 +853,7 @@ Aspell with a British dictionary backs =ispell=; =flyspell= checks prose buffers
   (flyspell-issue-message-flag nil)
   (flyspell-issue-welcome-flag nil)
   (flyspell-delay 0.3)
+  (flyspell-use-meta-tab nil)
   :hook ((text-mode . flyspell-mode)
          (prog-mode . flyspell-prog-mode)))
 
@@ -1219,12 +1220,20 @@ Explicit completion popup with documentation and Meow navigation.
     (nconc (seq-filter #'my/completion-symbol-p sorted)
            (seq-remove #'my/completion-symbol-p sorted))))
 
+(defvar-local my/corfu-open-pending nil
+  "Point and modification tick at which the popup waits for candidates.")
+
 (defun my/corfu-toggle ()
-  "Toggle the Corfu completion popup."
+  "Toggle the Corfu completion popup, opening it when late candidates arrive."
   (interactive)
   (if completion-in-region-mode
-      (corfu-quit)
-    (completion-at-point)))
+      (progn
+        (setq my/corfu-open-pending nil)
+        (corfu-quit))
+    (completion-at-point)
+    (setq my/corfu-open-pending
+          (unless completion-in-region-mode
+            (cons (point) (buffer-chars-modified-tick))))))
 
 (defun my/completion-lsp-item (candidate)
   "Return CANDIDATE's underlying LSP completion item."
@@ -2227,6 +2236,11 @@ Cursor motion triggers the preview from an idle timer, and it never blocks on a 
   "Return preview data for TABLE, keeping a candidate equal to the typed text.
 Emacs drops that candidate, which lets a longer one supply the shared prefix
 and preview over a term that is already correct."
+  (when (<= beg (point) end)
+    (my/completion-preview-try-table-at-point table beg end props)))
+
+(defun my/completion-preview-try-table-at-point (table beg end props)
+  "Return preview data for TABLE between BEG and END with point inside."
   (let* ((pred (plist-get props :predicate))
          (typed (buffer-substring beg end))
          (completion-extra-properties props)
@@ -2262,7 +2276,8 @@ and preview over a term that is already correct."
           (when-let* ((suffixes (mapcar (lambda (candidate)
                                           (substring candidate lencom))
                                         sorted))
-                      ((not (string-empty-p (car suffixes)))))
+                      ((or (> lencom (length prefix))
+                           (not (string-empty-p (car suffixes))))))
             (list (substring string 0 base) common suffixes)))))))
 
 (defun my/completion-preview-reset-rendering ()
@@ -3669,7 +3684,8 @@ RESTORE runs once the reply is in."
     (when (buffer-live-p buffer)
       (with-current-buffer buffer
         (setq my/type-completion-refresh-timer nil)
-        (when (= generation my/type-completion-generation)
+        (when (and (= generation my/type-completion-generation)
+                   (eq buffer (window-buffer (selected-window))))
           (let* ((selected
                   (and (boundp 'corfu--index)
                        (boundp 'corfu--candidates)
@@ -3678,6 +3694,12 @@ RESTORE runs once the reply is in."
                         (or (nth corfu--index corfu--candidates) ""))))
                  (scroll (and (boundp 'corfu--scroll) corfu--scroll)))
             (cond
+             ((and (bound-and-true-p completion-in-region-mode)
+                   (bound-and-true-p corfu-mode)
+                   (not (<= (nth 0 completion-in-region--data)
+                            (point)
+                            (nth 1 completion-in-region--data))))
+              (corfu-quit))
              ((and (bound-and-true-p completion-in-region-mode)
                    (bound-and-true-p corfu-mode))
               (setq corfu--input nil)
@@ -3690,6 +3712,13 @@ RESTORE runs once the reply is in."
                         corfu--scroll
                         (min (or scroll 0) (max 0 index)))))
               (corfu--exhibit))
+             ((and my/corfu-open-pending
+                   (equal my/corfu-open-pending
+                          (cons (point) (buffer-chars-modified-tick))))
+              (let ((completion-fail-discreetly t))
+                (completion-at-point))
+              (when completion-in-region-mode
+                (setq my/corfu-open-pending nil)))
              ((fboundp 'completion-preview--update)
               (completion-preview--update))))))))
 
@@ -5525,7 +5554,7 @@ A negative ARGUMENT moves to the previous field instead."
     (if (and (fboundp 'my/ocaml-active-session)
              (my/ocaml-active-session))
         (my/ocaml-structured-return)
-      (if (yas-next-field-will-exit-p)
+      (if (yas-next-field-will-exit-p 1)
           (my/yas-finish-innermost)
         (yas-next-field))))
 
