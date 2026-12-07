@@ -1386,7 +1386,9 @@ own name into the buffer that Hippie scans."
            (cached (gethash cache-key my/type-completion-arities 'absent)))
       (if (eq cached 'absent)
           (puthash cache-key
-                   (my/type-reach (my/type-arrow-parts key) wanted)
+                   (if (derived-mode-p 'nael-mode)
+                       (my/lean-type-reach key wanted)
+                     (my/type-reach (my/type-arrow-parts key) wanted))
                    my/type-completion-arities)
         cached))))
 
@@ -2579,7 +2581,7 @@ Orderless with Corfu
   (orderless-smart-case nil)
   (completion-ignore-case nil)
   (orderless-style-dispatchers '(orderless-affix-dispatch))
-  (orderless-component-separator #'orderless-escapable-split-on-space)
+  (orderless-component-separator #'orderless-escapable-split)
   (completion-styles '(orderless basic))
   (completion-category-overrides
    '((file (styles partial-completion))
@@ -2915,6 +2917,7 @@ Yasnippet joins Hippie Expand's own cycling on =M-/=. Hippie's try functions are
                    (eglot-server-capable :completionProvider))
           (condition-case nil
               (let ((server (eglot--current-server-or-lose))
+                    (lean (derived-mode-p 'nael-mode))
                     (params (save-excursion
                               (goto-char position)
                               (eglot--CompletionParams))))
@@ -2924,9 +2927,12 @@ Yasnippet joins Hippie Expand's own cycling on =M-/=. Hippie's try functions are
                  server :textDocument/completion params
                  :success-fn
                  (lambda (response)
-                   (my/type-completion-lsp-receive
-                    buffer generation lsp-generation key 'ready
-                    (my/type-completion-lsp-proxies response)))
+                   (let ((proxies (my/type-completion-lsp-proxies
+                                   (if lean (my/lean-cap-response response) response))))
+                     (my/type-completion-lsp-receive
+                      buffer generation lsp-generation key 'ready proxies)
+                     (when lean
+                       (my/lean-resolve-batch buffer generation proxies))))
                  :error-fn
                  (lambda (&rest _)
                    (my/type-completion-lsp-receive
@@ -2949,11 +2955,15 @@ Yasnippet joins Hippie Expand's own cycling on =M-/=. Hippie's try functions are
             (1+ my/type-completion-lsp-generation))
       (when (timerp my/type-completion-lsp-timer)
         (cancel-timer my/type-completion-lsp-timer))
-      (setq my/type-completion-lsp-timer
-            (run-with-idle-timer
-             0.12 nil #'my/type-completion-run-lsp-request
-             (current-buffer) my/type-completion-generation
-             my/type-completion-lsp-generation key position))))
+      (if (not (my/lean-completion-allowed-p position prefix))
+          (setq my/type-completion-lsp-timer nil
+                my/type-completion-lsp-state 'ready
+                my/type-completion-lsp-candidates nil)
+        (setq my/type-completion-lsp-timer
+              (run-with-idle-timer
+               0.12 nil #'my/type-completion-run-lsp-request
+               (current-buffer) my/type-completion-generation
+               my/type-completion-lsp-generation key position)))))
 
   (defun my/type-merge-candidates (base semantic)
     "Merge BASE completion candidates with prebuilt SEMANTIC candidates."
@@ -3062,18 +3072,22 @@ shadowed by an untyped duplicate scraped from the buffer."
           (rank 0)
           candidates)
       (dolist (tagged
-               (append
-                `((construct . ,my/type-completion-construct-results)
-                  (construct . ,(my/type-completion-literal-entries
-                                  my/type-completion-expected))
-                  (type-search . ,my/type-completion-results))
-                (when (or (derived-mode-p 'neocaml-base-mode)
-                          my/type-completion-results
-                          my/type-completion-construct-results)
-                  `((snippet . ,(my/type-completion-snippet-entries
-                                 my/type-completion-expected))
-                    (snippet . ,(my/type-completion-operator-entries
-                                 my/type-completion-expected))))))
+               (if (derived-mode-p 'nael-mode)
+                   `((local . ,(my/lean-hypothesis-entries))
+                     (type-search . ,my/type-completion-results)
+                     (snippet . ,(my/lean-snippet-entries)))
+                 (append
+                  `((construct . ,my/type-completion-construct-results)
+                    (construct . ,(my/type-completion-literal-entries
+                                   my/type-completion-expected))
+                    (type-search . ,my/type-completion-results))
+                  (when (or (derived-mode-p 'neocaml-base-mode)
+                            my/type-completion-results
+                            my/type-completion-construct-results)
+                    `((snippet . ,(my/type-completion-snippet-entries
+                                   my/type-completion-expected))
+                      (snippet . ,(my/type-completion-operator-entries
+                                   my/type-completion-expected)))))))
         (dolist (original (cdr tagged))
           (let ((entry (copy-sequence original)))
             (setq entry (plist-put entry :source (car tagged)))
@@ -3753,6 +3767,9 @@ RESTORE runs once the reply is in."
         (my/type-completion-reset key)
         (my/type-completion-reindex)
         (cond
+         ((my/lean-p)
+          (my/lean-schedule-expected
+           key beginning end (my/type-completion-hole-p beginning end)))
          ((not (my/type-completion-ocaml-p))
           (setq my/type-completion-probed 'untyped))
          (hole
@@ -3760,6 +3777,8 @@ RESTORE runs once the reply is in."
             (goto-char beginning)
             (my/type-completion-enclosing-request key)))
          (t (my/type-completion-hole-request key beginning end))))
+      (when (and (my/lean-p) (not my/type-completion-inhibit-probe))
+        (my/lean-type-search key))
       t))
 
   (defun my/type-rightmost-match (needle text)
@@ -3786,7 +3805,9 @@ RESTORE runs once the reply is in."
   (defun my/type-completion-annotation (original candidate)
     "Run ORIGINAL annotation or show CANDIDATE's type-search type."
     (if-let* ((type (my/completion-candidate-detail candidate)))
-        (concat " " (my/type-completion-underline-match type))
+        (concat " " (if (derived-mode-p 'nael-mode)
+                        (my/lean-underline-match type)
+                      (my/type-completion-underline-match type)))
       (and original (funcall original candidate))))
 
   (defun my/type-completion-affixation (original candidates)
@@ -3962,18 +3983,20 @@ completion replaces a bare `_', whose text must not filter the candidates."
       (concat (substring-no-properties candidate) ".${1:_}")))
 
   (defun my/type-completion-local-snippet (candidate)
-    "Return an OCaml application snippet for a plain CANDIDATE."
-    (when-let* (((my/type-completion-ocaml-p))
-                (detail (my/completion-candidate-detail candidate))
-                (arity (my/type-completion-arity candidate))
-                ((> arity 0)))
-      (my/type-application
-       (my/type-completion-match-name candidate)
-       (my/type-number-holes
-        (my/type-holes-from-parts
-         (my/type-arrow-parts
-          (my/type-remove-candidate-prefix detail candidate))
-         arity)))))
+    "Return an application snippet for a plain CANDIDATE."
+    (if (derived-mode-p 'nael-mode)
+        (my/lean-application-snippet candidate)
+      (when-let* (((my/type-completion-ocaml-p))
+                  (detail (my/completion-candidate-detail candidate))
+                  (arity (my/type-completion-arity candidate))
+                  ((> arity 0)))
+        (my/type-application
+         (my/type-completion-match-name candidate)
+         (my/type-number-holes
+          (my/type-holes-from-parts
+           (my/type-arrow-parts
+            (my/type-remove-candidate-prefix detail candidate))
+           arity))))))
 
   (defun my/type-completion-yas-display (template)
     "Return TEMPLATE with Yas fields reduced to their visible defaults."
@@ -4238,7 +4261,7 @@ completion replaces a bare `_', whose text must not filter the candidates."
       (when-let* ((bounds (my/completion-ranked-bounds)))
         (let* ((beginning (car bounds))
                (end (cdr bounds))
-               (hole (and (derived-mode-p 'neocaml-base-mode)
+               (hole (and (derived-mode-p 'neocaml-base-mode 'nael-mode)
                           (my/type-completion-hole-p beginning end)))
                (original (buffer-substring-no-properties beginning end))
                (prefix (if hole "" original))
@@ -4699,7 +4722,7 @@ Prover modes and org match the template flakes' =fmt-*= scripts (those languages
   (setq-local require-final-newline t)
   (add-hook 'before-save-hook #'delete-trailing-whitespace nil t))
 
-(dolist (hook '(lean4-mode-hook agda2-mode-hook fstar-mode-hook coq-mode-hook org-mode-hook))
+(dolist (hook '(nael-mode-hook agda2-mode-hook fstar-mode-hook coq-mode-hook org-mode-hook))
   (add-hook hook #'max/prover-fmt-on-save))
 
 #+end_src
@@ -4967,7 +4990,8 @@ TODO: connect embedded buffers to project-local direnv servers or language serve
   :bind (:map eglot-mode-map
               ("C-c C-d" . my/eglot-symbol-documentation)
               ("C-h T" . my/eglot-type-at-point)
-              ("C-h D" . eldoc-doc-buffer))
+              ("C-h D" . eldoc-doc-buffer)
+              ("C-c r" . refactor))
   :config
   (advice-add #'eglot-completion-at-point
               :filter-return #'my/eglot-completion-detail)
@@ -7937,14 +7961,17 @@ Argument holes come from the head type, with optionals dropped where a later pos
 (defun my/type-entry-annotate (entry wanted rank)
   "Record ENTRY's server RANK and its application producing canonical WANTED."
   (setq entry (plist-put entry :rank rank))
-  (if (memq (plist-get entry :kind) '(construct collection record))
-      (progn
-        (setq entry (plist-put entry :tier 0))
-        (setq entry (plist-put entry :arity 0))
-        (plist-put entry :reach
-                   (and wanted
-                        (cons 0 (my/type-ground-weight
-                                 (my/type-parse wanted))))))
+  (cond
+   ((derived-mode-p 'nael-mode)
+    (my/lean-entry-annotate entry wanted rank))
+   ((memq (plist-get entry :kind) '(construct collection record))
+    (setq entry (plist-put entry :tier 0))
+    (setq entry (plist-put entry :arity 0))
+    (plist-put entry :reach
+               (and wanted
+                    (cons 0 (my/type-ground-weight
+                             (my/type-parse wanted))))))
+   (t
     (let* ((name (plist-get entry :name))
            (parts (my/type-arrow-parts (plist-get entry :typ)))
            (reach (and parts wanted (my/type-reach parts wanted)))
@@ -7971,7 +7998,7 @@ Argument holes come from the head type, with optionals dropped where a later pos
       (plist-put entry :snippet
                  (and arity
                       (my/type-application
-                       name (my/type-number-holes holes)))))))
+                       name (my/type-number-holes holes))))))))
 
 #+end_src
 
@@ -8416,22 +8443,701 @@ Eglot's default maps =reason-mode= to =ocamllsp=, picked up from the devshell PA
 #+end_src
 
 ** Lean
-=lean4-mode= uses =lsp-mode= rather than eglot. The Lean toolchain itself is project-local via direnv,
-so =lsp= waits for envrc like =eglot-ensure= does, and takes the project root without asking.
-#+begin_src emacs-lisp
-(defun max/lean4-lsp ()
-  (require 'lsp-mode)
-  (setq-local lsp-auto-guess-root t)
-  (unless (project-current)
-    (lsp-workspace-folders-add default-directory))
-  (if (fboundp 'max/envrc-defer-eglot-ensure)
-      (max/envrc-defer-eglot-ensure #'lsp)
-    (lsp)))
+=nael= is an eglot-based Lean mode: =lake serve= starts through the prog-mode =eglot-ensure= hook, which waits for envrc's toolchain, and =C-h .= opens ElDoc with hover docs, the tactic state and the expected type.
 
-(use-package lean4-mode
-  :ensure nil
-  :mode "\\.lean\\'"
-  :hook (lean4-mode . max/lean4-lsp))
+Unicode input is =abbrev-mode= (=\to= then space), with =C-c C-k= listing the abbreviations.
+
+Completion joins the typed engine above: the expected type comes from =$/lean/plainTermGoal= over a =_= lent to the server in place of the typed name, and a small Lean type parser ranks candidates by how many explicit arguments reach it.
+The goal's hypotheses and Loogle's lemmas for =⊢ T= (on an explicit popup) join as typed entries, templates fill the snippet tier, and accepting a lemma inserts its argument holes.
+
+Lean answers a one-letter prefix with every name in scope (17k without Mathlib), so the server is asked only from three letters or after a =Nat.= qualifier, and the first 150 replies are resolved for their types.
+
+=C-c l t= applies an =exact?= =Try this= suggestion on the line, and =C-c r= runs any code action.
+
+Lean has no formatter for apheleia (the server offers none and Lean 4 ships none), so a fill-column indicator marks Mathlib's 100-column line limit.
+#+begin_src emacs-lisp
+
+(defconst my/lean-type-token-regexp
+  (concat
+   "\\(?1:\\.\\.\\.\\|⋯\\)"
+   "\\|\\(?2:[[:alpha:]_«ℕℤℚℝℂ][[:alnum:]_'!?₀-₉ₐ-ₜ✝¹²³⁴⁵⁶⁷⁸⁹⁰»]*\\(?:\\.[[:alpha:]_«ℕℤℚℝℂ][[:alnum:]_'!?₀-₉ₐ-ₜ✝¹²³⁴⁵⁶⁷⁸⁹⁰»]*\\)*\\)"
+   "\\|\\(?3:\\.[[:alpha:]_][[:alnum:]_'!?₀-₉]*\\)"
+   "\\|\\(?4:[0-9]+\\)"
+   "\\|\\(?5:=>\\|∀\\|∃\\|Π\\|λ\\|→\\|->\\|↔\\|≠\\|≤\\|≥\\|∈\\|∉\\|⊆\\|∣\\|∧\\|∨\\|¬\\|×\\|∘\\|\\+\\+\\|//\\|::\\|<\\|>\\|=\\|[-+*/%^•∪∩∑∏]\\|#\\[\\)"
+   "\\|\\(?6:[][(){}⟨⟩⦃⦄,:|]\\)")
+  "Lean type tokens: ellipsis, identifier, projection, numeral, operator, bracket.")
+
+(defun my/lean-type-tokenize (text)
+  "Return TEXT split into Lean type tokens."
+  (let ((position 0) tokens)
+    (while (string-match my/lean-type-token-regexp text position)
+      (push (match-string 0 text) tokens)
+      (setq position (match-end 0)))
+    (nreverse tokens)))
+
+(defconst my/lean-type-infix
+  '(("→" 25 right) ("->" 25 right) ("↔" 20 none) ("∨" 30 right) ("∧" 35 right)
+    ("×" 35 right) ("=" 50 none) ("≠" 50 none) ("<" 50 none) (">" 50 none)
+    ("≤" 50 none) ("≥" 50 none) ("∈" 50 none) ("∉" 50 none) ("⊆" 50 none)
+    ("∣" 50 none) ("::" 67 right) ("++" 65 left) ("+" 65 left) ("-" 65 left)
+    ("∪" 65 left) ("∩" 70 left) ("*" 70 left) ("/" 70 left) ("%" 70 left)
+    ("•" 73 right) ("^" 75 right) ("∘" 90 right))
+  "Lean's binary type and proposition operators with precedence and associativity.")
+
+(defconst my/lean-type-constants
+  '("id" "pure" "some" "none" "true" "false" "not" "default" "ite" "dite"
+    "fun" "sorry" "inst" "self")
+  "Undotted names Lean prints that are constants rather than variables.")
+
+(defconst my/lean-type-notations
+  '(("ℕ" . "Nat") ("ℤ" . "Int") ("ℚ" . "Rat") ("ℝ" . "Real") ("ℂ" . "Complex"))
+  "Mathlib's blackboard-bold names for core types.")
+
+(defvar my/lean-type-tokens nil)
+(defvar my/lean-type-variables nil)
+
+(defun my/lean-type-variable-name-p (name)
+  "Return non-nil when undotted NAME reads as a bound or auto-bound variable."
+  (let ((case-fold-search nil))
+    (and (not (string-search "." name))
+         (not (member name my/lean-type-constants))
+         (string-match-p "\\`[[:lower:]α-ωΑ-Ω_]" name))))
+
+(defun my/lean-type-atom-node (name)
+  "Return the tree for identifier NAME, splitting a projection off a variable."
+  (let* ((dot (string-search "." name))
+         (head (if dot (substring name 0 dot) name)))
+    (cond
+     ((and dot (my/lean-type-variable-name-p head))
+      (let ((node (if my/lean-type-variables (list 'var head) (list 'app head))))
+        (dolist (field (split-string (substring name (1+ dot)) "\\."))
+          (setq node (list 'app (concat "." field) node)))
+        node))
+     ((and my/lean-type-variables (my/lean-type-variable-name-p name))
+      (list 'var name))
+     (t (list 'app (or (cdr (assoc name my/lean-type-notations)) name))))))
+
+(defun my/lean-type-closer (opener)
+  "Return the bracket closing OPENER."
+  (pcase opener ("(" ")") ("[" "]") ("#[" "]") ("{" "}") ("⟨" "⟩") ("⦃" "⦄")))
+
+(defun my/lean-type-skip-group ()
+  "Consume tokens through the closer matching an already consumed opener."
+  (let ((depth 1) collected)
+    (while (and my/lean-type-tokens (> depth 0))
+      (let ((token (pop my/lean-type-tokens)))
+        (cond
+         ((my/lean-type-closer token) (cl-incf depth))
+         ((member token '(")" "]" "}" "⟩" "⦄")) (cl-decf depth)))
+        (when (> depth 0) (push token collected))))
+    (nreverse collected)))
+
+(defun my/lean-type-binder-group-p ()
+  "Return non-nil when the tokens after an opener read as `names :'."
+  (let ((tokens my/lean-type-tokens) names)
+    (while (and tokens (string-match-p "\\`[[:alpha:]_]" (car tokens))
+                (not (equal (car tokens) ":")))
+      (push (pop tokens) names))
+    (and names (equal (car tokens) ":"))))
+
+(defun my/lean-type-parse-binder (opener)
+  "Parse a binder group opened by OPENER into (KIND NAMES DOMAIN)."
+  (let ((kind (pcase opener ("(" 'explicit) ("[" 'instance) (_ 'implicit)))
+        names)
+    (if (and (equal opener "[") (not (my/lean-type-binder-group-p)))
+        (let ((domain (my/lean-type-parse-expression 0)))
+          (when (member (car my/lean-type-tokens) '("]")) (pop my/lean-type-tokens))
+          (list kind nil domain))
+      (while (and my/lean-type-tokens (not (equal (car my/lean-type-tokens) ":")))
+        (push (pop my/lean-type-tokens) names))
+      (pop my/lean-type-tokens)
+      (let ((domain (my/lean-type-parse-expression 0)))
+        (when (equal (car my/lean-type-tokens) (my/lean-type-closer opener))
+          (pop my/lean-type-tokens))
+        (list kind (nreverse names) domain)))))
+
+(defun my/lean-type-parse-forall ()
+  "Parse `∀ binders, body' after the quantifier."
+  (let (binders)
+    (while (and my/lean-type-tokens (not (equal (car my/lean-type-tokens) ",")))
+      (let ((token (pop my/lean-type-tokens)))
+        (if (my/lean-type-closer token)
+            (push (my/lean-type-parse-binder token) binders)
+          (let ((names (list token)))
+            (while (and my/lean-type-tokens
+                        (string-match-p "\\`[[:alpha:]_]" (car my/lean-type-tokens)))
+              (push (pop my/lean-type-tokens) names))
+            (let ((domain (when (equal (car my/lean-type-tokens) ":")
+                            (pop my/lean-type-tokens)
+                            (my/lean-type-parse-expression 0))))
+              (push (list 'explicit (nreverse names) domain) binders))))))
+    (pop my/lean-type-tokens)
+    (list 'pi (nreverse binders) (my/lean-type-parse-expression 0))))
+
+(defun my/lean-type-parse-primary ()
+  "Parse one Lean type atom, bracketed group or binder."
+  (let ((token (pop my/lean-type-tokens)))
+    (cond
+     ((null token) nil)
+     ((member token '("∀" "Π"))
+      (my/lean-type-parse-forall))
+     ((member token '("∃" "fun" "λ"))
+      (let ((body (my/lean-type-skip-rest)))
+        (list 'app (concat token " " (string-join body " ")))))
+     ((equal token "¬")
+      (list 'app "¬" (my/lean-type-parse-expression 40)))
+     ((and (member token '("(" "{" "[" "⦃"))
+           (my/lean-type-binder-group-p)
+           (my/lean-type-arrow-follows-p token))
+      (let ((binder (my/lean-type-parse-binder token)))
+        (pop my/lean-type-tokens)
+        (list 'pi (list binder) (my/lean-type-parse-expression 25))))
+     ((equal token "(")
+      (let ((items (list (my/lean-type-parse-expression 0))))
+        (while (equal (car my/lean-type-tokens) ",")
+          (pop my/lean-type-tokens)
+          (push (my/lean-type-parse-expression 0) items))
+        (when (equal (car my/lean-type-tokens) ")") (pop my/lean-type-tokens))
+        (if (cdr items) (cons 'app (cons "(,)" (nreverse items))) (car items))))
+     ((my/lean-type-closer token)
+      (list 'app (concat token (string-join (my/lean-type-skip-group) " ")
+                         (my/lean-type-closer token))))
+     ((string-prefix-p "." token)
+      (list 'app token))
+     ((string-match-p "\\`[0-9]" token) (list 'app token))
+     ((member token '("⋯" "...")) (list 'var "⋯"))
+     (t (my/lean-type-atom-node token)))))
+
+(defun my/lean-type-skip-rest ()
+  "Consume the tokens of a binder-introducing body up to an enclosing closer."
+  (let ((depth 0) collected)
+    (while (and my/lean-type-tokens
+                (not (and (zerop depth)
+                          (member (car my/lean-type-tokens)
+                                  '(")" "]" "}" "⟩" "⦄" ",")))))
+      (let ((token (pop my/lean-type-tokens)))
+        (cond ((my/lean-type-closer token) (cl-incf depth))
+              ((member token '(")" "]" "}" "⟩" "⦄")) (cl-decf depth)))
+        (push token collected)))
+    (nreverse collected)))
+
+(defun my/lean-type-arrow-follows-p (opener)
+  "Return non-nil when the group after OPENER is followed by an arrow."
+  (let ((my/lean-type-tokens my/lean-type-tokens))
+    (my/lean-type-skip-group)
+    (member (car my/lean-type-tokens) '("→" "->"))))
+
+(defun my/lean-type-argument-start-p (token)
+  (and token
+       (or (string-match-p "\\`[[:alpha:]_0-9«]" token)
+           (member token '("(" "⟨" "[" "#[" "{" "⋯"))
+           (string-prefix-p "." token))
+       (not (member token '("fun" "λ" "∀" "∃" "Π" "with" "then" "else" "if")))))
+
+(defun my/lean-type-parse-application ()
+  "Parse a head applied to arguments, with postfix projections."
+  (let ((head (my/lean-type-parse-primary)))
+    (while (and (car my/lean-type-tokens)
+                (string-prefix-p "." (car my/lean-type-tokens)))
+      (setq head (list 'app (pop my/lean-type-tokens) head)))
+    (let (arguments)
+      (while (my/lean-type-argument-start-p (car my/lean-type-tokens))
+        (let ((argument (my/lean-type-parse-primary)))
+          (while (and (car my/lean-type-tokens)
+                      (string-prefix-p "." (car my/lean-type-tokens)))
+            (setq argument (list 'app (pop my/lean-type-tokens) argument)))
+          (push argument arguments)))
+      (if (null arguments)
+          head
+        (append (if (eq (car-safe head) 'app) head (list 'app head))
+                (nreverse arguments))))))
+
+(defun my/lean-type-parse-expression (minimum)
+  "Parse a Lean expression whose operators bind at least MINIMUM."
+  (let ((left (my/lean-type-parse-application)))
+    (catch 'done
+      (while t
+        (let* ((token (car my/lean-type-tokens))
+               (spec (assoc token my/lean-type-infix)))
+          (unless (and spec (>= (nth 1 spec) minimum))
+            (throw 'done left))
+          (pop my/lean-type-tokens)
+          (let* ((precedence (nth 1 spec))
+                 (right (my/lean-type-parse-expression
+                         (if (eq (nth 2 spec) 'right) precedence (1+ precedence)))))
+            (setq left
+                  (if (member token '("→" "->"))
+                      (if (eq (car-safe right) 'arrow)
+                          (cons 'arrow (cons left (cdr right)))
+                        (list 'arrow left right))
+                    (list 'app token left right)))))))))
+
+(defun my/lean-type-parse (text &optional variables)
+  "Return Lean TEXT parsed into a tree; VARIABLES non-nil reads free names as variables."
+  (when (and (stringp text) (not (string-empty-p (string-trim text))))
+    (let ((my/lean-type-tokens (my/lean-type-tokenize text))
+          (my/lean-type-variables variables))
+      (my/lean-type-parse-expression 0))))
+
+(defun my/lean-type-telescope (tree)
+  "Return TREE's explicit argument domains and result as (DOMAINS . RESULT)."
+  (let (domains)
+    (catch 'done
+      (while t
+        (pcase (car-safe tree)
+          ('pi
+           (dolist (binder (nth 1 tree))
+             (when (eq (car binder) 'explicit)
+               (dotimes (_ (max 1 (length (nth 1 binder))))
+                 (push (nth 2 binder) domains))))
+           (setq tree (nth 2 tree)))
+          ('arrow
+           (setq domains (append (reverse (butlast (cdr tree))) domains)
+                 tree (car (last tree))))
+          (_ (throw 'done nil)))))
+    (cons (nreverse domains) tree)))
+
+(defun my/lean-type-match-into (pattern ground table)
+  (pcase (car-safe pattern)
+    ('var
+     (let ((bound (gethash (cadr pattern) table 'absent)))
+       (if (eq bound 'absent)
+           (progn (puthash (cadr pattern) ground table) t)
+         (equal bound ground))))
+    ('app
+     (and (eq (car-safe ground) 'app)
+          (= (length pattern) (length ground))
+          (if (and (consp (nth 1 pattern)) (eq (car (nth 1 pattern)) 'var))
+              (my/lean-type-match-into (nth 1 pattern) (list 'app (nth 1 ground)) table)
+            (equal (nth 1 pattern) (nth 1 ground)))
+          (cl-every (lambda (left right) (my/lean-type-match-into left right table))
+                    (nthcdr 2 pattern) (nthcdr 2 ground))))
+    ('arrow
+     (and (eq (car-safe ground) 'arrow)
+          (= (length pattern) (length ground))
+          (cl-every (lambda (left right) (my/lean-type-match-into left right table))
+                    (cdr pattern) (cdr ground))))
+    (_ (equal pattern ground))))
+
+(defun my/lean-type-weight (tree)
+  "Return TREE's count of non-variable atoms."
+  (pcase (car-safe tree)
+    ('var 0)
+    ('app (apply #'+ (if (stringp (nth 1 tree)) 1 0)
+                 (mapcar #'my/lean-type-weight (nthcdr 2 tree))))
+    ('arrow (apply #'+ 1 (mapcar #'my/lean-type-weight (cdr tree))))
+    (_ 0)))
+
+(defun my/lean-type-ground (expected)
+  "Return EXPECTED parsed as a ground type with any binders read as arrows."
+  (let ((telescope (my/lean-type-telescope (my/lean-type-parse expected))))
+    (if (car telescope)
+        (cons 'arrow (append (car telescope) (list (cdr telescope))))
+      (cdr telescope))))
+
+(defun my/lean-type-reach (type expected &optional local)
+  "Return (K . WEIGHT) for TYPE applied to K arguments; LOCAL keeps its names fixed."
+  (when-let* ((ground (my/lean-type-ground expected))
+              (telescope (my/lean-type-telescope (my/lean-type-parse type (not local)))))
+    (let ((domains (car telescope))
+          (result (cdr telescope)))
+      (cl-loop for k from 0 to (length domains)
+               for rest = (nthcdr k domains)
+               for remainder = (if rest (cons 'arrow (append rest (list result))) result)
+               when (my/lean-type-match-into remainder ground (make-hash-table :test #'equal))
+               return (cons k (my/lean-type-weight remainder))))))
+
+(defun my/lean-goal-target (goal)
+  "Return the target after the turnstile of plain GOAL text."
+  (when (and (stringp goal) (string-match "⊢ \\(\\(?:.\\|\n\\)*\\)\\'" goal))
+    (string-trim (replace-regexp-in-string "[ \t\n]+" " " (match-string 1 goal)))))
+
+(defun my/lean-goal-locals (goal)
+  "Return the hypothesis names of plain GOAL text."
+  (when (stringp goal)
+    (let (names)
+      (dolist (line (split-string goal "\n"))
+        (when (string-match "\\`\\([^⊢:][^:]*?\\) : " line)
+          (setq names (append names (split-string (match-string 1 line))))))
+      names)))
+
+(defun my/lean-signature-type (signature)
+  "Return Loogle's binder SIGNATURE `(x : A) : T' as the type `∀ (x : A), T'."
+  (let ((text (string-trim signature))
+        (depth 0)
+        (index 0)
+        split)
+    (while (and (not split) (< index (length text)))
+      (let ((char (aref text index)))
+        (cond
+         ((memq char '(?\( ?\[ ?\{ ?⦃ ?⟨)) (cl-incf depth))
+         ((memq char '(?\) ?\] ?\} ?⦄ ?⟩)) (cl-decf depth))
+         ((and (eq char ?:) (zerop depth)
+               (not (eq (and (< (1+ index) (length text)) (aref text (1+ index))) ?=)))
+          (setq split index))))
+      (cl-incf index))
+    (let ((binders (and split (string-trim (substring text 0 split))))
+          (body (if split (string-trim (substring text (1+ split))) text)))
+      (if (and binders (not (string-empty-p binders)))
+          (concat "∀ " binders ", " body)
+        body))))
+
+(defun my/lean-goal-hypotheses (goal)
+  "Return the accessible hypotheses of plain GOAL text as (NAME . TYPE)."
+  (when (stringp goal)
+    (let (lines hypotheses)
+      (dolist (line (split-string (car (split-string goal "^⊢ ")) "\n" t))
+        (if (and lines (string-match-p "\\`[ \t]" line))
+            (setcar lines (concat (car lines) " " (string-trim line)))
+          (push line lines)))
+      (dolist (line (nreverse lines))
+        (when (string-match "\\`\\([^:]+?\\) : \\(.*\\)\\'" line)
+          (let* ((binders (match-string 1 line))
+                 (rest (match-string 2 line))
+                 (type (car (split-string rest " := "))))
+            (dolist (name (split-string binders))
+              (unless (string-search "✝" name)
+                (push (cons name (string-trim type)) hypotheses))))))
+      (nreverse hypotheses))))
+
+(defun my/lean-metavariable-query (target names)
+  "Return TARGET with each local in NAMES turned into a Loogle metavariable."
+  (let ((text target))
+    (dolist (name names)
+      (let ((pattern (concat "\\(?:\\`\\|[^[:alnum:]_.'✝?]\\)\\("
+                             (regexp-quote name)
+                             "\\)\\(?:\\'\\|[^[:alnum:]_'✝]\\)"))
+            (start 0))
+        (while (string-match pattern text start)
+          (setq text (concat (substring text 0 (match-beginning 1))
+                             "?" name
+                             (substring text (match-end 1)))
+                start (+ (match-end 1) 1)))))
+    (concat "⊢ " text)))
+
+(defvar my/lean-completion-limit 2000)
+(defvar my/lean-resolve-limit 150)
+(defvar-local my/lean-hypotheses nil)
+(defvar-local my/lean-expected-timer nil)
+(defvar-local my/lean-searched nil)
+(defvar my/lean-loogle-cache (make-hash-table :test #'equal))
+
+(defun my/lean-p ()
+  "Return non-nil in a Lean buffer managed by the Lean server."
+  (and (derived-mode-p 'nael-mode)
+       (fboundp 'eglot-managed-p)
+       (eglot-managed-p)))
+
+(defun my/lean-completion-allowed-p (position prefix)
+  "Return non-nil when PREFIX before POSITION is narrow enough to ask Lean."
+  (or (not (derived-mode-p 'nael-mode))
+      (>= (length prefix) 3)
+      (and (my/completion-qualifier-before (- position (length prefix))) t)))
+
+(defun my/lean-cap-response (response)
+  "Return Lean completion RESPONSE cut to `my/lean-completion-limit' items."
+  (let ((items (if (vectorp response) response (plist-get response :items))))
+    (if (> (length items) my/lean-completion-limit)
+        (seq-take items my/lean-completion-limit)
+      items)))
+
+(defun my/lean-resolve-batch (buffer generation proxies)
+  "Resolve the details of the first Lean completion PROXIES for BUFFER."
+  (when-let* ((server (with-current-buffer buffer (eglot-current-server))))
+    (let ((pending 0))
+      (dolist (proxy (seq-take proxies my/lean-resolve-limit))
+        (let ((item (my/completion-lsp-item proxy)))
+          (when (and item (plist-get item :data)
+                     (not (plist-get item :my/resolved)))
+            (cl-incf pending)
+            (let ((finish
+                   (lambda ()
+                     (when (zerop (cl-decf pending))
+                       (my/type-completion-refresh-display buffer generation)))))
+              (jsonrpc-async-request
+               server :completionItem/resolve item
+               :success-fn
+               (lambda (resolved)
+                 (dolist (field '(:detail :documentation))
+                   (when-let* ((value (plist-get resolved field)))
+                     (plist-put item field value)))
+                 (plist-put item :my/resolved t)
+                 (funcall finish))
+               :error-fn (lambda (&rest _) (funcall finish))
+               :timeout-fn finish
+               :timeout 3.0))))))))
+
+(defun my/lean-hypothesis-entries ()
+  "Return the goal's hypotheses as typed completion entries."
+  (mapcar (lambda (hypothesis)
+            (list :name (car hypothesis) :typ (cdr hypothesis)
+                  :kind 'value :local t))
+          my/lean-hypotheses))
+
+(defconst my/lean-snippet-registry
+  '(("def" "def ${1:name} ${2:(x : α)} : ${3:β} :=\n  ${0:_}")
+    ("theorem" "theorem ${1:name} ${2:(x : α)} : ${3:p} := by\n  ${0:sorry}")
+    ("lemma" "lemma ${1:name} ${2:(x : α)} : ${3:p} := by\n  ${0:sorry}")
+    ("example" "example : ${1:p} := by\n  ${0:sorry}")
+    ("structure" "structure ${1:Name} where\n  ${2:field} : ${3:α}$0")
+    ("inductive" "inductive ${1:Name} where\n  | ${2:ctor} : ${3:Name}$0")
+    ("instance" "instance : ${1:Class α} where\n  ${0}")
+    ("class" "class ${1:Name} (${2:α} : Type) where\n  ${0}")
+    ("match" "match ${1:x} with\n| ${2:pattern} => ${0:_}")
+    ("fun" "fun ${1:x} => ${0:_}")
+    ("have" "have ${1:h} : ${2:p} := ${0:by sorry}")
+    ("show" "show ${1:p} from ${0:_}")
+    ("calc" "calc ${1:a} = ${2:b} := ${3:by sorry}\n  _ = ${4:c} := ${0:by sorry}")
+    ("induction" "induction ${1:n} with\n| zero => ${2:sorry}\n| succ ${3:n} ${4:ih} => ${0:sorry}")
+    ("cases" "cases ${1:h} with\n| ${2:inl} ${3:h} => ${4:sorry}\n| ${5:inr} ${6:h} => ${0:sorry}")
+    ("rcases" "rcases ${1:h} with ⟨${2:x}, ${0:hx}⟩")
+    ("obtain" "obtain ⟨${1:x}, ${2:hx}⟩ := ${0:h}")
+    ("if" "if ${1:c} then ${2:_} else ${0:_}")
+    ("let" "let ${1:x} := ${0:_}")
+    ("namespace" "namespace ${1:Name}\n\n$0\n\nend $1")
+    ("section" "section ${1:Name}\n\n$0\n\nend $1"))
+  "Lean declaration, term and tactic templates as (KEYWORD YASNIPPET).")
+
+(defun my/lean-snippet-entries ()
+  "Return the Lean templates as snippet-tier entries."
+  (mapcar (lambda (spec)
+            (list :name (car spec) :trigger (car spec)
+                  :kind 'snippet :snippet (cadr spec)))
+          my/lean-snippet-registry))
+
+(defun my/lean-entry-annotate (entry wanted rank)
+  "Record Lean ENTRY's server RANK and its reach of WANTED."
+  (let* ((snippet (eq (plist-get entry :kind) 'snippet))
+         (type (plist-get entry :typ))
+         (reach (and wanted type (not snippet)
+                     (my/lean-type-reach type wanted (plist-get entry :local)))))
+    (setq entry (plist-put entry :rank rank))
+    (setq entry (plist-put entry :reach reach))
+    (setq entry (plist-put entry :arity (or (car reach) 0)))
+    (setq entry (plist-put entry :holes nil))
+    (plist-put entry :tier (cond (snippet 1) (reach 0) (t 2)))))
+
+(defconst my/lean-term-openers
+  '("exact" "apply" "refine" "use" "show" "from" "by" "have" "let" "calc"
+    "return" "then" "else" "do" "at" "with" "rw" "simp" "intro" "fun")
+  "Words after which a term stands alone rather than as an argument.")
+
+(defun my/lean-argument-position-p ()
+  "Return non-nil when the term at point is an argument of an application."
+  (save-excursion
+    (skip-chars-backward "[:alnum:]_'.!?")
+    (skip-chars-backward " \t")
+    (let ((before (char-before)))
+      (and before
+           (or (eq before ?\))
+               (and (string-match-p "[[:alnum:]_'!?]" (char-to-string before))
+                    (let ((end (point)))
+                      (skip-chars-backward "[:alnum:]_'.!?")
+                      (not (member (buffer-substring-no-properties (point) end)
+                                   my/lean-term-openers)))))))))
+
+(defun my/lean-application-snippet (candidate)
+  "Return CANDIDATE applied to as many holes as it needs to reach the goal."
+  (when-let* ((arity (my/type-completion-arity candidate))
+              ((> arity 0)))
+    (let ((text (concat (my/type-completion-match-name candidate)
+                        (mapconcat (lambda (index) (format " ${%d:_}" index))
+                                   (number-sequence 1 arity) ""))))
+      (if (my/lean-argument-position-p) (concat "(" text ")") text))))
+
+(defun my/lean-underline-match (type)
+  "Underline TYPE when it reaches the expected type."
+  (let ((text (propertize (copy-sequence type) 'face 'font-lock-function-name-face)))
+    (when (and my/type-completion-wanted
+               (my/lean-type-reach type my/type-completion-wanted))
+      (add-face-text-property 0 (length text) 'underline t text))
+    text))
+
+(defun my/lean-install-goal (goal key)
+  "Install the expected type and hypotheses of plain GOAL under KEY."
+  (let ((target (my/lean-goal-target goal)))
+    (setq my/lean-hypotheses (my/lean-goal-hypotheses goal)
+          my/type-completion-probed (if target 'typed 'untyped))
+    (if (not target)
+        (setq my/type-completion-state 'ready)
+      (setq my/type-completion-expected target
+            my/type-completion-wanted target
+            my/type-completion-state 'ready)
+      (when (bound-and-true-p completion-in-region-mode)
+        (my/lean-type-search key)))))
+
+(defun my/lean-expected-request (key beginning end hole)
+  "Ask Lean for the type expected of a hole standing in for BEGINNING to END."
+  (condition-case nil
+      (let* ((server (eglot--current-server-or-lose))
+             (buffer (current-buffer))
+             (start (- beginning (length (or (my/completion-qualifier-before beginning) ""))))
+             (position (eglot--pos-to-lsp-position start))
+             (finish
+              (lambda (install)
+                (when (buffer-live-p buffer)
+                  (with-current-buffer buffer
+                    (my/type-completion-restore-document)
+                    (my/type-completion-receive
+                     buffer my/type-completion-generation key install))))))
+        (eglot--signal-textDocument/didChange)
+        (unless hole
+          (let ((whole (buffer-substring-no-properties (point-min) (point-max))))
+            (setq my/type-completion-substituted server)
+            (my/type-completion-notify-text
+             server (concat (substring whole 0 (- start (point-min)))
+                            "_"
+                            (substring whole (- end (point-min)))))))
+        (jsonrpc-async-request
+         server :$/lean/plainTermGoal
+         (list :textDocument (eglot--TextDocumentIdentifier) :position position)
+         :success-fn
+         (lambda (result)
+           (funcall finish (lambda () (my/lean-install-goal (plist-get result :goal) key))))
+         :error-fn
+         (lambda (&rest _)
+           (funcall finish (lambda () (setq my/type-completion-probed 'untyped
+                                            my/type-completion-state 'error))))
+         :timeout-fn
+         (lambda ()
+           (funcall finish (lambda () (setq my/type-completion-probed 'untyped
+                                            my/type-completion-state 'timeout))))
+         :timeout 5.0))
+    (error (my/type-completion-restore-document)
+           (setq my/type-completion-probed 'untyped))))
+
+(defun my/lean-schedule-expected (key beginning end hole)
+  "Probe the expected type at BEGINNING to END under KEY once typing pauses."
+  (setq my/type-completion-probed 'pending
+        my/type-completion-state 'pending)
+  (when (timerp my/lean-expected-timer)
+    (cancel-timer my/lean-expected-timer))
+  (let ((buffer (current-buffer)))
+    (setq my/lean-expected-timer
+          (run-with-idle-timer
+           0.1 nil
+           (lambda ()
+             (when (buffer-live-p buffer)
+               (with-current-buffer buffer
+                 (setq my/lean-expected-timer nil)
+                 (when (equal key my/type-completion-key)
+                   (my/lean-expected-request key beginning end hole)))))))))
+
+(defun my/lean-loogle-entries (json)
+  "Return Loogle JSON hits as typed completion entries."
+  (mapcar (lambda (hit)
+            (list :name (alist-get 'name hit)
+                  :typ (my/lean-signature-type (or (alist-get 'type hit) ""))
+                  :doc (alist-get 'doc hit)
+                  :kind 'value))
+          (seq-take (alist-get 'hits json) 50)))
+
+(defun my/lean-type-search (key)
+  "Search Loogle for lemmas concluding in the expected type under KEY."
+  (when (and my/type-completion-wanted
+             (not (equal my/lean-searched
+                         (cons key my/type-completion-generation))))
+    (setq my/lean-searched (cons key my/type-completion-generation))
+    (let* ((query (my/lean-metavariable-query
+                   my/type-completion-wanted (mapcar #'car my/lean-hypotheses)))
+           (cached (gethash query my/lean-loogle-cache 'absent))
+           (buffer (current-buffer))
+           (install (lambda (entries)
+                      (when (buffer-live-p buffer)
+                        (with-current-buffer buffer
+                          (my/type-completion-receive
+                           buffer my/type-completion-generation key
+                           (lambda () (setq my/type-completion-results entries))))))))
+      (if (not (eq cached 'absent))
+          (funcall install cached)
+        (url-retrieve
+         (concat "https://loogle.lean-lang.org/json?q=" (url-hexify-string query))
+         (lambda (status)
+           (let ((entries
+                  (unless (plist-get status :error)
+                    (goto-char (point-min))
+                    (when (re-search-forward "\r?\n\r?\n" nil t)
+                      (my/lean-loogle-entries
+                       (condition-case nil
+                           (json-parse-buffer :object-type 'alist :array-type 'list
+                                              :null-object nil)
+                         (error nil)))))))
+             (kill-buffer)
+             (puthash query entries my/lean-loogle-cache)
+             (funcall install entries)))
+         nil t t)))))
+
+(defun max/lean-try-this ()
+  "Replace the `exact?'-style call on this line with Lean's suggestion."
+  (interactive)
+  (let* ((server (eglot--current-server-or-lose))
+         (actions (eglot--request
+                   server :textDocument/codeAction
+                   (eglot--code-action-params :beg (line-beginning-position)
+                                              :end (line-end-position))))
+         (action (seq-find (lambda (action)
+                             (string-prefix-p "Try this" (plist-get action :title)))
+                           actions)))
+    (if action
+        (eglot-execute server action)
+      (user-error "No `Try this' suggestion on this line"))))
+
+(defun max/loogle--render (query json)
+  "Show Loogle JSON results for QUERY."
+  (with-current-buffer (get-buffer-create "*Loogle*")
+    (let ((inhibit-read-only t))
+      (erase-buffer)
+      (insert (propertize (concat "Loogle: " query) 'face 'bold) "\n\n")
+      (if-let* ((err (alist-get 'error json)))
+          (insert err "\n")
+        (insert (or (alist-get 'header json) "") "\n")
+        (dolist (hit (alist-get 'hits json))
+          (insert (propertize (alist-get 'name hit) 'face 'font-lock-function-name-face)
+                  " :" (string-trim (or (alist-get 'type hit) "")) "\n"
+                  "  " (propertize (or (alist-get 'module hit) "") 'face 'shadow) "\n")
+          (when-let* ((doc (alist-get 'doc hit)))
+            (insert "  " (car (split-string doc "\n")) "\n"))
+          (insert "\n")))
+      (goto-char (point-min))
+      (special-mode))
+    (display-buffer (current-buffer))))
+
+(defun max/loogle (query)
+  "Search Loogle for QUERY."
+  (interactive (list (read-string "Loogle: " (thing-at-point 'symbol t))))
+  (url-retrieve
+   (concat "https://loogle.lean-lang.org/json?q=" (url-hexify-string query))
+   (lambda (status)
+     (let ((json (if (plist-get status :error)
+                     `((error . ,(format "%S" (plist-get status :error))))
+                   (goto-char url-http-end-of-headers)
+                   (json-parse-buffer :object-type 'alist :array-type 'list
+                                      :null-object nil))))
+       (kill-buffer)
+       (max/loogle--render query json)))
+   nil t t))
+
+(defun max/leansearch (query)
+  "Open LeanSearch with QUERY on the clipboard."
+  (interactive (list (read-string "LeanSearch: ")))
+  (kill-new query)
+  (browse-url "https://leansearch.net/")
+  (message "LeanSearch opened; query copied, paste it with C-v"))
+
+(defun max/lean-setup ()
+  "Lean buffer defaults: Unicode abbrevs, column-relative templates and a 100-column guide."
+  (abbrev-mode 1)
+  (setq-local yas-indent-line 'fixed)
+  (setq-local fill-column 100)
+  (display-fill-column-indicator-mode 1))
+
+(use-package nael
+  :mode ("\\.lean\\'" . nael-mode)
+  :hook (nael-mode . max/lean-setup)
+  :bind (:map nael-mode-map
+              ("C-c l l" . max/loogle)
+              ("C-c l s" . max/leansearch)
+              ("C-c l t" . max/lean-try-this)))
 #+end_src
 
 ** Roc
@@ -8616,7 +9322,7 @@ Lean and F* src blocks in section =main.org= files highlight and edit (=C-c '=) 
 #+begin_src emacs-lisp
 
   (with-eval-after-load 'org-src
-    (add-to-list 'org-src-lang-modes '("lean4" . lean4))
+    (add-to-list 'org-src-lang-modes '("lean4" . nael))
     (add-to-list 'org-src-lang-modes '("fstar" . fstar)))
 
 #+end_src

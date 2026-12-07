@@ -123,22 +123,6 @@ in
                   };
                 })
               );
-              lean4-mode = epkgs.trivialBuild {
-                pname = "lean4-mode";
-                version = "unstable";
-                src = pkgs.fetchFromGitHub {
-                  owner = "leanprover-community";
-                  repo = "lean4-mode";
-                  rev = "1388f9d1429e38a39ab913c6daae55f6ce799479";
-                  hash = "sha256-6XFcyqSTx1CwNWqQvIc25cuQMwh3YXnbgr5cDiOCxBk=";
-                };
-                packageRequires = with epkgs; [
-                  compat
-                  dash
-                  magit-section
-                  lsp-mode
-                ];
-              };
             in
             with epkgs;
             [
@@ -183,7 +167,7 @@ in
               ocamlformat
               scala-mode
               sweeprolog
-              lean4-mode
+              nael
               proof-general
               company-coq
               fstar-mode
