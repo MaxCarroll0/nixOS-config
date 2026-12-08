@@ -8472,7 +8472,7 @@ Eglot's default maps =reason-mode= to =ocamllsp=, picked up from the devshell PA
 #+end_src
 
 ** Lean
-=nael= is an eglot-based Lean mode: =lake serve= starts through the prog-mode =eglot-ensure= hook, which waits for envrc's toolchain, and =C-h .= opens ElDoc with hover docs, the tactic state and the expected type.
+=nael= is an eglot-based Lean mode: the server (=lake serve=, or =lean --server= when the project env has no lake) starts through the prog-mode =eglot-ensure= hook, which waits for envrc's toolchain, and =C-h .= opens ElDoc with hover docs, the tactic state and the expected type.
 
 Unicode input is =abbrev-mode= (=\to= then space), with =C-c C-k= listing the abbreviations.
 
@@ -9159,6 +9159,13 @@ Lean has no formatter for apheleia (the server offers none and Lean 4 ships none
   (setq-local yas-indent-line 'fixed)
   (setq-local fill-column 100)
   (display-fill-column-indicator-mode 1))
+
+(defun max/lean-contact (&optional _interactive _project)
+  "Lean server command: `lake serve' when lake is on the buffer's PATH, else `lean --server'."
+  (if (executable-find "lake") '("lake" "serve") '("lean" "--server")))
+
+(with-eval-after-load 'nael-eglot
+  (setf (alist-get 'nael-mode eglot-server-programs) #'max/lean-contact))
 
 (use-package nael
   :mode ("\\.lean\\'" . nael-mode)
