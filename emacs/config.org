@@ -8484,6 +8484,11 @@ Lean answers a one-letter prefix with every name in scope (17k without Mathlib),
 =C-c l t= applies an =exact?= =Try this= suggestion on the line, and =C-c r= runs any code action.
 
 Lean has no formatter for apheleia (the server offers none and Lean 4 ships none), so a fill-column indicator marks Mathlib's 100-column line limit.
+
+Neither nael nor lean4-mode indents, so a small indenter does: spaces only (Lean rejects tabs), one level deeper after =:= by do =>= and openers, calc steps aligned under the first step, and declarations back at column 0; it reindents on RET and when =_=, =:== or a command keyword opens a line.
+Flyspell checks only comments and strings, by syntax rather than by face.
+
+A goal panel at the right, like VS Code's infoview, follows point with the tactic state, the expected type and the line's messages; it opens when a Lean buffer connects in a wide frame and =C-c C-i= toggles it.
 #+begin_src emacs-lisp
 
 (defconst my/lean-type-token-regexp
@@ -9153,8 +9158,100 @@ Lean has no formatter for apheleia (the server offers none and Lean 4 ships none
   (browse-url "https://leansearch.net/")
   (message "LeanSearch opened; query copied, paste it with C-v"))
 
+(defconst max/lean-opener-regexp
+  (rx (or ":=" "=>" "←" "(" "[" "{" "⟨" (seq symbol-start (or "by" "do" "where" "then" "else" "calc" "fun" "from"))) (* blank) eol)
+  "Line endings after which Lean continues one level deeper.")
+
+(defconst max/lean-declaration-regexp
+  (rx (or (seq (or "theorem" "lemma" "def" "example" "instance" "structure" "inductive" "class"
+                   "abbrev" "namespace" "section" "end" "import" "noncomputable" "private"
+                   "protected" "mutual" "set_option" "attribute")
+               symbol-end)
+          "@[" (seq "#" (+ alpha) symbol-end)))
+  "Line starts that begin a top-level Lean command.")
+
+(defun max/lean-step-column ()
+  "Column of the calc step on this line, or nil when the line holds none."
+  (save-excursion
+    (back-to-indentation)
+    (cond
+     ((looking-at-p "_\\_>") (current-column))
+     ((re-search-forward "\\_<calc[ \t]+\\([^ \t\n]\\)" (line-end-position) t)
+      (goto-char (match-beginning 1))
+      (current-column))
+     ((let ((column (current-column)))
+        (and (zerop (forward-line -1))
+             (looking-at-p ".*\\_<calc[ \t]*$")
+             column))))))
+
+(defun max/lean-previous-line ()
+  "Move to the previous non-blank line, returning nil at the buffer start."
+  (let (moved)
+    (while (and (zerop (forward-line -1))
+                (setq moved t)
+                (looking-at-p "[ \t]*$")
+                (not (bobp))))
+    (and moved (not (looking-at-p "[ \t]*$")))))
+
+(defun max/lean-step-column-above ()
+  "Column of the nearest calc step above, within the current declaration."
+  (save-excursion
+    (let (column)
+      (while (and (not column) (max/lean-previous-line))
+        (setq column (or (max/lean-step-column)
+                         (and (zerop (current-indentation)) 0))))
+      (and column (> column 0) column))))
+
+(defun max/lean-indentation ()
+  "Indentation this Lean line should have, from calc steps and the line above."
+  (save-excursion
+    (back-to-indentation)
+    (cond
+     ((looking-at-p max/lean-declaration-regexp) 0)
+     ((and (looking-at-p "_\\_>") (max/lean-step-column-above)))
+     ((looking-at-p ":=")
+      (if (max/lean-previous-line)
+          (+ (or (max/lean-step-column) (current-indentation)) 2)
+        0))
+     ((not (max/lean-previous-line)) 0)
+     (t
+      (let ((base (or (max/lean-step-column) (current-indentation))))
+        (if (looking-at-p (concat ".*" max/lean-opener-regexp))
+            (+ base 2)
+          base))))))
+
+(defun max/lean-indent-line ()
+  "Indent the current Lean line with spaces to `max/lean-indentation', keeping point within the text."
+  (let ((offset (- (current-column) (current-indentation)))
+        (indent (make-string (max/lean-indentation) ?\s)))
+    (save-excursion
+      (beginning-of-line)
+      (unless (looking-at-p (concat indent "[^ \t]"))
+        (delete-horizontal-space)
+        (insert indent)))
+    (if (> offset 0)
+        (move-to-column (+ (current-indentation) offset))
+      (back-to-indentation))))
+
+(defun max/lean-reindent-line-start ()
+  "Reindent when `_', `:=' or a command keyword opens the line, snapping calc steps and declarations."
+  (when (or (looking-back "^[ \t]*\\(?:_\\|:=\\)" (line-beginning-position))
+            (and (eq last-command-event ?\s)
+                 (let ((space (1- (point))))
+                   (save-excursion
+                     (back-to-indentation)
+                     (and (looking-at max/lean-declaration-regexp)
+                          (= (match-end 0) space))))))
+    (max/lean-indent-line)))
+
 (defun max/lean-setup ()
-  "Lean buffer defaults: Unicode abbrevs, column-relative templates and a 100-column guide."
+  "Lean buffer defaults: spaces, calc-aware indentation, comment-only spelling, the goal panel, abbrevs and a 100-column guide."
+  (setq-local indent-tabs-mode nil)
+  (setq-local indent-line-function #'max/lean-indent-line)
+  (setq-local electric-indent-inhibit t)
+  (add-hook 'post-self-insert-hook #'max/lean-reindent-line-start nil t)
+  (setq-local flyspell-generic-check-word-predicate #'max/lean-flyspell-in-comment-p)
+  (add-hook 'post-command-hook #'max/lean-goal-schedule nil t)
   (abbrev-mode 1)
   (setq-local yas-indent-line 'fixed)
   (setq-local fill-column 100)
@@ -9167,13 +9264,137 @@ Lean has no formatter for apheleia (the server offers none and Lean 4 ships none
 (with-eval-after-load 'nael-eglot
   (setf (alist-get 'nael-mode eglot-server-programs) #'max/lean-contact))
 
+(defun max/lean-flyspell-in-comment-p ()
+  "Spell-check a Lean word only inside a comment or string."
+  (nth 8 (syntax-ppss)))
+
+(defconst max/lean-goal-buffer "*Lean Goal*")
+(defvar max/lean-goal-timer nil)
+(defvar-local max/lean-goal-key nil)
+
+(defun max/lean-goal-window ()
+  "Window showing the Lean goal panel, if any."
+  (get-buffer-window max/lean-goal-buffer))
+
+(defun max/lean-goal-show ()
+  "Show the Lean goal panel at the right of the frame."
+  (with-current-buffer (get-buffer-create max/lean-goal-buffer)
+    (unless (derived-mode-p 'special-mode) (special-mode)))
+  (display-buffer max/lean-goal-buffer
+                  '(display-buffer-in-side-window
+                    (side . right) (window-width . 0.35)
+                    (window-parameters (no-delete-other-windows . t)))))
+
+(defun max/lean-goal-toggle ()
+  "Toggle the Lean goal panel that follows point."
+  (interactive)
+  (if-let* ((window (max/lean-goal-window)))
+      (delete-window window)
+    (max/lean-goal-show)
+    (setq max/lean-goal-key nil)
+    (max/lean-goal-refresh (current-buffer))))
+
+(defun max/lean-goal-schedule ()
+  "Refresh the goal panel once point settles."
+  (when (max/lean-goal-window)
+    (when max/lean-goal-timer (cancel-timer max/lean-goal-timer))
+    (setq max/lean-goal-timer
+          (run-with-idle-timer 0.1 nil #'max/lean-goal-refresh (current-buffer)))))
+
+(defun max/lean-goal-section (title body)
+  "Goal panel section headed TITLE with BODY, or nil when BODY is empty."
+  (unless (string-empty-p body)
+    (concat (propertize (concat title "\n") 'face 'nael-eglot-eldoc-header) body "\n\n")))
+
+(defun max/lean-goal-render (goal term messages)
+  "Fill the goal panel from plainGoal GOAL, plainTermGoal TERM and MESSAGES at point."
+  (let* ((goals (and goal (append (plist-get goal :goals) nil)))
+         (tactic (cond (goals (mapconcat #'nael-eglot-eldoc-fontify goals "\n\n"))
+                       (goal (propertize "No goals" 'face 'success))
+                       (t "")))
+         (expected (or (and term (plist-get term :goal)) ""))
+         (text (concat
+                (max/lean-goal-section
+                 (if (cdr goals) (format "Tactic state: %d goals" (length goals)) "Tactic state")
+                 tactic)
+                (max/lean-goal-section "Expected type" (if (string-empty-p expected) ""
+                                                         (nael-eglot-eldoc-fontify expected)))
+                (max/lean-goal-section "Messages" messages))))
+    (with-current-buffer (get-buffer-create max/lean-goal-buffer)
+      (let ((inhibit-read-only t))
+        (erase-buffer)
+        (insert (if (string-empty-p text) (propertize "No goal at point" 'face 'shadow) text))
+        (goto-char (point-min))
+        (when-let* ((window (max/lean-goal-window)))
+          (set-window-point window (point-min)))))))
+
+(defun max/lean-goal-messages ()
+  "Server messages on the current line, one per paragraph."
+  (mapconcat (lambda (diagnostic)
+               (concat (propertize (format "%s: " (flymake-diagnostic-type diagnostic))
+                                   'face (if (eq (flymake-diagnostic-type diagnostic) :error)
+                                             'error 'warning))
+                       (flymake-diagnostic-text diagnostic)))
+             (flymake-diagnostics (line-beginning-position) (line-end-position))
+             "\n\n"))
+
+(defun max/lean-goal-refresh (buffer)
+  "Ask the Lean server for the goals at point in BUFFER and show them."
+  (when (and (buffer-live-p buffer)
+             (max/lean-goal-window)
+             (eq buffer (window-buffer (selected-window))))
+    (with-current-buffer buffer
+      (when-let* (((derived-mode-p 'nael-mode))
+                  ((not (bound-and-true-p my/type-completion-substituted)))
+                  (server (eglot-current-server))
+                  (key (list (point) (buffer-chars-modified-tick)
+                             (length (flymake-diagnostics)))))
+        (unless (equal key max/lean-goal-key)
+          (setq max/lean-goal-key key)
+          (let ((params (eglot--TextDocumentPositionParams))
+                (messages (max/lean-goal-messages))
+                (replies (list :pending 2)))
+            (cl-flet ((reply (slot value)
+                        (setq replies (plist-put replies slot value))
+                        (when (and (zerop (cl-decf (plist-get replies :pending)))
+                                   (equal key (buffer-local-value 'max/lean-goal-key buffer)))
+                          (plist-put replies :pending 0)
+                          (max/lean-goal-render (plist-get replies :goal)
+                                                (plist-get replies :term) messages))))
+              (dolist (request '((:$/lean/plainGoal . :goal) (:$/lean/plainTermGoal . :term)))
+                (let ((slot (cdr request)))
+                  (jsonrpc-async-request
+                   server (car request) params
+                   :success-fn (lambda (result) (reply slot result))
+                   :error-fn (lambda (&rest _) (reply slot nil))
+                   :timeout-fn (lambda () (reply slot nil))
+                   :timeout 30))))))))))
+
+(defun max/lean-goal-on-diagnostics (&rest _)
+  "Refresh the goal panel when the server republishes diagnostics."
+  (when-let* ((buffer (window-buffer (selected-window)))
+              ((buffer-local-value 'max/lean-goal-key buffer)))
+    (with-current-buffer buffer (max/lean-goal-schedule))))
+
+(defun max/lean-goal-auto-show ()
+  "Open the goal panel when a Lean buffer joins Eglot in a wide frame."
+  (when (and (derived-mode-p 'nael-mode) (eglot-managed-p) (>= (frame-width) 160)
+             (not (max/lean-goal-window)))
+    (max/lean-goal-show)
+    (max/lean-goal-schedule)))
+
+(with-eval-after-load 'eglot
+  (advice-add 'eglot--flymake-report-2 :after #'max/lean-goal-on-diagnostics)
+  (add-hook 'eglot-managed-mode-hook #'max/lean-goal-auto-show))
+
 (use-package nael
   :mode ("\\.lean\\'" . nael-mode)
   :hook (nael-mode . max/lean-setup)
   :bind (:map nael-mode-map
               ("C-c l l" . max/loogle)
               ("C-c l s" . max/leansearch)
-              ("C-c l t" . max/lean-try-this)))
+              ("C-c l t" . max/lean-try-this)
+              ("C-c C-i" . max/lean-goal-toggle)))
 #+end_src
 
 ** Roc
