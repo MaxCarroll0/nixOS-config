@@ -865,20 +865,54 @@ fn run_as_streams_input_larger_than_a_pipe() {
 }
 
 #[test]
-fn flake_repos_are_never_made_partial_clones() {
-    let fixture = fixture("flake");
+fn the_rebuild_flake_is_never_shrunk() {
+    let fixture = fixture("rebuild-flake");
     let repo = format!("{}/repo", fixture.base);
     git(&["init", "-q", &repo]);
     fs::write(format!("{repo}/flake.nix"), "{ outputs = _: { }; }\n").unwrap();
     git(&["-C", &repo, "add", "."]);
     git(&["-C", &repo, "commit", "-qm", "one"]);
-    git(&["-C", &repo, "remote", "add", "origin", "https://example.invalid/repo.git"]);
-    fs::write(format!("{repo}/flake.nix"), "{ outputs = _: { x = 1; }; }\n").unwrap();
-    git(&["-C", &repo, "stash", "-q"]);
-    assert_eq!(
-        clone_state(&repo, &me()).err().as_deref(),
-        Some("flake repo: nix rejects extensions.partialclone")
-    );
+    std::env::set_var("LEDGER_REBUILD_FLAKE", &repo);
+    assert_eq!(clone_state(&repo, &me()).err().as_deref(), Some("rebuild flake"));
+}
+
+#[test]
+fn checkouts_lists_the_clone_and_its_worktrees() {
+    let fixture = fixture("checkouts");
+    let repo = format!("{}/repo", fixture.base);
+    let linked = format!("{}/linked", fixture.base);
+    git(&["init", "-q", &repo]);
+    fs::write(format!("{repo}/a"), "a\n").unwrap();
+    git(&["-C", &repo, "add", "."]);
+    git(&["-C", &repo, "commit", "-qm", "one"]);
+    git(&["-C", &repo, "worktree", "add", "-q", &linked, "-b", "side"]);
+    assert_eq!(checkouts(&repo, &me()), vec![repo.clone(), linked.clone()]);
+}
+
+#[test]
+fn direnv_deny_blocks_each_checkout_with_an_envrc() {
+    let fixture = fixture("direnv-deny");
+    let home = format!("{}/home", fixture.base);
+    let with = format!("{}/with", fixture.base);
+    let without = format!("{}/without", fixture.base);
+    for dir in [&home, &with, &without] {
+        fs::create_dir_all(dir).unwrap();
+    }
+    fs::write(format!("{with}/.envrc"), "export X=1\n").unwrap();
+    let direnv = |args: &[&str]| {
+        Command::new("direnv")
+            .args(args)
+            .env("HOME", &home)
+            .env("XDG_DATA_HOME", format!("{home}/.local/share"))
+            .output()
+            .unwrap()
+    };
+    assert!(direnv(&["allow", &with]).status.success());
+    let allowed = format!("{home}/.local/share/direnv/allow");
+    assert_eq!(fs::read_dir(&allowed).unwrap().count(), 1);
+    direnv_deny(&me(), &home, &[with.clone(), without.clone()]);
+    assert_eq!(fs::read_dir(&allowed).unwrap().count(), 0);
+    assert!(!Path::new(&format!("{without}/.envrc")).exists());
 }
 
 #[test]

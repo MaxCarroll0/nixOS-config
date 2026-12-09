@@ -4,6 +4,7 @@
   lib,
   rustPlatform,
   git,
+  direnv,
 }:
 
 let
@@ -21,6 +22,9 @@ rustPlatform.buildRustPackage {
     ];
   };
   cargoLock.lockFile = root + "/Cargo.lock";
-  nativeCheckInputs = [ git ];
+  nativeCheckInputs = [
+    git
+    direnv
+  ];
   meta.mainProgram = "disk-ledger";
 }

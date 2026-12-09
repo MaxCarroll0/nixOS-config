@@ -235,6 +235,13 @@ fn remove_files(task: &Task) -> Result<Option<u64>, String> {
         crate::ledger::record_root(link, &scope.user);
         let _ = std::fs::remove_file(link);
     }
+    let projects: Vec<String> = work
+        .links
+        .iter()
+        .filter(|link| link.contains("/.direnv/"))
+        .filter_map(|link| reclaim::project_for(link))
+        .collect();
+    reclaim::direnv_deny(&scope.user, &scope.home, &projects);
     if work.kind == Kind::Game && work.detail.get("store").and_then(Value::as_str) == Some("heroic")
     {
         reclaim::forget_heroic(
@@ -246,7 +253,11 @@ fn remove_files(task: &Task) -> Result<Option<u64>, String> {
     if work.kind == Kind::Repo {
         return match reclaim::user_ids(&scope.user) {
             Some((uid, gid)) => {
-                reclaim::shrink_clone(&work.path, &scope.user, uid, gid).map(|_| None)
+                let checkouts = reclaim::checkouts(&work.path, &scope.user);
+                reclaim::shrink_clone(&work.path, &scope.user, uid, gid).map(|_| {
+                    reclaim::direnv_deny(&scope.user, &scope.home, &checkouts);
+                    None
+                })
             }
             None => Err("unknown user".into()),
         };
@@ -254,7 +265,10 @@ fn remove_files(task: &Task) -> Result<Option<u64>, String> {
     if reclaim::truthy(work.detail.get("compress").unwrap_or(&Value::Null)) {
         return match reclaim::user_ids(&scope.user) {
             Some((uid, gid)) => {
-                reclaim::shrink_worktree(&work.path, &scope.user, uid, gid).map(|_| None)
+                reclaim::shrink_worktree(&work.path, &scope.user, uid, gid).map(|_| {
+                    reclaim::direnv_deny(&scope.user, &scope.home, &[work.path.clone()]);
+                    None
+                })
             }
             None => Err("unknown user".into()),
         };

@@ -37,6 +37,7 @@ let
       config.nix.package
       pkgs.bash
       pkgs.coreutils
+      pkgs.direnv
       pkgs.e2fsprogs
       pkgs.git
       pkgs.openssh
@@ -44,6 +45,7 @@ let
     ];
     text = ''
       export LEDGER_HOME=${home}
+      export LEDGER_REBUILD_FLAKE=${home}/.config/nix
       export LEDGER_USER=${cfg.user}
       export LEDGER_TARGET_BYTES=${toString (pressure.minFreeGiB * gib)}
       export LEDGER_TARGET_FILE=${targetFile}

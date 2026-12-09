@@ -2715,6 +2715,9 @@ pub fn clone_state(repo: &str, user: &str) -> Result<CloneState, String> {
     if lexists(&join(repo, SHRUNK)) {
         return Err("shrunk".into());
     }
+    if std::env::var("LEDGER_REBUILD_FLAKE").is_ok_and(|flake| flake == repo) {
+        return Err("rebuild flake".into());
+    }
     if !is_dir(&dot) || is_symlink(&dot) {
         return Err("not a clone".into());
     }
@@ -2825,9 +2828,6 @@ fn repo_state(repo: &str, dot: &str, user: &str) -> Result<CloneState, String> {
     )
     .is_some();
     let partial = linked || stashed;
-    if partial && lexists(&join(repo, "flake.nix")) {
-        return Err("flake repo: nix rejects extensions.partialclone".into());
-    }
     let head = git(user, repo, &["rev-parse", "--verify", "HEAD"], None)
         .ok_or("no commits")?
         .trim()
@@ -3156,6 +3156,30 @@ pub fn shrink_worktree(worktree: &str, user: &str, uid: u32, gid: u32) -> Result
         let _ = std::fs::remove_dir(join(worktree, &parent));
     }
     Ok(freed)
+}
+
+pub fn checkouts(repo: &str, user: &str) -> Vec<String> {
+    let mut found = vec![repo.to_string()];
+    let listing = git(user, repo, &["worktree", "list", "--porcelain", "-z"], None);
+    for field in listing.unwrap_or_default().split('\0') {
+        if let Some(path) = field.strip_prefix("worktree ") {
+            if !found.iter().any(|known| known == path) {
+                found.push(path.to_string());
+            }
+        }
+    }
+    found
+}
+
+pub fn direnv_deny(user: &str, home: &str, checkouts: &[String]) {
+    let data = format!("XDG_DATA_HOME={home}/.local/share");
+    let home = format!("HOME={home}");
+    for checkout in checkouts {
+        let envrc = join(checkout, ".envrc");
+        if lexists(&envrc) {
+            run_as(user, &["env", &home, &data, "direnv", "deny", &envrc], None);
+        }
+    }
 }
 
 pub fn shrink_clone(repo: &str, user: &str, uid: u32, gid: u32) -> Result<u64, String> {
