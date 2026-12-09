@@ -11,6 +11,7 @@
     settings.user.name = "Max";
     settings.user.email = "mjvcarroll@gmail.com";
     settings.alias.docs = "!git --git-dir=/home/max/.local/share/nix-config-docs.git";
+    settings.alias.unpartial = ''!f() { r=$(git config --get extensions.partialclone || git config --get-regexp "^remote\..*\.promisor$" | sed -n "s/^remote\.\(.*\)\.promisor true$/\1/p" | head -1); [ -n "$r" ] || { echo "not a partial clone"; return 0; }; git config --unset-all "remote.$r.partialclonefilter"; git fetch --refetch "$r" || return 1; if git rev-list --objects --all --missing=print | grep -q "^?"; then echo "objects still missing; left as a partial clone"; return 1; fi; git config --unset "remote.$r.promisor"; git config --unset extensions.partialclone; echo "full clone"; }; f'';
     ignores = [
       "*~"
       "\\#*\\#"
