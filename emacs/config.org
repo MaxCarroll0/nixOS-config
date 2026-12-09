@@ -2534,10 +2534,15 @@ and preview over a term that is already correct."
 #+end_src
 
 *** Vertico
+
+Recursive minibuffers, so an orphaned minibuffer level never blocks M-x, with the depth shown in the prompt.
+
 #+begin_src emacs-lisp
 
 (use-package vertico
   :init
+  (setq enable-recursive-minibuffers t)
+  (minibuffer-depth-indicate-mode)
   (vertico-mode))
 
 #+end_src
