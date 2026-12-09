@@ -214,7 +214,7 @@ Highlight the current line globally.
 
 #+end_src
 
-Direnv loads asynchronously, streams reload output, and refreshes recently opened project roots for garbage-collection retention.
+Direnv loads asynchronously, streams reload output, refreshes recently opened project roots for garbage-collection retention, and raises a warning with direnv's own reason when an environment fails or is blocked.
 #+begin_src emacs-lisp
 
 (use-package envrc
@@ -298,11 +298,57 @@ Direnv loads asynchronously, streams reload output, and refreshes recently opene
          (apply-partially #'max/envrc-reload-finished env-dir)
          log nil envrc-direnv-executable "reload"))))
 
+  (defvar max/envrc-warned-dirs nil
+    "Env dirs whose current direnv failure has already been warned about.")
+
+  (defun max/envrc-last-log (env-dir)
+    "Return the newest *envrc* log section for ENV-DIR."
+    (when-let* ((log (get-buffer "*envrc*")))
+      (with-current-buffer log
+        (save-excursion
+          (goto-char (point-max))
+          (when (search-backward (concat " ──── " env-dir " ────") nil t)
+            (forward-line 1)
+            (let ((from (point)))
+              (buffer-substring-no-properties
+               from
+               (if (re-search-forward "^──── " nil t)
+                   (match-beginning 0)
+                 (point-max)))))))))
+
+  (defun max/envrc-failure-reason (env-dir result)
+    "Return why direnv failed for ENV-DIR given RESULT, or nil when it worked."
+    (let ((lines (seq-filter
+                  (lambda (line)
+                    (string-match-p "\\`\\(?:direnv: error\\|error: .\\|.*devShell failed\\)" line))
+                  (split-string (or (max/envrc-last-log env-dir) "") "\n" t "[ \t]+"))))
+      (cond
+       ((memq result '(error denied))
+        (string-join (or lines (list (format "direnv %s" result))) "\n"))
+       ((seq-some (lambda (line) (string-match-p "devShell failed" line)) lines)
+        (string-join lines "\n")))))
+
+  (defun max/envrc-warn-failure (buf result)
+    "Raise a warning naming why direnv failed for BUF, once per failure."
+    (with-current-buffer buf
+      (when-let* ((env-dir (envrc--find-env-dir)))
+        (if-let* ((reason (max/envrc-failure-reason env-dir result)))
+            (unless (member env-dir max/envrc-warned-dirs)
+              (push env-dir max/envrc-warned-dirs)
+              (display-warning
+               'envrc
+               (concat (abbreviate-file-name env-dir) "\n" reason
+                       (when (string-match-p "is blocked" reason)
+                         "\nApprove it with M-x envrc-allow."))
+               :error))
+          (setq max/envrc-warned-dirs (delete env-dir max/envrc-warned-dirs))))))
+
   (with-eval-after-load 'eglot
     (advice-add 'eglot-ensure :around #'max/envrc-defer-eglot-ensure))
   (advice-add 'envrc-reload :override #'max/envrc-reload)
   (advice-add 'envrc--apply :after #'max/envrc-run-deferred-eglot)
   (advice-add 'envrc--apply :after #'max/envrc-refresh-gcroots)
+  (advice-add 'envrc--apply :after #'max/envrc-warn-failure)
   (envrc-global-mode))
 
 #+end_src
