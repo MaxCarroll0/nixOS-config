@@ -8532,7 +8532,8 @@ The goal's hypotheses and Loogle's lemmas for =⊢ T= (on an explicit popup) joi
 
 Lean answers a one-letter prefix with every name in scope (17k without Mathlib), so the server is asked only from three letters or after a =Nat.= qualifier, and the first 150 replies are resolved for their types.
 
-=C-c l t= applies an =exact?= =Try this= suggestion on the line, and =C-c r= runs any code action.
+=C-c l t= applies an =exact?= =Try this= suggestion on the line, and =C-c r= runs any code action, each =rw?= or =exact?= suggestion followed by the goal it leaves, read from the server's matching message.
+=M-x flymake-show-buffer-diagnostics= in a Lean buffer lists every message in full instead of Flymake's first lines, with goals and code highlighted as Lean.
 
 Lean has no formatter for apheleia (the server offers none and Lean 4 ships none), so a fill-column indicator marks Mathlib's 100-column line limit.
 
@@ -9169,6 +9170,157 @@ Unicode goes in as in VS Code: a Quail input method built from nael's abbreviati
         (eglot-execute server action)
       (user-error "No `Try this' suggestion on this line"))))
 
+(defun max/lean-suggestion-key (tactic)
+  "TACTIC without `@' markers or spaces, to match suggestions to messages."
+  (replace-regexp-in-string "[@ \t\n]" "" tactic))
+
+(defun max/lean-suggestion-goals ()
+  "Goals left by this buffer's Lean `Try this' suggestions, by tactic key."
+  (let ((goals (make-hash-table :test #'equal)))
+    (dolist (diagnostic (flymake-diagnostics))
+      (let ((text (flymake-diagnostic-text diagnostic))
+            (start 0))
+        (while (string-match "\\[apply\\] \\(.*\\)\\(\\(?:\n[ \t]*--.*\\)*\\)" text start)
+          (setq start (match-end 0))
+          (let* ((tactic (match-string 1 text))
+                 (goal (string-trim (replace-regexp-in-string "^[ \t]*-- ?" "" (match-string 2 text)))))
+            (unless (string-empty-p goal)
+              (puthash (max/lean-suggestion-key tactic) goal goals))))))
+    goals))
+
+(defun max/lean-annotate-suggestions (actions)
+  "Append to each Lean `Try this' action in ACTIONS the goal it leaves."
+  (when (derived-mode-p 'nael-mode)
+    (let ((goals (max/lean-suggestion-goals)))
+      (dolist (action actions)
+        (let ((title (oref action title)))
+          (when-let* (((not (get-text-property 0 'max/lean-goal title)))
+                      ((string-match "\\`Try this: \\(.*\\)" title))
+                      (goal (gethash (max/lean-suggestion-key (match-string 1 title)) goals)))
+            (oset action title (propertize (concat title "   ⊢ " (nael-eglot-eldoc-fontify goal)) 'max/lean-goal t)))))))
+  actions)
+
+(defun max/lean-read-action-with-goals (read actions)
+  "Call READ on ACTIONS with each Lean suggestion's resulting goal shown."
+  (funcall read (max/lean-annotate-suggestions actions)))
+
+(with-eval-after-load 'refactor
+  (advice-add 'refactor--read-execute-action :around #'max/lean-read-action-with-goals))
+
+(defvar-local max/lean-messages-source nil
+  "Lean buffer whose messages this buffer lists.")
+
+(defun max/lean-message-code-line-p (line)
+  "Whether LINE of a Lean message is code or a goal rather than prose."
+  (string-match-p "\\`\\(?:[ \t]\\|⊢\\|case \\|[^ \t]+\\(?: [^ \t]+\\)* : \\)" line))
+
+(defun max/lean-message-render (text)
+  "Lean message TEXT tidied, with code and goal lines highlighted."
+  (let ((text (replace-regexp-in-string
+               "^\\([ \t]*\\)-- " "\\1⊢ "
+               (replace-regexp-in-string "\\[apply\\] " "" text))))
+    (mapconcat (lambda (line)
+                 (if (max/lean-message-code-line-p line)
+                     (nael-eglot-eldoc-fontify line)
+                   line))
+               (split-string text "\n")
+               "\n")))
+
+(defun max/lean-message-heading (diagnostic)
+  "Severity of Lean DIAGNOSTIC, in its Flymake face."
+  (let ((type (flymake-diagnostic-type diagnostic)))
+    (propertize (format "%s" (flymake--lookup-type-property type 'flymake-type-name type))
+                'face (flymake--lookup-type-property type 'mode-line-face 'flymake-error))))
+
+(defun max/lean-messages-render ()
+  "Fill this buffer with the messages of `max/lean-messages-source'."
+  (let ((inhibit-read-only t)
+        (line (line-number-at-pos))
+        (diagnostics (and (buffer-live-p max/lean-messages-source)
+                          (with-current-buffer max/lean-messages-source
+                            (sort (flymake-diagnostics)
+                                  (lambda (a b) (< (flymake-diagnostic-beg a) (flymake-diagnostic-beg b))))))))
+    (erase-buffer)
+    (dolist (diagnostic diagnostics)
+      (let* ((start (point))
+             (position (with-current-buffer max/lean-messages-source
+                         (save-excursion
+                           (goto-char (flymake-diagnostic-beg diagnostic))
+                           (format "%d:%d" (line-number-at-pos) (current-column))))))
+        (insert (propertize position 'face 'flymake-diagnostics-line-number-face) " "
+                (max/lean-message-heading diagnostic)
+                "\n"
+                (replace-regexp-in-string
+                 "^" "  " (max/lean-message-render (flymake-diagnostic-text diagnostic '(message))))
+                "\n\n")
+        (put-text-property start (point) 'max/lean-diagnostic diagnostic)))
+    (when (bobp) (insert "No messages.\n"))
+    (goto-char (point-min))
+    (forward-line (1- line))))
+
+(defun max/lean-messages-visit ()
+  "Go to the source of the Lean message at point."
+  (interactive)
+  (when-let* ((diagnostic (get-text-property (point) 'max/lean-diagnostic))
+              (buffer (flymake-diagnostic-buffer diagnostic)))
+    (pop-to-buffer buffer)
+    (goto-char (flymake-diagnostic-beg diagnostic))))
+
+(defun max/lean-messages-next (count)
+  "Move to the COUNTth next Lean message."
+  (interactive "p")
+  (dotimes (_ (abs count))
+    (goto-char (if (> count 0)
+                   (or (next-single-property-change (point) 'max/lean-diagnostic) (point-max))
+                 (or (previous-single-property-change (point) 'max/lean-diagnostic) (point-min))))
+    (when (and (< count 0) (not (get-text-property (point) 'max/lean-diagnostic)))
+      (goto-char (or (previous-single-property-change (point) 'max/lean-diagnostic) (point-min))))))
+
+(defun max/lean-messages-previous (count)
+  "Move to the COUNTth previous Lean message."
+  (interactive "p")
+  (max/lean-messages-next (- count)))
+
+(defvar-keymap max/lean-messages-mode-map
+  "RET" #'max/lean-messages-visit
+  "n" #'max/lean-messages-next
+  "p" #'max/lean-messages-previous)
+
+(define-derived-mode max/lean-messages-mode special-mode "Lean Messages"
+  "All Lean server messages of one buffer, in full."
+  (setq-local revert-buffer-function (lambda (&rest _) (max/lean-messages-render)))
+  (setq-local display-line-numbers nil)
+  (visual-line-mode 1))
+
+(defun max/lean-messages-buffer (source)
+  "The messages buffer for Lean buffer SOURCE, or nil."
+  (get-buffer (format "*Lean Messages: %s*" (buffer-name source))))
+
+(defun max/lean-messages ()
+  "Show every Lean message of this buffer in full, highlighted."
+  (interactive)
+  (let ((source (current-buffer)))
+    (with-current-buffer (get-buffer-create (format "*Lean Messages: %s*" (buffer-name source)))
+      (max/lean-messages-mode)
+      (setq max/lean-messages-source source)
+      (max/lean-messages-render)
+      (display-buffer (current-buffer)))))
+
+(defun max/lean-messages-refresh (source)
+  "Rerender the messages buffer of Lean buffer SOURCE."
+  (when-let* ((buffer (max/lean-messages-buffer source)))
+    (with-current-buffer buffer (max/lean-messages-render))))
+
+(defun max/lean-messages-instead (show &rest args)
+  "Call SHOW with ARGS, or `max/lean-messages' in a Lean buffer."
+  (if (derived-mode-p 'nael-mode)
+      (max/lean-messages)
+    (apply show args)))
+
+(with-eval-after-load 'flymake
+  (advice-add 'flymake-show-buffer-diagnostics :around #'max/lean-messages-instead)
+  (advice-add 'flymake--update-diagnostics-listings :after #'max/lean-messages-refresh))
+
 (defun max/loogle--render (query json)
   "Show Loogle JSON results for QUERY."
   (with-current-buffer (get-buffer-create "*Loogle*")
@@ -9448,10 +9600,8 @@ Unicode goes in as in VS Code: a Quail input method built from nael's abbreviati
 (defun max/lean-goal-messages ()
   "Server messages on the current line, one per paragraph."
   (mapconcat (lambda (diagnostic)
-               (concat (propertize (format "%s: " (flymake-diagnostic-type diagnostic))
-                                   'face (if (eq (flymake-diagnostic-type diagnostic) :error)
-                                             'error 'warning))
-                       (flymake-diagnostic-text diagnostic)))
+               (concat (max/lean-message-heading diagnostic) "\n"
+                       (max/lean-message-render (flymake-diagnostic-text diagnostic '(message)))))
              (flymake-diagnostics (line-beginning-position) (line-end-position))
              "\n\n"))
 
