@@ -179,7 +179,6 @@ pub fn open_dir(path: &str) -> Option<i32> {
 
 pub struct Statx {
     pub mask: u32,
-    pub size: u64,
     pub btime: i64,
     pub mtime: i64,
 }
@@ -187,7 +186,7 @@ pub struct Statx {
 pub fn statx(path: &str) -> Option<Statx> {
     let name = cstr(path);
     let mut buffer: libc::statx = unsafe { std::mem::zeroed() };
-    let mask = libc::STATX_BTIME | libc::STATX_MTIME | libc::STATX_SIZE;
+    let mask = libc::STATX_BTIME | libc::STATX_MTIME;
     if unsafe {
         libc::statx(
             libc::AT_FDCWD,
@@ -202,29 +201,9 @@ pub fn statx(path: &str) -> Option<Statx> {
     }
     Some(Statx {
         mask: buffer.stx_mask,
-        size: buffer.stx_size,
         btime: buffer.stx_btime.tv_sec,
         mtime: buffer.stx_mtime.tv_sec,
     })
-}
-
-pub fn inotify() -> Option<i32> {
-    let fd = unsafe { libc::inotify_init1(libc::IN_NONBLOCK | libc::IN_CLOEXEC) };
-    if fd < 0 {
-        None
-    } else {
-        Some(fd)
-    }
-}
-
-pub fn inotify_watch(fd: i32, path: &str, mask: u32) -> Option<i32> {
-    let name = cstr(path);
-    let wd = unsafe { libc::inotify_add_watch(fd, name.as_ptr(), mask) };
-    if wd < 0 {
-        None
-    } else {
-        Some(wd)
-    }
 }
 
 pub fn listxattr_has(path: &str, wanted: &str) -> bool {

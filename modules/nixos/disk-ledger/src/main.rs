@@ -111,7 +111,7 @@ fn candidates(args: &[String]) -> i32 {
     index.scan_links();
     let worktrees = reclaim::glob_worktrees(&home);
     let repos = reclaim::glob_repos(&home);
-    let mut model = reclaim::Model::new(&home, &user, None, reclaim::BuildTimes::new(None));
+    let mut model = reclaim::Model::new(&home, &user, None);
     let started = Instant::now();
     model.refresh(&mut index, &reclaim::Walked, &worktrees, &repos, now);
     while model.clones_pending() {
@@ -130,7 +130,6 @@ fn candidates(args: &[String]) -> i32 {
                     item.path,
                     item.store_bytes,
                     item.file_bytes,
-                    item.build,
                     item.last_used,
                     item.store.len()
                 ])
@@ -171,11 +170,10 @@ fn candidates(args: &[String]) -> i32 {
         .collect();
     for item in shown.iter().take(limit) {
         println!(
-            "{:7} {:13} {:8.3} GiB {:6}s {} {}",
+            "{:7} {:13} {:8.3} GiB {} {}",
             item.rank,
             item.kind.name(),
             item.freed() as f64 / 1073741824.0,
-            item.build,
             item.last_used,
             item.path
         );

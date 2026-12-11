@@ -165,9 +165,7 @@ fn tmp_entries_are_classified_and_rechecked() {
     let mut model = Model::new(
         &format!("{}/home", fx.base),
         &user,
-        None,
-        BuildTimes::new(None),
-    );
+        None);
     model.tmp = tmp.clone();
     let busy = busy_paths();
     let items: HashMap<String, Item> = model
@@ -246,9 +244,7 @@ fn everything_in_cache_but_roots_is_reclaimable() {
     let mut model = Model::new(
         &format!("{}/home", fx.base),
         &me(),
-        None,
-        BuildTimes::new(None),
-    );
+        None);
     model.tmp = format!("{}/tmp", fx.base);
     model.now = sys::now() as i64 + 60;
     let scope = model.scope();
@@ -596,7 +592,7 @@ fn games_use_last_play_or_install() {
     assert!(found[1].played == 0 && found[1].installed > 0);
     assert_eq!(found[3].played, iso_seconds("2096-10-29T15:32:56Z"));
     assert_eq!(iso_seconds("1970-01-02T00:00:01Z"), 86401);
-    let mut model = Model::new(&home, &me(), None, BuildTimes::new(None));
+    let mut model = Model::new(&home, &me(), None);
     model.tmp = format!("{}/tmp", fx.base);
     model.now = sys::now() as i64 + 60;
     let scope = model.scope();
@@ -734,7 +730,7 @@ fn refuses_items_changed_since_measured() {
     fs::create_dir_all(&downloads).unwrap();
     let path = format!("{downloads}/album.zip");
     fs::write(&path, "z").unwrap();
-    let mut model = Model::new(&home, &me(), None, BuildTimes::new(None));
+    let mut model = Model::new(&home, &me(), None);
     let work = Work {
         kind: Kind::Download,
         path: path.clone(),
@@ -830,7 +826,7 @@ fn emacs_backups_are_temp_items() {
     fs::create_dir_all(&backups).unwrap();
     let file = format!("{backups}/!home!max!notes.org~");
     fs::write(&file, "old\n").unwrap();
-    let mut model = Model::new(home, &me(), None, BuildTimes::new(None));
+    let mut model = Model::new(home, &me(), None);
     model.now = sys::now() as i64 + 1;
     let items = model.emacs_items(&Walked);
     assert_eq!(items.len(), 1);
@@ -916,10 +912,20 @@ fn direnv_deny_blocks_each_checkout_with_an_envrc() {
 }
 
 #[test]
-fn rebuild_penalty_spares_quick_builds() {
-    for (seconds, penalty) in [(0.0, 1.0), (30.0, 1.0), (60.0, 1.0), (90.0, 1.125), (120.0, 1.25), (300.0, 2.0), (600.0, 4.0), (1200.0, 8.0)] {
-        assert!((rebuild_penalty(seconds) - penalty).abs() < 1e-9, "{seconds}s: {}", rebuild_penalty(seconds));
-    }
+fn large_items_rank_later_until_their_weight_fades() {
+    let gib = 1u64 << 30;
+    assert_eq!(size_factor(0), 1.0);
+    assert_eq!(size_factor(gib), 1.0);
+    assert!((size_factor(16 * gib) - 0.25).abs() < 1e-12);
+    let item = |bytes: u64, age: i64| {
+        let mut item = Item::new(Kind::Cache, "/x", 0.0);
+        item.file_bytes = bytes;
+        item.score(age)
+    };
+    let week = 7 * 86400;
+    assert!(item(16 * gib, week) < item(gib, week) / 3.0);
+    let late = item(16 * gib, 20 * week) / item(gib, 20 * week);
+    assert!(late > 0.99 && late <= 1.0, "{late}");
 }
 
 #[test]
@@ -951,7 +957,7 @@ fn downloads_split_to_single_files() {
         fs::write(format!("{downloads}/{file}"), "v").unwrap();
     }
     std::os::unix::fs::symlink(format!("{downloads}/p"), format!("{downloads}/link")).unwrap();
-    let mut model = Model::new(&home, &me(), None, BuildTimes::new(None));
+    let mut model = Model::new(&home, &me(), None);
     model.now = sys::now() as i64 + 1;
     let mut paths: Vec<String> = model
         .download_items(&Walked)
@@ -989,4 +995,31 @@ fn downloads_split_to_single_files() {
         }
         assert_eq!(refusal(escape).as_deref(), Some("not in Downloads"));
     }
+}
+
+#[test]
+fn an_item_with_a_held_root_is_in_use_not_reclaimable() {
+    let mut store = crate::store::Store::new(":memory:");
+    for index in 0..4 {
+        store.paths.push(crate::store::Path {
+            path: format!("/nix/store/{index}"),
+            alive: true,
+            ..Default::default()
+        });
+    }
+    store.held = vec![false, true, false, true];
+    let mut project = Item::new(Kind::Project, "/home/me/src/app", 0.0);
+    project.targets = vec![0, 1];
+    let mut dead = Item::new(Kind::Dead, "/nix/store/2", 0.0);
+    dead.targets = vec![2];
+    let mut items = vec![project, dead];
+    let in_use = take_in_use(&mut items, &store);
+    assert_eq!(items.iter().map(|item| item.path.as_str()).collect::<Vec<_>>(), ["/nix/store/2"]);
+    assert_eq!(
+        in_use,
+        vec![
+            ("/home/me/src/app".to_string(), vec![0, 1]),
+            (HELD_LINK.to_string(), vec![1, 3]),
+        ]
+    );
 }

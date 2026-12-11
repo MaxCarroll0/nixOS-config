@@ -55,6 +55,7 @@ pub struct LinkScan {
     pub strays: Vec<(String, u64)>,
     pub complete: bool,
     pub invalid: Vec<(String, u64)>,
+    pub seconds: f64,
 }
 
 pub fn scan_invalid(store: &str, state: &str) -> Vec<(String, u64)> {
@@ -146,6 +147,17 @@ pub fn scan_links(path: &str) -> LinkScan {
 }
 
 pub fn publish(file: &str, entries: &[(u64, [u8; 32])]) -> std::io::Result<()> {
+    static PUBLISHED: OnceLock<Mutex<HashMap<String, u64>>> = OnceLock::new();
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    entries.hash(&mut hasher);
+    let digest = hasher.finish();
+    let mut published = PUBLISHED
+        .get_or_init(|| Mutex::new(HashMap::new()))
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if published.get(file) == Some(&digest) && std::path::Path::new(file).exists() {
+        return Ok(());
+    }
     let mut bytes = Vec::with_capacity(entries.len() * RECORD);
     for (ino, hash) in entries {
         bytes.extend_from_slice(&ino.to_le_bytes());
@@ -153,7 +165,9 @@ pub fn publish(file: &str, entries: &[(u64, [u8; 32])]) -> std::io::Result<()> {
     }
     let partial = format!("{file}.partial");
     std::fs::write(&partial, bytes)?;
-    std::fs::rename(&partial, file)
+    std::fs::rename(&partial, file)?;
+    published.insert(file.to_string(), digest);
+    Ok(())
 }
 
 pub fn link_name(hash: &[u8; 32]) -> String {

@@ -9,22 +9,10 @@ use std::path::Path;
 use std::process::{Command, Output, Stdio};
 use std::sync::OnceLock;
 
-const REBUILD_PENALTY: [(f64, f64); 4] = [(60.0, 1.0), (120.0, 1.25), (300.0, 2.0), (600.0, 4.0)];
+pub const SIZE_UNIT: f64 = (1u64 << 30) as f64;
 
-pub fn rebuild_penalty(seconds: f64) -> f64 {
-    let (last, top) = REBUILD_PENALTY[REBUILD_PENALTY.len() - 1];
-    if seconds >= last {
-        return top * seconds / last;
-    }
-    let mut previous = (0.0, 1.0);
-    for point in REBUILD_PENALTY {
-        if seconds < point.0 {
-            let share = (seconds - previous.0) / (point.0 - previous.0);
-            return previous.1 + share * (point.1 - previous.1);
-        }
-        previous = point;
-    }
-    top
+pub fn size_factor(bytes: u64) -> f64 {
+    (SIZE_UNIT / (bytes as f64).max(SIZE_UNIT)).sqrt()
 }
 pub const UNKNOWN_TEMP_FACTOR: f64 = 1.0 / 4.0;
 pub const UNMERGED_AGENT_FACTOR: f64 = 1.0 / 4.0;
@@ -46,9 +34,6 @@ pub fn protection(weight: f64, age: f64) -> f64 {
         (weight / MOST_DISPOSABLE_WEIGHT).powf(fade)
     }
 }
-const TRUSTED_SPAN: i64 = 3600;
-const EMPTY_LOG: u64 = 64;
-const BUILD_LOGS: &str = "/nix/var/log/nix/drvs";
 pub const CACHES: [&str; 18] = [
     ".cargo/registry/cache",
     ".cabal/packages",
@@ -78,6 +63,7 @@ pub const ACTIVE_REASONS: [&str; 5] = [
     "chromium running",
     "pytest running",
 ];
+pub const HELD_LINK: &str = "{held}";
 pub const PROTECTED_CLASSES: [&str; 8] = [
     "running_system",
     "home_profile",
@@ -222,7 +208,6 @@ pub struct Item {
     pub file_bytes: u64,
     pub detail: Map<String, Value>,
     pub rank: usize,
-    pub build: i64,
     pub factor: f64,
 }
 
@@ -253,7 +238,6 @@ impl Item {
             file_bytes: 0,
             detail: Map::new(),
             rank: 0,
-            build: 0,
             factor: 1.0,
         }
     }
@@ -285,7 +269,7 @@ impl Item {
 
     pub fn score(&self, now: i64) -> f64 {
         let age = (now - self.last_used).max(0) as f64;
-        age * protection(self.weight(), age) / rebuild_penalty(self.build as f64)
+        age * protection(self.weight() * size_factor(self.freed()), age)
     }
 
     pub fn flag(&self, key: &str) -> bool {
@@ -1102,176 +1086,6 @@ pub fn walk_used(path: &str) -> f64 {
     newest
 }
 
-pub struct BuildTimes {
-    root: String,
-    store: Option<String>,
-    shards: HashMap<String, i128>,
-    seconds: HashMap<String, i64>,
-    pub measured: HashMap<String, i64>,
-    opened: HashMap<String, f64>,
-    watches: HashMap<i32, String>,
-    pub fd: Option<i32>,
-    buffer: Vec<u8>,
-}
-
-impl BuildTimes {
-    pub fn new(store: Option<String>) -> BuildTimes {
-        let measured = store
-            .as_ref()
-            .and_then(|path| std::fs::read_to_string(path).ok())
-            .and_then(|text| serde_json::from_str::<HashMap<String, f64>>(&text).ok())
-            .map(|map| {
-                map.into_iter()
-                    .map(|(key, value)| (key, value as i64))
-                    .collect()
-            })
-            .unwrap_or_default();
-        BuildTimes {
-            root: BUILD_LOGS.into(),
-            store,
-            shards: HashMap::new(),
-            seconds: HashMap::new(),
-            measured,
-            opened: HashMap::new(),
-            watches: HashMap::new(),
-            fd: None,
-            buffer: vec![0u8; 65536],
-        }
-    }
-
-    fn span(path: &str) -> i64 {
-        let Some(info) = sys::statx(path) else {
-            return 0;
-        };
-        if info.mask & libc::STATX_BTIME == 0 || info.size <= EMPTY_LOG {
-            return 0;
-        }
-        let span = info.mtime - info.btime;
-        if (0..TRUSTED_SPAN).contains(&span) {
-            span
-        } else {
-            0
-        }
-    }
-
-    pub fn watch(&mut self) {
-        let Some(fd) = sys::inotify() else { return };
-        self.fd = Some(fd);
-        let root = self.root.clone();
-        self.add(&root, "", libc::IN_CREATE);
-        for shard in list_dir(&root).unwrap_or_default() {
-            self.add(
-                &join(&root, &shard),
-                &shard,
-                libc::IN_OPEN | libc::IN_CLOSE_WRITE | libc::IN_CLOSE_NOWRITE,
-            );
-        }
-    }
-
-    fn add(&mut self, path: &str, shard: &str, mask: u32) {
-        if let Some(wd) = self.fd.and_then(|fd| sys::inotify_watch(fd, path, mask)) {
-            self.watches.insert(wd, shard.to_string());
-        }
-    }
-
-    pub fn drain(&mut self) {
-        let Some(fd) = self.fd else { return };
-        let now = sys::now();
-        let mut changed = false;
-        while let Some(count) = sys::read_nonblocking(fd, &mut self.buffer) {
-            let data = self.buffer[..count].to_vec();
-            let mut offset = 0;
-            while offset + 16 <= data.len() {
-                let wd = sys::i32_at(&data, offset);
-                let mask = sys::u32_at(&data, offset + 4);
-                let length = sys::u32_at(&data, offset + 12) as usize;
-                let raw = &data[offset + 16..offset + 16 + length];
-                let name = String::from_utf8_lossy(
-                    raw.split(|byte| *byte == 0).next().unwrap_or_default(),
-                )
-                .into_owned();
-                offset += 16 + length;
-                let Some(shard) = self.watches.get(&wd).cloned() else {
-                    continue;
-                };
-                if shard.is_empty() {
-                    if mask & libc::IN_CREATE != 0 && mask & libc::IN_ISDIR != 0 {
-                        let root = self.root.clone();
-                        self.add(
-                            &join(&root, &name),
-                            &name,
-                            libc::IN_OPEN | libc::IN_CLOSE_WRITE | libc::IN_CLOSE_NOWRITE,
-                        );
-                    }
-                    continue;
-                }
-                if mask & libc::IN_ISDIR != 0 || name.is_empty() {
-                    continue;
-                }
-                let drv = format!("{shard}{}", name.strip_suffix(".bz2").unwrap_or(&name));
-                if mask & libc::IN_OPEN != 0 {
-                    self.opened.entry(drv).or_insert(now);
-                } else if mask & libc::IN_CLOSE_WRITE != 0 {
-                    if let Some(opened) = self.opened.remove(&drv) {
-                        self.measured.insert(drv, (now - opened).round() as i64);
-                        changed = true;
-                    }
-                } else if mask & libc::IN_CLOSE_NOWRITE != 0 {
-                    self.opened.remove(&drv);
-                }
-            }
-        }
-        if changed {
-            if let Some(store) = &self.store {
-                let temporary = format!("{store}.tmp");
-                if std::fs::write(
-                    &temporary,
-                    serde_json::to_string(&self.measured).unwrap_or_default(),
-                )
-                .is_ok()
-                {
-                    let _ = std::fs::rename(&temporary, store);
-                }
-            }
-        }
-    }
-
-    pub fn refresh(&mut self) {
-        let Some(shards) = list_dir(&self.root) else {
-            return;
-        };
-        for shard in shards {
-            let directory = join(&self.root, &shard);
-            let Ok(meta) = std::fs::metadata(&directory) else {
-                continue;
-            };
-            use std::os::unix::fs::MetadataExt;
-            let stamp = meta.mtime() as i128 * 1_000_000_000 + meta.mtime_nsec() as i128;
-            if self.shards.get(&shard) == Some(&stamp) {
-                continue;
-            }
-            self.shards.insert(shard.clone(), stamp);
-            for name in list_dir(&directory).unwrap_or_default() {
-                let key = format!("{shard}{}", name.strip_suffix(".bz2").unwrap_or(&name));
-                self.seconds
-                    .insert(key, BuildTimes::span(&join(&directory, &name)));
-            }
-        }
-    }
-
-    pub fn of(&self, drv: &str, inputs_ready: Option<i64>) -> i64 {
-        let name = basename(drv);
-        if let Some(value) = self.measured.get(name) {
-            return *value;
-        }
-        let span = self.seconds.get(name).copied().unwrap_or(0);
-        match inputs_ready {
-            Some(ready) if span != 0 => span.min(ready),
-            _ => span,
-        }
-    }
-}
-
 pub trait Files {
     fn size(&self, path: &str) -> u64;
     fn used(&self, path: &str) -> f64;
@@ -1511,13 +1325,12 @@ pub struct Model {
     pub live: Vec<bool>,
     pub now: i64,
     pub laps: Vec<(&'static str, f64)>,
-    pub builds: BuildTimes,
 }
 
 pub type Explicit = HashMap<String, usize>;
 
 impl Model {
-    pub fn new(home: &str, user: &str, offload: Option<String>, builds: BuildTimes) -> Model {
+    pub fn new(home: &str, user: &str, offload: Option<String>) -> Model {
         Model {
             home: home.trim_end_matches('/').to_string(),
             user: user.into(),
@@ -1536,7 +1349,6 @@ impl Model {
             live: Vec::new(),
             now: 0,
             laps: Vec::new(),
-            builds,
         }
     }
 
@@ -2271,6 +2083,11 @@ impl Model {
             item.targets = vec![*slot];
             items.push(item);
         }
+        let in_use = take_in_use(&mut items, store);
+        for (link, _) in &in_use {
+            let reason = if link == HELD_LINK { "opened by a process" } else { "in use by a process" };
+            self.protected.insert(link.clone(), reason.into());
+        }
         let mut protected_live: Vec<bool> = vec![false; store.paths.len()];
         let order = |name: &str| {
             PROTECTED_CLASSES
@@ -2294,6 +2111,11 @@ impl Model {
                 )
             })
             .collect();
+        classed.extend(
+            in_use
+                .into_iter()
+                .map(|(link, targets)| ("processes", link, targets)),
+        );
         classed.sort_by(|a, b| (order(a.0), &a.1).cmp(&(order(b.0), &b.1)));
         lap("links");
         self.claims.clear();
@@ -2309,10 +2131,11 @@ impl Model {
             });
         }
         lap("claims");
-        self.builds.refresh();
-        lap("builds");
         let mut live: Vec<bool> = Vec::new();
         items.shrink_to_fit();
+        for item in items.iter_mut() {
+            item.file_bytes = item.files.iter().map(|path| files.size(path)).sum();
+        }
         for _ in 0..2 {
             let scores: Vec<f64> = items.iter().map(|item| item.score(now)).collect();
             let mut order: Vec<usize> = (0..items.len()).collect();
@@ -2332,16 +2155,7 @@ impl Model {
                 } else {
                     claim(store, &item.targets, &mut live)
                 };
-            }
-            let mut owner = vec![u32::MAX; live.len()];
-            for item in items.iter() {
-                for slot in &item.store {
-                    owner[*slot as usize] = item.rank as u32;
-                }
-            }
-            for item in items.iter_mut() {
-                let missing = missing_closure(store, &item.store, &owner, item.rank as u32);
-                item.build = self.build_seconds(store, &missing);
+                item.store_bytes = item.store.iter().map(|slot| store.size(*slot)).sum();
             }
         }
         let mut taken = vec![false; store.paths.len()];
@@ -2388,31 +2202,6 @@ impl Model {
         lap("files");
         self.laps = laps;
         self.now = now;
-    }
-
-    fn build_seconds(&self, store: &Store, paths: &[u32]) -> i64 {
-        let mut seconds: HashMap<&str, i64> = HashMap::new();
-        for slot in paths {
-            let entry = store.get(*slot);
-            let Some(drv) = entry.deriver.as_deref() else {
-                continue;
-            };
-            let end = entry.registered;
-            let ready = entry
-                .refs
-                .iter()
-                .filter(|other| **other != *slot)
-                .map(|other| store.get(*other).registered)
-                .filter(|registered| *registered <= end)
-                .max()
-                .unwrap_or(0);
-            let estimate = self
-                .builds
-                .of(drv, if ready != 0 { Some(end - ready) } else { None });
-            let known = seconds.entry(drv).or_insert(0);
-            *known = (*known).max(estimate);
-        }
-        seconds.values().sum()
     }
 
     pub fn measure_files(&mut self, files: &dyn Files) {
@@ -2495,19 +2284,6 @@ enum Owner {
     Project(usize),
 }
 
-pub fn missing_closure(store: &Store, freed: &[u32], owner: &[u32], rank: u32) -> Vec<u32> {
-    let mut seen: HashSet<u32> = freed.iter().copied().collect();
-    let mut stack: Vec<u32> = freed.to_vec();
-    while let Some(slot) = stack.pop() {
-        for other in &store.get(slot).refs {
-            if owner.get(*other as usize).is_some_and(|by| *by <= rank) && seen.insert(*other) {
-                stack.push(*other);
-            }
-        }
-    }
-    seen.into_iter().collect()
-}
-
 pub fn removed_with(store: &Store, starts: &[u32], taken: &mut [bool]) -> Vec<u32> {
     let mut found = Vec::new();
     let mut stack: Vec<u32> = starts.to_vec();
@@ -2533,6 +2309,24 @@ fn claim_targets(store: &Store, targets: &[u32], live: &mut [bool]) -> Vec<u32> 
         .copied()
         .filter(|slot| store.get(*slot).alive && !std::mem::replace(&mut live[*slot as usize], true))
         .collect()
+}
+
+pub fn take_in_use(items: &mut Vec<Item>, store: &Store) -> Vec<(String, Vec<u32>)> {
+    let mut in_use = Vec::new();
+    items.retain(|item| {
+        let held = item.targets.iter().any(|slot| store.is_held(*slot));
+        if held {
+            in_use.push((item.path.clone(), item.targets.clone()));
+        }
+        !held
+    });
+    let held: Vec<u32> = (0..store.paths.len() as u32)
+        .filter(|slot| store.is_held(*slot))
+        .collect();
+    if !held.is_empty() {
+        in_use.push((HELD_LINK.to_string(), held));
+    }
+    in_use
 }
 
 pub fn claim(store: &Store, starts: &[u32], live: &mut [bool]) -> Vec<u32> {

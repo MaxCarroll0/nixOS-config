@@ -29,7 +29,6 @@ const DAY: i64 = 86400;
 const PROBE_SECONDS: f64 = 10.0;
 const SETTLE_SECONDS: f64 = 60.0;
 const MARGIN: i64 = 512 * MIB;
-const FIT_SLACK: i64 = 1024 * MIB;
 const RAMP: i64 = 4 * GIB;
 const HISTORY_SECONDS: i64 = 900;
 const HISTORY_LATE_SECONDS: i64 = 120;
@@ -191,19 +190,6 @@ fn plain(value: Option<&Value>) -> String {
         Some(Value::String(text)) => text.clone(),
         Some(other) => other.to_string(),
     }
-}
-
-pub fn rebuild_text(seconds: i64) -> String {
-    if seconds < 60 {
-        return String::new();
-    }
-    if seconds < 3600 {
-        return format!(
-            ", rebuild est. ~{} min",
-            (seconds as f64 / 60.0).round_ties_even() as i64
-        );
-    }
-    format!(", rebuild est. ~{:.1} h", seconds as f64 / 3600.0)
 }
 
 fn downsample(points: &[Value]) -> Vec<Value> {
@@ -420,8 +406,25 @@ struct Statfs {
     reserved: i64,
 }
 
-fn fits(size: i64, remaining: i64) -> bool {
-    size <= remaining.max(0) + FIT_SLACK
+fn shortest_prefix(
+    sizes: impl Iterator<Item = Option<i64>>,
+    count: usize,
+    deficit: i64,
+) -> (i64, Vec<bool>) {
+    let mut planned = vec![false; count];
+    let mut last = -1i64;
+    let mut remaining = deficit;
+    for (index, size) in sizes.enumerate() {
+        if remaining <= 0 {
+            break;
+        }
+        if let Some(size) = size {
+            planned[index] = true;
+            remaining -= size;
+            last = index as i64;
+        }
+    }
+    (last, planned)
 }
 
 fn statfs() -> Statfs {
@@ -654,14 +657,7 @@ impl Ledger {
         let device = sys::lstat("/").map(|info| info.dev).unwrap_or(0);
         let source = probe::root_source("/");
         let offload = Some(env("LEDGER_OFFLOAD_DIR")).filter(|dir| !dir.is_empty());
-        let mut builds = reclaim::BuildTimes::new(Some(
-            state
-                .join("build-times.json")
-                .to_string_lossy()
-                .into_owned(),
-        ));
-        builds.watch();
-        let model = Model::new(&home, &user, offload, builds);
+        let model = Model::new(&home, &user, offload);
         let mut pipe = [0i32; 2];
         unsafe { libc::pipe2(pipe.as_mut_ptr(), libc::O_NONBLOCK | libc::O_CLOEXEC) };
         let (commands, orders) = channel();
@@ -1333,41 +1329,19 @@ impl Ledger {
         }
     }
 
-    fn cut(&self, deficit: i64, free: i64) -> (i64, Vec<bool>) {
-        let mut planned = vec![false; self.model.items.len()];
-        let mut last = -1i64;
-        let mut remaining = deficit;
-        let mut deferred = Vec::new();
-        for (index, item) in self.model.items.iter().enumerate() {
-            if remaining <= 0 {
-                break;
-            }
-            if item.freed() == 0
-                || self.lagging.contains_key(&item.path)
-                || !(self.deleting.contains(&item.path)
-                    || self.handed.contains(&item.path)
-                    || self.available(item))
-            {
-                continue;
-            }
-            let size = item.freed() as i64;
-            if !fits(size, remaining) && !self.deleting.contains(&item.path) && !self.handed.contains(&item.path) {
-                deferred.push(index);
-                continue;
-            }
-            planned[index] = true;
-            remaining -= size;
-            last = last.max(index as i64);
-        }
-        for index in deferred {
-            if remaining <= 0 || free >= self.emergency {
-                break;
-            }
-            planned[index] = true;
-            remaining -= self.model.items[index].freed() as i64;
-            last = last.max(index as i64);
-        }
-        (last, planned)
+    fn cut(&self, deficit: i64) -> (i64, Vec<bool>) {
+        shortest_prefix(
+            self.model.items.iter().map(|item| {
+                let takeable = item.freed() > 0
+                    && !self.lagging.contains_key(&item.path)
+                    && (self.deleting.contains(&item.path)
+                        || self.handed.contains(&item.path)
+                        || self.available(item));
+                takeable.then_some(item.freed() as i64)
+            }),
+            self.model.items.len(),
+            deficit,
+        )
     }
 
     fn is_planned(&self, index: usize) -> bool {
@@ -1400,7 +1374,7 @@ impl Ledger {
         let target = self.target();
         let deficit = (target + MARGIN - disk.free).max(0);
         if clock() - self.cut_at >= 1.0 || self.planned.len() != self.model.items.len() {
-            let (cut, planned) = self.cut(deficit, disk.free);
+            let (cut, planned) = self.cut(deficit);
             self.cut_rank = cut;
             self.planned = planned;
             self.cut_at = clock();
@@ -1644,8 +1618,7 @@ impl Ledger {
             "store": item.store_bytes,
             "files": item.file_bytes,
             "last_used": item.last_used,
-            "kind": self.item_kind_text(item) + &rebuild_text(item.build),
-            "build": item.build,
+            "kind": self.item_kind_text(item),
             "reclaimable": true,
             "rank": item.rank,
             "scheduled": self.is_planned(item.rank),
@@ -3758,24 +3731,14 @@ impl Ledger {
         item.freed() > 0 && !self.handled(&item.path) && self.available(item)
     }
 
-    fn next_item(&mut self, remaining: i64) -> Option<usize> {
+    fn next_item(&mut self) -> Option<usize> {
         if self.cursor.0 != self.ranking {
             self.cursor = (self.ranking, 0);
         }
         while self.cursor.1 < self.model.items.len() && !self.eligible(self.cursor.1) {
             self.cursor.1 += 1;
         }
-        let first = self.cursor.1;
-        if first >= self.model.items.len() {
-            return None;
-        }
-        (first..self.model.items.len())
-            .find(|index| fits(self.model.items[*index].freed() as i64, remaining) && self.eligible(*index))
-            .or_else(|| (self.disk().free < self.emergency).then_some(first))
-    }
-
-    fn remaining(&mut self) -> i64 {
-        self.target() + MARGIN - self.disk().free - self.handed_bytes()
+        (self.cursor.1 < self.model.items.len()).then_some(self.cursor.1)
     }
 
     fn arrow(&mut self) -> i64 {
@@ -3787,8 +3750,7 @@ impl Ledger {
         if let Some(index) = waiting {
             return index as i64;
         }
-        let remaining = self.remaining();
-        self.next_item(remaining).map_or(-1, |index| index as i64)
+        self.next_item().map_or(-1, |index| index as i64)
     }
 
     fn handed_bytes(&self) -> i64 {
@@ -3905,7 +3867,7 @@ impl Ledger {
             if deficit - self.handed_bytes() <= 0 {
                 break;
             }
-            let Some(index) = self.next_item(deficit - self.handed_bytes()) else {
+            let Some(index) = self.next_item() else {
                 break;
             };
             self.level = self.urgency(deficit, free);
@@ -4167,10 +4129,11 @@ impl Ledger {
             id = self.tree.nodes[id as usize].parent;
         };
         if self.tree.dirty.keys().any(|id| under_roots(*id)) {
-            self.store.hold_temp_roots();
+            let mut newly_held = self.store.hold_temp_roots();
             for target in store::directory_roots("/nix/var/nix").keys() {
-                self.store.hold(target);
+                newly_held |= self.store.hold(target);
             }
+            self.model_dirty |= newly_held;
             self.roots_due = self.roots_due.or(Some(clock()));
         }
     }
@@ -4276,7 +4239,7 @@ impl Ledger {
         {
             if let Some(Ok(scan)) = self.scanning.take().map(|scanning| scanning.join()) {
                 let store = &mut self.store;
-                self.links_cost = timed(|| store.apply_links(&scan));
+                self.links_cost = scan.seconds + timed(|| store.apply_links(&scan));
                 self.sums_dirty = true;
             }
         }
@@ -4427,7 +4390,6 @@ impl Ledger {
             fds.extend(self.exits.values().copied());
             if viewed && clock() - self.drained_at >= DRAIN_PAUSE {
                 fds.push(self.tree.fd);
-                fds.extend(self.model.builds.fd);
             }
             let timeout = match (viewed, self.tree.next_due()) {
                 (true, Some(due)) => ((due - clock()) * 1000.0).ceil().clamp(0.0, 50.0) as i32,
@@ -4455,11 +4417,12 @@ impl Ledger {
             }
             let store = &mut self.store;
             let mut opened_dead = false;
+            let mut newly_held = false;
             let mut execs: HashSet<i32> = HashSet::new();
             if let Some(opens) = self.opens.as_mut() {
                 opens.drain(|path, when, pid, exec| {
                     opened_dead |= store.slot(path).is_some_and(|slot| !store.is_live(slot));
-                    store.hold(path);
+                    newly_held |= store.hold(path);
                     if exec {
                         execs.insert(pid);
                     }
@@ -4467,8 +4430,9 @@ impl Ledger {
                 });
             }
             for pid in execs {
-                store.hold_pid(pid);
+                newly_held |= store.hold_pid(pid);
             }
+            self.model_dirty |= newly_held;
             let exited: Vec<i32> = self
                 .exits
                 .iter()
@@ -4483,7 +4447,6 @@ impl Ledger {
             if opened_dead || !exited.is_empty() {
                 self.roots_due = self.roots_due.or(Some(clock()));
             }
-            self.model.builds.drain();
             if readable.contains(&self.server.as_raw_fd()) {
                 self.accept();
             }
@@ -4519,11 +4482,13 @@ extern "C" {
 
 fn scan_links(file: String) -> std::thread::JoinHandle<gc::LinkScan> {
     std::thread::spawn(move || {
+        let started = clock();
         let mut scan = gc::scan_links(store::LINKS);
         scan.invalid = gc::scan_invalid("/nix/store", "/nix/var/nix");
         if scan.complete {
             let _ = gc::publish(&file, &scan.entries);
         }
+        scan.seconds = clock() - started;
         scan
     })
 }
@@ -4660,4 +4625,25 @@ fn hosted_bytes(hosted: &[(String, u64)], dir: &str) -> u64 {
         .filter(|(path, _)| within(dir, path))
         .map(|(_, size)| *size)
         .sum()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::shortest_prefix;
+
+    #[test]
+    fn the_cut_is_the_shortest_ranked_prefix_covering_the_deficit() {
+        let gib = 1 << 30;
+        let sizes = [Some(10 * gib), None, Some(gib / 4), Some(gib / 4)];
+        let (last, planned) = shortest_prefix(sizes.into_iter(), 4, gib / 2);
+        assert_eq!(last, 0);
+        assert_eq!(planned, [true, false, false, false]);
+        let sizes = [Some(gib / 4), None, Some(gib / 4), Some(10 * gib), Some(gib)];
+        let (last, planned) = shortest_prefix(sizes.into_iter(), 5, gib);
+        assert_eq!(last, 3);
+        assert_eq!(planned, [true, false, true, true, false]);
+        let (last, planned) = shortest_prefix([Some(gib)].into_iter(), 1, 0);
+        assert_eq!(last, -1);
+        assert_eq!(planned, [false]);
+    }
 }
