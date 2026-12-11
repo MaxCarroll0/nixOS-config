@@ -148,6 +148,8 @@
     };
   };
 
+  local.upgrade.pushTo = [ "pi" ];
+
   local.power = {
     instrument = true;
     idle.optimise = true;
@@ -181,5 +183,6 @@
         every = "1d";
       }
     ];
+    idle.autosuspend.busyUnits = [ "nixos-upgrade-push-*.service" ];
   };
 }

@@ -363,7 +363,7 @@ in
 
   local.browserSync.server = true;
 
-  system.autoUpgrade.enable = true;
+  local.upgrade.pushed = true;
   local.upgrade.rebootWhenNeeded = "Sun *-*-* 05:00:00";
 
   local.build.client = {
@@ -611,20 +611,11 @@ in
           unit = "tailscale-cert";
           every = "1d";
         }
-        {
-          unit = "flake-sync";
-          every = "1d";
-        }
-        {
-          unit = "nixos-upgrade";
-          every = "1d";
-        }
       ];
       busyUnits = [
         "nas-*.service"
         "bookshelf-*.service"
-        "flake-sync.service"
-        "nixos-upgrade.service"
+        "upgrade-apply@*.service"
       ];
       powerOffCommands = "/run/current-system/sw/bin/nas-lock-local || true";
       extraChecks.UnlockUnsealed = {

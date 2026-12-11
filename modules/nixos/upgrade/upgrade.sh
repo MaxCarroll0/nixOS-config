@@ -9,8 +9,23 @@ repo_git() { runuser -u max -- git -C "$flake" "$@"; }
 index_git() { runuser -u max -- env GIT_INDEX_FILE="$work/index" git -C "$flake" "$@"; }
 asmax() { runuser -u max -- env HOME=/home/max "$@"; }
 
+remote=${UPGRADE_REMOTE:-0}
+on_host() {
+  if [ "$remote" = 1 ]; then asmax ssh -o BatchMode=yes -o ConnectTimeout=10 "$host" "$*"; else bash -c "$*"; fi
+}
+
 repo_git fetch -q origin '+refs/heads/main:refs/remotes/origin/main' '+refs/deploys/*:refs/remotes/deploys/*' \
   || echo "warning: cannot reach origin; upgrading with the lock this clone last fetched" >&2
+
+originLock=$(repo_git rev-parse origin/main:flake.lock)
+pushed() { [ "$remote" = 1 ] && echo "$originLock" > "$state/pushed"; return 0; }
+if [ "$remote" = 1 ]; then
+  if [ "$(cat "$state/pushed" 2>/dev/null)" = "$originLock" ]; then
+    echo "$host already has origin's lock ${originLock:0:7} pushed"
+    exit 0
+  fi
+  asmax wake-peer "$host" || { echo "<3>cannot wake $host"; exit 1; }
+fi
 
 claimed=0
 for _ in $(seq 1 12); do
@@ -25,7 +40,7 @@ if [ "$claimed" = 0 ]; then
   exit 1
 fi
 
-running=$(nixos-version --configuration-revision 2>/dev/null || true)
+running=$(on_host nixos-version --configuration-revision 2>/dev/null || true)
 running=${running%-dirty}
 if [ -n "$running" ] && repo_git cat-file -e "$running^{commit}" 2>/dev/null; then
   base=$running
@@ -61,6 +76,7 @@ mapfile -t changed < <(
 
 if [ "${#changed[@]}" -eq 0 ] && [ -n "$running" ]; then
   echo "${base:0:7} already has every input origin has"
+  pushed
   exit 0
 fi
 
@@ -135,16 +151,26 @@ else
 fi
 if [ "$new" = "$running" ]; then
   echo "$host already runs ${new:0:7}"
+  pushed
   exit 0
 fi
 
+pendingRef="git+file://$flake?ref=refs/deploys/$host.pending&rev=$new"
 repo_git update-ref "refs/deploys/$host.pending" "$new"
-asmax nix build -o "$work/result" "${pins[@]}" \
-  "git+file://$flake?ref=refs/deploys/$host.pending&rev=$new#nixosConfigurations.$host.config.system.build.toplevel"
+asmax nix build -o "$work/result" "${pins[@]}" "$pendingRef#nixosConfigurations.$host.config.system.build.toplevel"
 system=$(readlink -f "$work/result")
 
+home=""
+if [ "$remote" = 1 ]; then
+  if asmax nix build -o "$work/home" "${pins[@]}" "$pendingRef#homeConfigurations.\"max@$host\".activationPackage"; then
+    home=$(readlink -f "$work/home")
+  else
+    echo "<3>home for $host does not build; switching the system only"
+  fi
+fi
+
 action=switch
-if [ "${UPGRADE_SESSION_SAFE:-0}" = 1 ]; then
+if [ "$remote" = 0 ] && [ "${UPGRADE_SESSION_SAFE:-0}" = 1 ]; then
   for part in systemd etc/systemd/user; do
     if [ "$(readlink -f "/run/current-system/$part")" != "$(readlink -f "$system/$part")" ]; then
       echo "the new system changes $part, which restarts the graphical session; staging it for the next lock, sleep or logout"
@@ -156,15 +182,46 @@ fi
 
 if [ "${1:-}" = --dry-run ]; then
   repo_git update-ref -d "refs/deploys/$host.pending"
-  echo "dry run: would $action $system as ${new:0:7} ($(repo_git log -1 --format=%s "$new"))"
+  echo "dry run: would $action $system${home:+ and $home} as ${new:0:7} ($(repo_git log -1 --format=%s "$new"))"
   exit 0
 fi
 
-if [ "$action" = boot ]; then echo "$system" > "$state/staged"; else rm -f "$state/staged"; fi
-nix-env -p /nix/var/nix/profiles/system --set "$system"
-"$system/bin/switch-to-configuration" "$action"
+homeDone=1
+if [ "$remote" = 1 ]; then
+  asmax nix copy --to "ssh-ng://$host" "$system" ${home:+"$home"}
+  name=$(basename "$system")
+  unit="upgrade-apply@$name.service"
+  on_host systemctl start --no-block "$unit" || { echo "<3>cannot start $unit on $host"; exit 1; }
+  confirmed=0 outcome=""
+  for _ in $(seq 360); do
+    sleep 5
+    unitState=$(on_host systemctl show -p ActiveState --value "$unit" 2>/dev/null) || continue
+    if [ "$unitState" = failed ]; then outcome=failed; break; fi
+    if [ "$unitState" = inactive ] && [ "$confirmed" = 1 ]; then outcome=confirmed; break; fi
+    if [ "$confirmed" = 0 ] && [ "$(on_host readlink -f /run/current-system 2>/dev/null || true)" = "$system" ]; then
+      on_host touch "/run/upgrade-apply/$name" && confirmed=1
+    fi
+  done
+  if [ "$outcome" != confirmed ]; then
+    echo "<3>$host did not take $system (${outcome:-timed out}); it rolls itself back without a confirmation"
+    pushed
+    exit 1
+  fi
+  if [ -n "$home" ]; then
+    on_host "XDG_RUNTIME_DIR=/run/user/\$(id -u) $home/activate" || { echo "<3>home activation failed on $host"; homeDone=0; }
+  else
+    homeDone=0
+  fi
+  on_host "cd ~/.config/nix && git fetch -q origin && [ -z \"\$(git status --porcelain)\" ] && git merge-base --is-ancestor HEAD origin/main && git merge -q --ff-only origin/main" \
+    || echo "<4>left the working clone on $host as it is"
+else
+  if [ "$action" = boot ]; then echo "$system" > "$state/staged"; else rm -f "$state/staged"; fi
+  nix-env -p /nix/var/nix/profiles/system --set "$system"
+  "$system/bin/switch-to-configuration" "$action"
+fi
 
 repo_git update-ref "refs/deploys/$host" "$new"
 repo_git push -q --force origin "$new:refs/deploys/$host" \
   || echo "<4>could not push refs/deploys/$host; other machines cannot see this upgrade"
+[ "$homeDone" = 1 ] && pushed
 echo "$action ${new:0:7} ($(repo_git log -1 --format=%s "$new"))"
