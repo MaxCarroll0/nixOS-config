@@ -267,7 +267,10 @@ in
 
       systemd.tmpfiles.rules = [ "d /run/upgrade-apply 0755 max - -" ];
 
-$1("upgrade-apply@") == 0
+      security.polkit.extraConfig = ''
+        polkit.addRule(function(action, subject) {
+          if (action.id == "org.freedesktop.systemd1.manage-units"
+              && action.lookup("unit").indexOf("upgrade-apply@") == 0
               && action.lookup("verb") == "start"
               && subject.user == "max") {
             return polkit.Result.YES;
