@@ -3,7 +3,10 @@
 { lib, pkgs, ... }:
 
 {
-  imports = [ ./ledger-restore.nix ];
+  imports = [
+    ./ledger-restore.nix
+    ./git-maintenance.nix
+  ];
 
   home.username = "max";
   home.homeDirectory = "/home/max";
