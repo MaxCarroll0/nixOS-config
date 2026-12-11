@@ -193,7 +193,7 @@ local function settle(window)
     if not (M.active and window and window.mapped and window.workspace) then return end
     local stashed = on(window, stash)
     if allowed(window) then
-        if stashed then move(window, home()) end
+        if not on(window, M.active.workspace) then move(window, home()) end
     elseif managed(window) or not native(window) then
         if not stashed then move(window, stash) end
     end
@@ -209,7 +209,7 @@ end
 local function enforce()
     if not M.active then return end
     for _, window in ipairs(hl.get_windows()) do settle(window) end
-    rehome(function(window) return native(window) and not on(window, M.active.workspace) and not managed(window) end)
+    rehome(function(window) return native(window) and not allowed(window) and not on(window, M.active.workspace) and not managed(window) end)
     local special = hl.get_active_special_workspace()
     if special and special.name == stash then
         hl.dispatch(hl.dsp.workspace.toggle_special("lockdown"))
@@ -264,6 +264,7 @@ hl.on("window.open", function(window)
     hl.timer(function()
         if not M.active then return end
         if not on(window, M.active.workspace) then move(window, home()) end
+        hl.dispatch(hl.dsp.focus({ workspace = home() }))
     end, { timeout = 50, type = "oneshot" })
 end)
 
