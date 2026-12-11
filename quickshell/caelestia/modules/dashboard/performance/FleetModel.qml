@@ -114,6 +114,42 @@ Item {
 
     property bool ticking: false
 
+    readonly property real snapshotLifetime: 600
+
+    Component.onCompleted: {
+        const saved = FleetSnapshot.model ? JSON.parse(FleetSnapshot.model, (key, value) => value === "\u0000NaN" ? NaN : value) : null;
+        const age = Date.now() / 1000 - (saved?.at ?? 0);
+        if (!saved || age > snapshotLifetime)
+            return;
+        reach = saved.reach;
+        probeMisses = saved.probeMisses;
+        slowUntil = saved.slowUntil;
+        backfilledAt = saved.backfilledAt;
+        sleepRaw = saved.sleepRaw;
+        sleep = saved.sleep;
+        current = saved.current;
+        graphs = saved.graphs;
+        rows = saved.rows;
+        scrub = saved.scrub;
+        slice = saved.slice;
+        range = [saved.range[0] + age, saved.range[1] + age];
+    }
+    Component.onDestruction: FleetSnapshot.model = following && range[1] >= now - 30 ? JSON.stringify({
+        at: Date.now() / 1000,
+        reach: reach,
+        probeMisses: probeMisses,
+        slowUntil: slowUntil,
+        backfilledAt: backfilledAt,
+        sleepRaw: sleepRaw,
+        sleep: sleep,
+        current: current,
+        graphs: graphs,
+        rows: rows,
+        scrub: scrub,
+        slice: slice,
+        range: range
+    }, (key, value) => typeof value === "number" && isNaN(value) ? "\u0000NaN" : value) : null
+
     function track(xhr: var): void {
         root.inflight = root.inflight.concat([{
                 xhr: xhr,

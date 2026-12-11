@@ -555,6 +555,7 @@ pub struct Ledger {
     history_items: Value,
     history_paths: HashSet<String>,
     history_text: Option<String>,
+    segment_history: HashMap<String, String>,
     events: Vec<Value>,
     event_offsets: Vec<u64>,
     next_seq: u64,
@@ -789,6 +790,7 @@ impl Ledger {
             history_items: json!({}),
             history_paths: HashSet::new(),
             history_text: None,
+            segment_history: HashMap::new(),
             events: Vec::new(),
             event_offsets: Vec::new(),
             next_seq: 0,
@@ -3136,10 +3138,26 @@ impl Ledger {
 
     fn history_payload(&mut self) -> String {
         if self.history_text.is_none() {
-            let data = json!({"points": downsample(&self.points), "items": self.history_items});
+            let data = json!({"points": downsample(&self.points)});
             self.history_text = Some(json!({"id": "history", "data": data}).to_string());
         }
         self.history_text.clone().unwrap()
+    }
+
+    fn segment_history_payload(&mut self, segment: &str) -> String {
+        if let Some(text) = self.segment_history.get(segment) {
+            return text.clone();
+        }
+        let items: Map<String, Value> = self
+            .history_items
+            .as_object()
+            .into_iter()
+            .flatten()
+            .filter_map(|(at, point)| point.get(segment).map(|items| (at.clone(), items.clone())))
+            .collect();
+        let text = json!({"id": format!("history:{segment}"), "data": items}).to_string();
+        self.segment_history.insert(segment.to_string(), text.clone());
+        text
     }
 
     fn message(&mut self, watch: &Watch) -> String {
@@ -3147,6 +3165,7 @@ impl Ledger {
         match node_id {
             "overview" => self.overview_text.clone(),
             "history" => self.history_payload(),
+            _ if node_id.starts_with("history:") => self.segment_history_payload(&node_id[8..]),
             "events" => {
                 if self.events_text.is_none() {
                     self.events_text =
@@ -3398,7 +3417,7 @@ impl Ledger {
         let fixed = matches!(
             watch.id.as_str(),
             "overview" | "history" | "events" | "tracker"
-        );
+        ) || watch.id.starts_with("history:");
         let stamp = self.stamp();
         if let Some((at, seen, entry)) = self.rendered.get(&key) {
             if !fixed && *seen == stamp && clock() - at < RENDER_SECONDS {
@@ -3639,6 +3658,7 @@ impl Ledger {
             .collect();
         self.history_items = Value::Object(items);
         self.history_text = None;
+        self.segment_history.clear();
     }
 
     fn write_outputs(&self, overview: &Value) {

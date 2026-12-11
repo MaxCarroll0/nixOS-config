@@ -31,6 +31,7 @@ Item {
     property var focusEvent: null
     readonly property var focusNode: !root.node ? null : root.node
     readonly property string focusSegment: root.trail.length ? root.trail[0].segment : ""
+    readonly property string segmentHistoryId: focusSegment ? `history:${focusSegment}` : ""
     readonly property bool collectable: !root.trail.length || root.trail[0].reclaimable
     readonly property real historyWidth: root.collectable ? root.paneWidth / 2 - Tokens.spacing.large / 2 : root.paneWidth
     readonly property var nodeRows: root.node ? (root.node.id.startsWith("group:") ? root.node.members : ledger.rows(root.node.id)) : null
@@ -199,7 +200,7 @@ Item {
     function nodeValue(point: var, node: var): real {
         if (node.id.startsWith("segment:"))
             return ledger.valueOf(point, node.segment);
-        const items = (ledger.historyItems[point.at] ?? ({}))[root.focusSegment];
+        const items = (ledger.rows(root.segmentHistoryId) ?? ({}))[point.at];
         if (typeof items !== "object")
             return NaN;
         let total = 0;
@@ -381,8 +382,8 @@ Item {
                     slots: Math.floor(root.paneWidth / slices.minSlice),
                     total: node.size ?? 0
                 }))
-        extra: [root.rateId, root.takenId].filter(id => id !== "")
-        onNodesChanged: reclaims.requestPaint()
+        extra: [root.rateId, root.takenId, root.segmentHistoryId].filter(id => id !== "")
+        onNodesChanged: root.repaint()
         onHistoryChanged: root.repaint()
         onEventsChanged: root.repaint()
         onOverviewChanged: root.repaint()

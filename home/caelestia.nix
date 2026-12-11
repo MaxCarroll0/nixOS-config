@@ -74,6 +74,7 @@ let
             ./patches/caelestia-wm.patch
             ./patches/caelestia-vpn.patch
             ./patches/caelestia-click-popouts.patch
+            ./patches/caelestia-dashboard-current-tab.patch
           ]
           ++ cfg.caelestia.patches;
         postPatch = (old.postPatch or "") + ''

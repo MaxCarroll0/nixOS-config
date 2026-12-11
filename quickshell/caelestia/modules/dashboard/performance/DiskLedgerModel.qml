@@ -61,7 +61,6 @@ Item {
     readonly property int nextSeq: events.length ? events[events.length - 1].seq + 1 : 0
 
     readonly property var history: historyData.points ?? []
-    readonly property var historyItems: historyData.items ?? ({})
     readonly property var disk: overview.disk ?? ({})
     readonly property var collector: overview.gc ?? ({})
     readonly property var head: overview.next ?? null
@@ -535,8 +534,7 @@ Item {
                 const data = JSON.parse(text());
                 root.overview = data;
                 root.historyData = {
-                    points: data.history ?? [],
-                    items: ({})
+                    points: data.history ?? []
                 };
                 root.events = data.events ?? [];
                 root.receivedAt = data.at ?? 0;

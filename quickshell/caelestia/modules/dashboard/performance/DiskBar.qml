@@ -50,11 +50,11 @@ Item {
 
     readonly property var boxes: Boxes.layout(root.pieces)
 
-    readonly property var ghostBoxes: root.pieces.flatMap(piece => piece.ghostSpans.map(ghost => ({
+    readonly property var ghostBoxes: root.pieces.reduce((boxes, piece) => boxes.concat((piece.ghostSpans ?? []).map(ghost => ({
                     x: piece.x + piece.w * ghost.start / Math.max(1, piece.bytes),
                     w: piece.w * ghost.len / Math.max(1, piece.bytes),
                     at: ghost.at
-                })))
+                }))), [])
 
     implicitHeight: 22
     readonly property font labelFont: Tokens.font.body.builders.small.size(Math.min(Tokens.font.body.small.pointSize, root.implicitHeight * 0.36)).weight(Font.DemiBold).build()

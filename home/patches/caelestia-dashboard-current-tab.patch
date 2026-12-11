@@ -1,0 +1,17 @@
+--- a/modules/dashboard/Content.qml	2026-12-11 02:06:16.416810521 +0000
++++ b/modules/dashboard/Content.qml	2026-12-11 02:06:16.421879868 +0000
+@@ -176,13 +176,7 @@
+ 
+                         sourceComponent: modelData.component
+ 
+-                        Component.onCompleted: active = Qt.binding(() => {
+-                            if (index === view.currentIndex)
+-                                return true;
+-                            const vx = Math.floor(view.visibleArea.xPosition * view.contentWidth);
+-                            const vex = Math.floor(vx + view.visibleArea.widthRatio * view.contentWidth);
+-                            return (vx >= x && vx <= x + implicitWidth) || (vex >= x && vex <= x + implicitWidth);
+-                        })
++                        active: index === view.currentIndex
+                     }
+                 }
+             }
