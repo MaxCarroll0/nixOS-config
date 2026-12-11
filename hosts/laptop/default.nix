@@ -119,7 +119,13 @@
       priority = 10;
       size = 12 * 1024;
     }
+    {
+      device = "/swapfile2";
+      priority = 5;
+      size = 8 * 1024;
+    }
   ];
+  systemd.tmpfiles.settings.lru-gen."/sys/kernel/mm/lru_gen/min_ttl_ms".w.argument = "1000";
   systemd.sleep.settings.Sleep.AllowHibernation = lib.mkForce true;
   systemd.services.hibernate-fit = {
     description = "Size the hibernation image to the swap that is actually free";
