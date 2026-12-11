@@ -21,6 +21,9 @@ let
         readonly property var wakes: (${
           builtins.toJSON (lib.mapAttrs (_: host: host.wakes) (lib.filterAttrs (_: host: host ? wakes) facts))
         })
+        readonly property var forces: (${
+          builtins.toJSON (lib.mapAttrs (_: host: host.forces) (lib.filterAttrs (_: host: host ? forces) facts))
+        })
         readonly property var standbys: (${
           builtins.toJSON (
             map (name: {

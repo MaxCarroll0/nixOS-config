@@ -26,7 +26,8 @@ MouseArea {
     readonly property bool guest: target in fleet.guests
     readonly property bool online: target !== "" && upOf(target)
     readonly property bool wakeable: guest || Object.values(fleet.wakes ?? {}).some(list => (list ?? []).includes(target))
-    readonly property bool canSleep: fleet.sleepVerbs[target] !== "poweroff"
+    readonly property bool forceable: Object.values(fleet.forces ?? {}).some(list => (list ?? []).includes(target))
+    readonly property bool canSleep:fleet.sleepVerbs[target] !== "poweroff"
     readonly property string shown: target === "" ? "" : fleet.displayName(target)
     readonly property var actions: target === "" ? [] : [
         {
@@ -54,6 +55,16 @@ MouseArea {
             enabled: online,
             why: "offline",
             confirm: "reboot"
+        },
+        {
+            verb: "force-reboot",
+            label: "Force reboot",
+            icon: "electric_bolt",
+            describe: "Cut power from the waker, then boot; for a hung machine",
+            enabled: true,
+            why: "",
+            confirm: "force reboot",
+            hidden: !forceable
         },
         {
             verb: "shutdown",

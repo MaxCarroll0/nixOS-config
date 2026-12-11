@@ -20,6 +20,15 @@ let
     ${name}) sleepVerb=${f.sleep} ;;
   '';
 
+  forcers = lib.filterAttrs (_: f: f ? forces) facts;
+  forceCase = host: ''
+    ${host}) forcer=${
+      lib.head (
+        lib.mapAttrsToList (_: f: f.tailscale) (lib.filterAttrs (_: f: lib.elem host f.forces) forcers)
+      )
+    } ;;
+  '';
+
   idle = lib.attrByPath [ "local" "power" "idle" ] null config;
   autosuspends = idle != null && idle.policy == "autosuspend";
 
@@ -59,10 +68,12 @@ let
       config.systemd.package
       pkgs.openssh
       pkgs.coreutils
+      pkgs.curl
+      pkgs.jq
     ];
     text = ''
-      action=''${1:?usage: fleet-power wake|sleep|reboot|shutdown HOST}
-      host=''${2:?usage: fleet-power wake|sleep|reboot|shutdown HOST}
+      action=''${1:?usage: fleet-power wake|sleep|reboot|force-reboot|shutdown HOST}
+      host=''${2:?usage: fleet-power wake|sleep|reboot|force-reboot|shutdown HOST}
       self=$(< /proc/sys/kernel/hostname)
 
       guestOf=""
@@ -88,6 +99,28 @@ let
       }
 
       [ "$action" = wake ] && exec wake-peer "$host"
+
+      if [ "$action" = force-reboot ]; then
+        forcer=""
+        case "$host" in
+          ${lib.concatStrings (
+            map forceCase (lib.unique (lib.concatMap (f: f.forces) (lib.attrValues forcers)))
+          )}
+          *) ;;
+        esac
+        [ -n "$forcer" ] || { echo "$host has no hard power control" >&2; exit 2; }
+        reply=$(curl -fsS -m 10 -X POST "http://$forcer/force-off/$host") || { echo "waker $forcer is unreachable" >&2; exit 1; }
+        [ "$reply" = "forcing off" ] || { echo "waker refused: $reply" >&2; exit 1; }
+        health='{}'
+        for _ in $(seq 60); do
+          sleep 1
+          health=$(curl -fsS -m 5 "http://$forcer/health") || continue
+          [ "$(jq -r .forcing <<< "$health")" = false ] && break
+        done
+        [ "$(jq -r .pi_alive <<< "$health")" = false ] || { echo "$host still has power after the hold" >&2; exit 1; }
+        sleep 3
+        exec wake-peer "$host"
+      fi
 
       if [ -n "$guestOf" ]; then
         virsh="virsh -c qemu:///system"

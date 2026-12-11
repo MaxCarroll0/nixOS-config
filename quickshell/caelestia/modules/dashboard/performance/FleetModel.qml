@@ -25,6 +25,7 @@ Item {
     property var sleepRaw: ({})
     readonly property real sleepGrace: 90
     readonly property var wakes: fleetFacts.wakes
+    readonly property var forces: fleetFacts.forces
     readonly property var guests: fleetFacts.guests
     readonly property var sleepVerbs: fleetFacts.sleepVerbs
     property string repo: "https://github.com/MaxCarroll0/nixOS-config"

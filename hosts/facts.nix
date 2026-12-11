@@ -25,6 +25,7 @@
       "desktopnew"
       "pi"
     ];
+    forces = [ "pi" ];
   };
 
   pi = {
