@@ -1,14 +1,3 @@
-diff -ru a/fs/nilfs2/sysfs.c b/fs/nilfs2/sysfs.c
---- a/fs/nilfs2/sysfs.c
-+++ b/fs/nilfs2/sysfs.c
-@@ -204,6 +204,7 @@
- void nilfs_sysfs_delete_snapshot_group(struct nilfs_root *root)
- {
- 	kobject_put(&root->snapshot_kobj);
-+	wait_for_completion(&root->snapshot_kobj_unregister);
- }
- 
- /************************************************************************
 diff -ru a/fs/nilfs2/the_nilfs.c b/fs/nilfs2/the_nilfs.c
 --- a/fs/nilfs2/the_nilfs.c
 +++ b/fs/nilfs2/the_nilfs.c
@@ -29,17 +18,11 @@ diff -ru a/fs/nilfs2/the_nilfs.c b/fs/nilfs2/the_nilfs.c
  
  	root = nilfs_lookup_root(nilfs, cno);
  	if (root)
-@@ -887,6 +888,30 @@
- 	if (!new)
- 		return NULL;
- 
-+	new->cno = cno;
-+	new->ifile = NULL;
-+	new->nilfs = nilfs;
-+	refcount_set(&new->count, 1);
-+	atomic64_set(&new->inodes_count, 0);
-+	atomic64_set(&new->blocks_count, 0);
-+
+@@ -901,7 +902,18 @@
+ 	 * ensures a concurrent nilfs_lookup_root() can never observe a root
+ 	 * whose sysfs registration later fails and gets freed.
+ 	 */
+-	err = nilfs_sysfs_create_snapshot_group(new);
 +	while ((err = nilfs_sysfs_create_snapshot_group(new)) == -EEXIST) {
 +		root = nilfs_lookup_root(nilfs, cno);
 +		if (root) {
@@ -52,42 +35,6 @@ diff -ru a/fs/nilfs2/the_nilfs.c b/fs/nilfs2/the_nilfs.c
 +		set_current_state(TASK_UNINTERRUPTIBLE);
 +		schedule_timeout(1);
 +	}
-+	if (err) {
-+		kfree(new);
-+		return NULL;
-+	}
-+
- 	spin_lock(&nilfs->ns_cptree_lock);
- 
- 	p = &nilfs->ns_cptree.rb_node;
-@@ -903,29 +928,17 @@
- 		} else {
- 			refcount_inc(&root->count);
- 			spin_unlock(&nilfs->ns_cptree_lock);
-+			nilfs_sysfs_delete_snapshot_group(new);
- 			kfree(new);
- 			return root;
- 		}
- 	}
- 
--	new->cno = cno;
--	new->ifile = NULL;
--	new->nilfs = nilfs;
--	refcount_set(&new->count, 1);
--	atomic64_set(&new->inodes_count, 0);
--	atomic64_set(&new->blocks_count, 0);
--
- 	rb_link_node(&new->rb_node, parent, p);
- 	rb_insert_color(&new->rb_node, &nilfs->ns_cptree);
- 
- 	spin_unlock(&nilfs->ns_cptree_lock);
- 
--	err = nilfs_sysfs_create_snapshot_group(new);
--	if (err) {
--		kfree(new);
--		new = NULL;
--	}
--
- 	return new;
- }
- 
+ 	if (err) {
+ 		kfree(new);
+ 		return NULL;
