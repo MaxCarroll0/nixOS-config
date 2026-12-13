@@ -188,7 +188,7 @@ fi
 
 homeDone=1
 if [ "$remote" = 1 ]; then
-  asmax nix copy --to "ssh-ng://$host" "$system" ${home:+"$home"}
+  asmax nix copy --no-check-sigs --to "ssh-ng://$host" "$system" ${home:+"$home"}
   name=$(basename "$system")
   unit="upgrade-apply@$name.service"
   on_host systemctl start --no-block "$unit" || { echo "<3>cannot start $unit on $host"; exit 1; }
