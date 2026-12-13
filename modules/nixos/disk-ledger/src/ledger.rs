@@ -4149,11 +4149,7 @@ impl Ledger {
             id = self.tree.nodes[id as usize].parent;
         };
         if self.tree.dirty.keys().any(|id| under_roots(*id)) {
-            let mut newly_held = self.store.hold_temp_roots();
-            for target in store::directory_roots("/nix/var/nix").keys() {
-                newly_held |= self.store.hold(target);
-            }
-            self.model_dirty |= newly_held;
+            self.model_dirty |= self.store.hold_temp_roots();
             self.roots_due = self.roots_due.or(Some(clock()));
         }
     }
