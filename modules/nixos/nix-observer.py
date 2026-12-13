@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 
 import argparse
+import grp
 import hashlib
 import json
 import os
@@ -8,6 +9,7 @@ import re
 import secrets
 import shlex
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -207,8 +209,8 @@ class LiveBuilds:
             for drv in [drv for drv, build in self.builds.items() if build["phase"] in ("done", "failed") and now - build["since"] > LIVE_LINGER]:
                 del self.builds[drv]
             lines = [
-                'fleet_build_progress{builder="%s",drv="%s",package="%s",phase="%s",since="%d"} %.4f'
-                % (label(build["builder"]), label(os.path.basename(build["drv"])), label(build["package"]), build["phase"], build["since"], self.progress(build))
+                'fleet_build_progress{builder="%s",drv="%s",package="%s",phase="%s",since="%d",pid="%d"} %.4f'
+                % (label(build["builder"]), label(os.path.basename(build["drv"])), label(build["package"]), build["phase"], build["since"], os.getpid(), self.progress(build))
                 for build in self.builds.values()
             ]
         return "\n".join(lines) + "\n" if lines else ""
@@ -770,7 +772,15 @@ def realise_first(command, argv):
     return argv[:index] + verb + argv[index + 1 :] if verb else None
 
 
+def interrupt(signum, frame):
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    raise KeyboardInterrupt
+
+
 def main():
+    signal.signal(signal.SIGINT, interrupt)
+    signal.signal(signal.SIGTERM, interrupt)
     parser = argparse.ArgumentParser()
     parser.add_argument("--observed-command", dest="command", required=True)
     parser.add_argument("--observed-real", dest="real", required=True)
@@ -801,14 +811,40 @@ def main():
     return exit_code
 
 
+def as_text(event, line, shown_level, build_logs):
+    if event is None:
+        return line.rstrip("\n")
+    action = event.get("action")
+    if action == "msg" and event.get("level", 0) <= shown_level:
+        return event.get("msg", "")
+    if action == "start" and event.get("text") and event.get("level", 0) <= shown_level:
+        return event["text"]
+    if action == "result" and build_logs and event.get("type") == BUILD_LOG:
+        return str((event.get("fields") or [""])[0])
+    return None
+
+
+def may_join_novpn():
+    if os.getuid() == 0:
+        return True
+    try:
+        return grp.getgrnam("novpn").gr_gid in os.getgroups()
+    except KeyError:
+        return False
+
+
 def observe(name, real, forwarded, roots, stdout):
     observer = Observer(name, forwarded)
     command_args = add_log_options(forwarded) if observer.has_build_intent() else forwarded
     command = [real, *command_args]
-    if os.environ.get("NIX_OBSERVER_NOVPN") == "1" and Path("/run/wrappers/bin/sg").exists():
+    if os.environ.get("NIX_OBSERVER_NOVPN") == "1" and Path("/run/wrappers/bin/sg").exists() and may_join_novpn():
         command = ["/run/wrappers/bin/sg", "novpn", "-c", "exec " + shlex.join(command)]
     nom = None
-    if observer.has_build_intent() and os.environ.get("NIX_OBSERVER_PLAIN") != "1":
+    plain = os.environ.get("NIX_OBSERVER_PLAIN") == "1"
+    rendered = observer.has_build_intent() and not plain and not sys.stderr.isatty()
+    shown_level = 3 + sum(arg in ("-v", "--verbose") for arg in forwarded) - sum(arg in ("--quiet",) for arg in forwarded)
+    build_logs = bool({"-L", "--print-build-logs"} & set(forwarded))
+    if observer.has_build_intent() and not plain and sys.stderr.isatty():
         nom_environment = os.environ.copy()
         real_nix = os.environ.get("NIX_OBSERVER_REAL_NIX", real)
         nom_environment["PATH"] = str(Path(real_nix).parent) + os.pathsep + nom_environment.get("PATH", "")
@@ -830,6 +866,10 @@ def observe(name, real, forwarded, roots, stdout):
                     nom.stdin.flush()
                 except BrokenPipeError:
                     sys.stderr.write(line)
+            elif rendered:
+                text = as_text(event, line, shown_level, build_logs)
+                if text is not None:
+                    sys.stderr.write(text + "\n")
             elif not observer.redundant_progress(event):
                 sys.stderr.write(line)
         exit_code = child.wait()

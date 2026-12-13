@@ -317,7 +317,6 @@ in
       description = "Bump and push the shared flake lock, adopt it locally, upgrade home";
       wants = [ "network-online.target" ];
       after = [ "network-online.target" ];
-      environment.NIX_OBSERVER_PLAIN = "1";
       path = [ "/run/current-system/sw" ];
       serviceConfig = {
         Type = "oneshot";

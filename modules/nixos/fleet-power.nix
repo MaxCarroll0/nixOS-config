@@ -72,8 +72,8 @@ let
       pkgs.jq
     ];
     text = ''
-      action=''${1:?usage: fleet-power wake|sleep|reboot|force-reboot|shutdown HOST}
-      host=''${2:?usage: fleet-power wake|sleep|reboot|force-reboot|shutdown HOST}
+      action=''${1:?usage: fleet-power wake|sleep|reboot|force-reboot|shutdown|cancel HOST [PID]}
+      host=''${2:?usage: fleet-power wake|sleep|reboot|force-reboot|shutdown|cancel HOST [PID]}
       self=$(< /proc/sys/kernel/hostname)
 
       guestOf=""
@@ -99,6 +99,13 @@ let
       }
 
       [ "$action" = wake ] && exec wake-peer "$host"
+
+      if [ "$action" = cancel ]; then
+        pid=''${3:?usage: fleet-power cancel HOST PID}
+        [[ "$pid" =~ ^[0-9]+$ ]] || { echo "not a pid: $pid" >&2; exit 2; }
+        on "$host" "grep -qa nix-observer /proc/$pid/cmdline 2>/dev/null || { echo 'that build has already ended' >&2; exit 1; }; kill -INT $pid 2>/dev/null || sudo -n kill -INT $pid"
+        exit
+      fi
 
       if [ "$action" = force-reboot ]; then
         forcer=""

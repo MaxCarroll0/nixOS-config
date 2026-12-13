@@ -53,6 +53,14 @@ let
       '';
     };
   observedNix = observedWrapper "nix" "${config.nix.package}/bin/nix";
+  observedCommand =
+    command: if command == "nix" then observedNix else observedWrapper command "${config.nix.package}/bin/${command}";
+  observedSystemPath = pkgs.runCommand "nix-observed-commands" { } ''
+    mkdir -p $out/bin
+    ${lib.concatMapStrings (command: ''
+      ln -s ${observedCommand command}/bin/${command}-observed $out/bin/${command}
+    '') nixCommands}
+  '';
   contextWrapper =
     name: kind: binary:
     pkgs.writeShellApplication {
@@ -81,18 +89,11 @@ in
     environment.systemPackages = [
       observer
       watch
+      (lib.hiPrio observedSystemPath)
     ];
 
     security.wrappers =
-      lib.genAttrs nixCommands (
-        command:
-        wrapper "${
-          if command == "nix" then
-            observedNix
-          else
-            observedWrapper command "${config.nix.package}/bin/${command}"
-        }/bin/${command}-observed"
-      )
+      lib.genAttrs nixCommands (command: wrapper "${observedCommand command}/bin/${command}-observed")
       // {
         nixos-rebuild = wrapper "${
           contextWrapper "nixos-rebuild" "rebuild" "${pkgs.nixos-rebuild-ng}/bin/nixos-rebuild"

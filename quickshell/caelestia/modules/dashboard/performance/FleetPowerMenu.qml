@@ -75,7 +75,31 @@ MouseArea {
             why: "offline",
             confirm: "shut down"
         }
-    ].filter(action => !action.hidden)
+    ].filter(action => !action.hidden).concat(cancels)
+    readonly property var cancels: {
+        const invocations = {};
+        for (const build of fleet.current.builds ?? []) {
+            if (build.origin !== target || !build.pid || build.phase === "done" || build.phase === "failed")
+                continue;
+            const entry = invocations[build.invocation] ?? (invocations[build.invocation] = {
+                    pid: build.pid,
+                    packages: []
+                });
+            if (build.package && !entry.packages.includes(build.package))
+                entry.packages.push(build.package);
+        }
+        return Object.entries(invocations).map(([invocation, entry]) => ({
+                    verb: "cancel",
+                    key: `cancel:${invocation}`,
+                    args: [entry.pid],
+                    label: "Cancel build",
+                    icon: "cancel",
+                    describe: entry.packages.length ? entry.packages.join(", ") : "nix invocation " + entry.pid,
+                    enabled: true,
+                    why: "",
+                    confirm: "cancel this build"
+                }));
+    }
 
     function open(name: string): void {
         confirming = "";
@@ -100,8 +124,9 @@ MouseArea {
     }
 
     function run(action: var): void {
-        if (action.confirm && confirming !== action.verb) {
-            confirming = action.verb;
+        const key = action.key ?? action.verb;
+        if (action.confirm && confirming !== key) {
+            confirming = key;
             confirmReset.restart();
             return;
         }
@@ -110,7 +135,7 @@ MouseArea {
         failed = false;
         powerAction.stderrText = "";
         statusClear.stop();
-        powerAction.command = ["fleet-power", action.verb, target];
+        powerAction.command = ["fleet-power", action.verb, target].concat(action.args ?? []);
         powerAction.running = true;
         close();
     }
@@ -243,7 +268,7 @@ MouseArea {
                     id: row
 
                     required property var modelData
-                    readonly property bool armed: root.confirming === modelData.verb
+                    readonly property bool armed: root.confirming === (modelData.key ?? modelData.verb)
                     readonly property bool usable: modelData.enabled && !powerAction.running
 
                     Layout.fillWidth: true

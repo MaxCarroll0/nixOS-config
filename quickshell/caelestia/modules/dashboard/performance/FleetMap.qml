@@ -1562,8 +1562,10 @@ Item {
         onPressed: mouse => {
             const name = Object.keys(root.place).find(name => Math.hypot(root.place[name].x - mouse.x, root.place[name].y - mouse.y) < root.coreRadius + 10);
             if (mouse.button === Qt.RightButton) {
-                if (name && root.controllable(name))
-                    powerMenu.open(name);
+                const picked = root.hit(Qt.point(mouse.x, mouse.y));
+                const target = name ?? (picked?.kind === "build" ? picked.item.origin : null);
+                if (target && root.controllable(target))
+                    powerMenu.open(target);
                 else
                     mouse.accepted = false;
                 return;

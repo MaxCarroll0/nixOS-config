@@ -890,6 +890,8 @@ Item {
         return {
             key: `${labels.instance}\u001f${labels.invocation}\u001f${labels.drv}`,
             origin: labels.instance,
+            invocation: labels.invocation ?? "",
+            pid: labels.pid ?? "",
             builder: labels.builder,
             package: labels.package ?? "",
             phase: labels.phase ?? "build",
