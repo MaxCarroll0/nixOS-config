@@ -4810,6 +4810,7 @@ Prover modes and org match the template flakes' =fmt-*= scripts (those languages
 ** LSP
 Auto-start eglot in every prog-mode and (La)TeX buffer. Project roots are extended so Cargo/npm/Python/Nix subdirs are detected without a =.git=. =C-h T= echoes just the LSP-reported type at point via an eglot hover request.
 Workspace documentation uses Consult over the current LSP completion environment, with full Eldoc previews and typed entries only.
+A server shuts down with its last buffer, so it stops holding its project's direnv closure from the disk ledger.
 
 TODO: connect embedded buffers to project-local direnv servers or language servers hosted on the desktop.
 #+begin_src emacs-lisp
@@ -5063,6 +5064,7 @@ TODO: connect embedded buffers to project-local direnv servers or language serve
 (use-package eglot
   :custom
   (eglot-extend-to-xref t)
+  (eglot-autoshutdown t)
   (eglot-events-buffer-config '(:size 0 :format short))
   :hook
   (prog-mode . eglot-ensure)
