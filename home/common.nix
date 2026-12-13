@@ -5,6 +5,7 @@
   pkgs-unstable,
   curd,
   codex-cli,
+  claude-code,
   anipySrc,
   aniCliSrc,
   ...
@@ -137,6 +138,23 @@ let
     doCheck = false;
   };
 
+  mcpSharedPort = 38700;
+
+  mcpShared = {
+    nixos.command = "${pkgs.mcp-nixos}/bin/mcp-nixos";
+    context7.command = "${pkgs-unstable.context7-mcp}/bin/context7-mcp";
+    memory = {
+      command = "${pkgs-unstable.mcp-server-memory}/bin/mcp-server-memory";
+      env.MEMORY_FILE_PATH = "${config.xdg.dataHome}/mcp-memory/memory.jsonl";
+    };
+    arxiv-latex.command = "${arxiv-latex-mcp}/bin/arxiv-latex-mcp";
+    paper-search.command = "${paper-search-mcp}/bin/paper-search-mcp";
+  };
+
+  mcpSharedConfig = pkgs.writeText "mcp-shared.json" (builtins.toJSON { mcpServers = mcpShared; });
+
+  mcpSharedUrl = name: "http://127.0.0.1:${toString mcpSharedPort}/servers/${name}/mcp";
+
   # Both curd providers are Cloudflare-gated; the patch replays FlareSolverr's cf_clearance and UA.
   curdPatched = overrides.againstVersion "curd" "2.0.5" (lib.removeSuffix "\n" curd.version) (
     curd.overrideAttrs (old: {
@@ -265,8 +283,7 @@ in
     paper-search-mcp
     anipyCliPr
     pkgs-unstable.context7-mcp
-    (lib.meta.setPrio 5 pkgs-unstable.mcp-server-sequential-thinking)
-    (lib.meta.setPrio 6 pkgs-unstable.mcp-server-memory) # Note (conflict)
+    pkgs-unstable.mcp-server-memory
   ]
   ++ (with pkgs; [
     nixfmt-rfc-style
@@ -370,6 +387,44 @@ in
       RestartSec = 5;
     };
   };
+
+  systemd.user.services.mcp-shared = {
+    Unit.Description = "MCP servers shared by every Claude Code session";
+    Install.WantedBy = [ "default.target" ];
+    Service = {
+      ExecStartPre = "${pkgs.coreutils}/bin/mkdir -p ${config.xdg.dataHome}/mcp-memory";
+      ExecStart = lib.escapeShellArgs [
+        "${pkgs-unstable.mcp-proxy}/bin/mcp-proxy"
+        "--host"
+        "127.0.0.1"
+        "--port"
+        (toString mcpSharedPort)
+        "--pass-environment"
+        "--log-level"
+        "WARNING"
+        "--named-server-config"
+        mcpSharedConfig
+      ];
+      Restart = "on-failure";
+      RestartSec = 5;
+    };
+  };
+
+  home.activation.claudeMcpShared = lib.hm.dag.entryAfter [ "writeBoundary" ] /* bash */ ''
+    _claude_json="$HOME/.claude.json"
+    if [ -f "$_claude_json" ]; then
+      _claude=${claude-code}/bin/claude
+      if ${pkgs.jq}/bin/jq -e '.mcpServers["sequential-thinking"]' "$_claude_json" >/dev/null; then
+        run "$_claude" mcp remove -s user sequential-thinking >/dev/null
+      fi
+      ${lib.concatMapStrings (name: ''
+        if [ "$(${pkgs.jq}/bin/jq -r '.mcpServers["${name}"].url // empty' "$_claude_json")" != "${mcpSharedUrl name}" ]; then
+          run "$_claude" mcp remove -s user ${name} >/dev/null 2>&1 || true
+          run "$_claude" mcp add -s user -t http ${name} ${mcpSharedUrl name} >/dev/null
+        fi
+      '') (lib.attrNames mcpShared)}
+    fi
+  '';
 
   # A writable copy, replaced on every switch, so the repo file stays the source of truth.
   home.activation.curdConf = lib.hm.dag.entryAfter [ "writeBoundary" ] /* bash */ ''
