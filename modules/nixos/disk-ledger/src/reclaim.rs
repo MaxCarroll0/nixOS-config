@@ -1946,6 +1946,7 @@ impl Model {
         containers: &HashMap<String, usize>,
         projects: &mut Vec<Item>,
         project_index: &mut HashMap<String, usize>,
+        held: bool,
     ) -> Option<Owner> {
         if let Some(index) = explicit.get(link) {
             return Some(Owner::Item(*index));
@@ -1981,6 +1982,9 @@ impl Model {
             return None;
         }
         let key = project_for(link)?;
+        if held {
+            return Some(Owner::Held);
+        }
         let position = *project_index.entry(key.clone()).or_insert_with(|| {
             projects.push(
                 Item::new(Kind::Project, format!("{key} roots"), 0.0)
@@ -2046,6 +2050,7 @@ impl Model {
         links.sort_by(|a, b| a.0.cmp(b.0));
         let mut protected_links: Vec<(String, Vec<u32>)> = Vec::new();
         let mut project_targets: Vec<(usize, Vec<u32>)> = Vec::new();
+        let mut held_links: Vec<(String, Vec<u32>)> = Vec::new();
         for (link, targets) in links {
             match self.owner_of(
                 link,
@@ -2053,6 +2058,7 @@ impl Model {
                 &containers,
                 &mut projects,
                 &mut project_index,
+                targets.iter().any(|slot| store.is_held(*slot)),
             ) {
                 None => {
                     protected_links.push((link.clone(), targets.clone()));
@@ -2062,6 +2068,7 @@ impl Model {
                 }
                 Some(Owner::Item(index)) => items[index].targets.extend(targets.iter().copied()),
                 Some(Owner::Project(index)) => project_targets.push((index, targets.clone())),
+                Some(Owner::Held) => held_links.push((link.clone(), targets.clone())),
             }
         }
         for (index, targets) in project_targets {
@@ -2083,7 +2090,8 @@ impl Model {
             item.targets = vec![*slot];
             items.push(item);
         }
-        let in_use = take_in_use(&mut items, store);
+        let mut in_use = take_in_use(&mut items, store);
+        in_use.extend(held_links);
         for (link, _) in &in_use {
             let reason = if link == HELD_LINK { "opened by a process" } else { "in use by a process" };
             self.protected.insert(link.clone(), reason.into());
@@ -2282,6 +2290,7 @@ impl Model {
 enum Owner {
     Item(usize),
     Project(usize),
+    Held,
 }
 
 pub fn removed_with(store: &Store, starts: &[u32], taken: &mut [bool]) -> Vec<u32> {

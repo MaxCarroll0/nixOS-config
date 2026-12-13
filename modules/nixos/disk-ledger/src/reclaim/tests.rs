@@ -1023,3 +1023,18 @@ fn an_item_with_a_held_root_is_in_use_not_reclaimable() {
         ]
     );
 }
+
+#[test]
+fn a_held_link_leaves_the_rest_of_its_project_reclaimable() {
+    let mut model = Model::new("/home/me", "me", None);
+    let explicit: Explicit = HashMap::new();
+    let containers: HashMap<String, usize> = HashMap::new();
+    let mut projects: Vec<Item> = Vec::new();
+    let mut index: HashMap<String, usize> = HashMap::new();
+    let held = model.owner_of("/home/me/src/app/result-emacs", &explicit, &containers, &mut projects, &mut index, true);
+    let free = model.owner_of("/home/me/src/app/result-old", &explicit, &containers, &mut projects, &mut index, false);
+    assert!(matches!(held, Some(Owner::Held)));
+    assert!(matches!(free, Some(Owner::Project(0))));
+    assert_eq!(projects.len(), 1);
+    assert_eq!(projects[0].links, ["/home/me/src/app/result-old"]);
+}
