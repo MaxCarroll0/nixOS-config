@@ -612,6 +612,7 @@ in
         extraFlags = [
           "--collector.filesystem.fs-types-exclude=^(autofs|binfmt_misc|bpf|cgroup2?|configfs|debugfs|devpts|devtmpfs|fusectl|hugetlbfs|iso9660|mqueue|nsfs|overlay|proc|procfs|pstore|rpc_pipefs|securityfs|selinuxfs|squashfs|erofs|sysfs|tracefs|cifs|smb3|nfs4?|fuse\\.sshfs)$"
           "--no-collector.powersupplyclass"
+          "--no-collector.thermal_zone"
         ];
       };
 
