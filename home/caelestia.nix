@@ -43,6 +43,10 @@ let
   '';
 
   cli = inputs.caelestia-shell.inputs.caelestia-cli.packages.${system}.default.overrideAttrs (old: {
+    # Upstream replaces patchPhase without applying patches.
+    postUnpack = (old.postUnpack or "") + ''
+      patch -d "$sourceRoot" -p1 < ${./patches/caelestia-cli-shell-systemd.patch}
+    '';
     postInstall =
       (old.postInstall or "")
       + "\n"

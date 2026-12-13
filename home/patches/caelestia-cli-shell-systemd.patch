@@ -1,0 +1,28 @@
+diff -ru a/src/caelestia/subcommands/shell.py b/src/caelestia/subcommands/shell.py
+--- a/src/caelestia/subcommands/shell.py	2026-12-13 19:17:06.956932076 +0000
++++ b/src/caelestia/subcommands/shell.py	2026-12-13 19:17:06.973788306 +0000
+@@ -16,6 +16,10 @@
+         self.args = args
+ 
+     def run(self) -> None:
++        unit = self.systemd_verb()
++        if unit:
++            subprocess.run(["systemctl", "--user", unit, "caelestia.service"], check=True)
++            return
+         if self.args.show:
+             # Print the ipc
+             self.print_ipc()
+@@ -37,6 +41,13 @@
+             # Start the shell
+             self.start_shell()
+ 
++    def systemd_verb(self) -> str | None:
++        if self.args.show or self.args.log or self.args.message:
++            return None
++        if subprocess.run(["systemctl", "--user", "cat", "caelestia.service"], capture_output=True).returncode != 0:
++            return None
++        return "stop" if self.args.kill else "restart" if self.args.restart else "start"
++
+     def shell(self, *args: str) -> str:
+         return subprocess.check_output(["qs", "-c", "caelestia", *args], text=True)
+ 
