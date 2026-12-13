@@ -692,16 +692,31 @@ local function terminate(pid)
         pid, wm.term_grace_ds, pid, pid)))
 end
 
+local function windows_by_pid()
+    local counts = {}
+    for _, window in ipairs(hl.get_windows()) do
+        if window.pid then counts[window.pid] = (counts[window.pid] or 0) + 1 end
+    end
+    return counts
+end
+
 function wm.quit()
-    local done = {}
+    local owned = windows_by_pid()
+    local chosen, order = {}, {}
     each_target_window(function(window)
-        if window.class:lower() == "emacs" or not window.pid or window.pid <= 1 then
-            close_window(window)
-        elseif not done[window.pid] then
-            done[window.pid] = true
-            terminate(window.pid)
-        end
+        table.insert(order, window)
+        if window.pid then chosen[window.pid] = (chosen[window.pid] or 0) + 1 end
     end)
+    local done = {}
+    for _, window in ipairs(order) do
+        local pid = window.pid
+        if window.class:lower() == "emacs" or not pid or pid <= 1 or chosen[pid] < (owned[pid] or 0) then
+            close_window(window)
+        elseif not done[pid] then
+            done[pid] = true
+            terminate(pid)
+        end
+    end
 end
 
 local ace_letters = "asdfghjklqwertyuipzxcvbnm"
