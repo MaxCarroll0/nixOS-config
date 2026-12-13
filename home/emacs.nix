@@ -12,6 +12,16 @@
 
 let
   overrides = import ../lib/overrides.nix { inherit lib; };
+  pointedAt =
+    package: variable: executable:
+    pkgs.symlinkJoin {
+      inherit (package) name meta;
+      paths = [ package ];
+      nativeBuildInputs = [ pkgs.makeBinaryWrapper ];
+      postBuild = ''
+        wrapProgram $out/bin/${package.meta.mainProgram} --set ${variable} ${lib.getExe executable}
+      '';
+    };
 in
 {
   options.local.emacs.guiToolkit = lib.mkOption {
@@ -29,8 +39,10 @@ in
         d.en-computers
         d.en-science
       ]))
-      (pkgs-unstable.claude-agent-acp.override { inherit claude-code; })
-      (pkgs-unstable.codex-acp.override { codex = codex-cli; })
+      (pointedAt (pkgs-unstable.claude-agent-acp.override {
+        claude-code = pkgs.writeShellScriptBin "claude" "exit 127";
+      }) "CLAUDE_CODE_EXECUTABLE" claude-code)
+      (pointedAt pkgs-unstable.codex-acp "CODEX_PATH" codex-cli)
       (pkgs.writeShellScriptBin "agda-desktop" ''
         remote_command='/home/max/.nix-profile/bin/direnv exec /home/max/part-iii/hazel-type-slicing-formalism agda'
         printf -v remote_args ' %q' "$@"
@@ -83,7 +95,12 @@ in
                 pname = "structural-editing";
                 version = "1";
                 src = ../emacs/lisp;
-                packageRequires = [ combobulate neocaml epkgs.meow epkgs.yasnippet ];
+                packageRequires = [
+                  combobulate
+                  neocaml
+                  epkgs.meow
+                  epkgs.yasnippet
+                ];
               };
               codeium = epkgs.trivialBuild {
                 pname = "codeium";

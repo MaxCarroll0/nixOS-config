@@ -816,7 +816,11 @@ def as_text(event, line, shown_level, build_logs):
         return line.rstrip("\n")
     action = event.get("action")
     if action == "msg" and event.get("level", 0) <= shown_level:
-        return event.get("msg", "")
+        message = event.get("msg", "")
+        # Nix 2.34 logs store-optimise hard links at talkative verbosity but labels them level 0 in internal-json.
+        if shown_level < 4 and message.startswith('linking "') and '"/nix/store/.links/' in message:
+            return None
+        return message
     if action == "start" and event.get("text") and event.get("level", 0) <= shown_level:
         return event["text"]
     if action == "result" and build_logs and event.get("type") == BUILD_LOG:
