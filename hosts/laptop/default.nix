@@ -22,6 +22,7 @@
     ../../modules/nixos/nas/unlock.nix
     ../../modules/nixos/lockdown-guard.nix
     ./hibernate.nix
+    ./power-source.nix
   ];
 
   networking.hostName = "laptop";
@@ -175,6 +176,10 @@
 
   # The BIOS's FAN0._FST method raises an ACPI error on every read, so the fan has no readable speed.
   local.monitoring.exporter.hwmonChipExclude = "pnp0c0b";
+  local.monitoring.exporter.scrapeCadenceOverrides.ec-sensors = {
+    match = "^(power_supply_(bat1|ucsi_.*)|nvme_nvme0|thermal_thermal_zone(1|8))$";
+    interval = "60s";
+  };
   boot.consoleLogLevel = 3;
 
   services.earlyoom = {

@@ -569,13 +569,21 @@ let
       ''
         echo '# HELP node_hwmon_temp_celsius Hardware monitor for temperature (input)'
         echo '# TYPE node_hwmon_temp_celsius gauge'
+        echo '# HELP node_hwmon_in_volts Hardware monitor for voltage (input)'
+        echo '# TYPE node_hwmon_in_volts gauge'
+        echo '# HELP node_hwmon_curr_amps Hardware monitor for current (input)'
+        echo '# TYPE node_hwmon_curr_amps gauge'
+        echo '# HELP node_hwmon_power_watt Hardware monitor for power usage in watts (input)'
+        echo '# TYPE node_hwmon_power_watt gauge'
+        echo '# HELP node_hwmon_fan_rpm Hardware monitor for fan revolutions per minute (input)'
+        echo '# TYPE node_hwmon_fan_rpm gauge'
         echo '# HELP node_hwmon_chip_names Annotation metric for human-readable chip names'
         echo '# TYPE node_hwmon_chip_names gauge'
         ${drivePowerState}
         for chip in /sys/class/hwmon/hwmon*; do
-          chip_name=$(cat "$chip/name" 2>/dev/null) || continue
+          chip_name=$(tr '[:upper:]' '[:lower:]' < "$chip/name" 2>/dev/null | tr -c 'a-z0-9:_\n' '_') || continue
           device=$(readlink -f "$chip/device") || continue
-          label=$(printf '%s' "$device" | awk -F/ '{ print $(NF-1) "_" $NF }')
+          label=$(printf '%s' "$device" | awk -F/ '{ print tolower($(NF-1) "_" $NF) }' | tr -c 'a-z0-9:_\n' '_')
           printf '%s\n' "$label" | grep -Eq -- ${lib.escapeShellArg override.match} || continue
 
           ${lib.optionalString override.onlyWhenActive ''
@@ -590,13 +598,21 @@ let
           ''}
 
           printf 'node_hwmon_chip_names{chip="%s",chip_name="%s"} 1\n' "$label" "$chip_name"
-          for input in "$chip"/temp*_input; do
+          for input in "$chip"/*_input; do
             [ -e "$input" ] || continue
             sensor=$(basename "$input" _input)
-            read -r milli < "$input" || continue
-            printf '%s\n' "$milli" | grep -Eq '^-?[0-9]+$' || continue
-            printf 'node_hwmon_temp_celsius{chip="%s",sensor="%s"} %s\n' \
-              "$label" "$sensor" "$(awk -v m="$milli" 'BEGIN { printf "%.3f", m / 1000 }')"
+            case "$sensor" in
+              temp*) metric=node_hwmon_temp_celsius scale=1000 ;;
+              in*) metric=node_hwmon_in_volts scale=1000 ;;
+              curr*) metric=node_hwmon_curr_amps scale=1000 ;;
+              power*) metric=node_hwmon_power_watt scale=1000000 ;;
+              fan*) metric=node_hwmon_fan_rpm scale=1 ;;
+              *) continue ;;
+            esac
+            read -r raw < "$input" || continue
+            printf '%s\n' "$raw" | grep -Eq '^-?[0-9]+$' || continue
+            printf '%s{chip="%s",sensor="%s"} %s\n' \
+              "$metric" "$label" "$sensor" "$(awk -v r="$raw" -v s="$scale" 'BEGIN { printf "%.6g", r / s }')"
           done
         done
       '';

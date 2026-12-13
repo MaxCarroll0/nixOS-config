@@ -129,16 +129,9 @@ let
         honor_labels = true;
         static_configs = [ { targets = [ "127.0.0.1:${toString powerStatePort}" ]; } ];
       }
-      {
-        job_name = "node";
-        metric_relabel_configs = nodeDrops;
-        static_configs = [
-          {
-            targets = [ "127.0.0.1:${toString config.services.prometheus.exporters.node.port}" ];
-            labels.instance = instanceName;
-          }
-        ];
-      }
+    ]
+    ++ nodeJobs
+    ++ [
       {
         job_name = "power-meter";
         scrape_interval = "5s";
@@ -292,6 +285,39 @@ let
   };
 
   ruleFile = name: groups: yaml.generate "${name}.yml" { inherit groups; };
+
+  slowCollectors = [ "systemd" ];
+
+  nodeJobs =
+    map
+      (
+        job:
+        {
+          inherit (job) job_name params;
+          metric_relabel_configs = nodeDrops;
+          static_configs = [
+            {
+              targets = [ "127.0.0.1:${toString config.services.prometheus.exporters.node.port}" ];
+              labels.instance = instanceName;
+            }
+          ];
+        }
+        // lib.optionalAttrs (job ? scrape_interval) {
+          inherit (job) scrape_interval scrape_timeout;
+        }
+      )
+      [
+        {
+          job_name = "node";
+          params."exclude[]" = slowCollectors;
+        }
+        {
+          job_name = "node-slow";
+          params."collect[]" = slowCollectors;
+          scrape_interval = "60s";
+          scrape_timeout = "10s";
+        }
+      ];
 
   nodeDrops = [
     {
@@ -578,7 +604,6 @@ in
         enabledCollectors = [
           "hwmon"
           "cpufreq"
-          "thermal_zone"
           "textfile"
           "systemd"
           "pressure"
@@ -586,6 +611,7 @@ in
         ++ lib.optionals pkgs.stdenv.hostPlatform.isx86 [ "rapl" ];
         extraFlags = [
           "--collector.filesystem.fs-types-exclude=^(autofs|binfmt_misc|bpf|cgroup2?|configfs|debugfs|devpts|devtmpfs|fusectl|hugetlbfs|iso9660|mqueue|nsfs|overlay|proc|procfs|pstore|rpc_pipefs|securityfs|selinuxfs|squashfs|erofs|sysfs|tracefs|cifs|smb3|nfs4?|fuse\\.sshfs)$"
+          "--no-collector.powersupplyclass"
         ];
       };
 
@@ -631,6 +657,7 @@ in
     (lib.mkIf (cfg.exporter.enable && !cfg.server.enable) {
       systemd.services.vmagent = {
         startLimitIntervalSec = 0;
+        environment.remoteWrite_flushInterval = "5s";
         serviceConfig = {
           Restart = lib.mkForce "always";
           RestartSec = "30s";
@@ -644,7 +671,7 @@ in
           "-remoteWrite.maxDiskUsagePerURL=${
             lib.concatStringsSep "," ([ "2GB" ] ++ map (_: "256MB") standbyAddresses)
           }"
-          "-remoteWrite.flushInterval=5s"
+          "-envflag.enable"
         ]
         ++ map (
           address: "-remoteWrite.url=http://${address}:${toString fleetCachePort}/api/v1/write"
@@ -654,18 +681,7 @@ in
             scrape_interval = "1s";
             scrape_timeout = "900ms";
           };
-          scrape_configs = [
-            {
-              job_name = "node";
-              metric_relabel_configs = nodeDrops;
-              static_configs = [
-                {
-                  targets = [ "127.0.0.1:${toString config.services.prometheus.exporters.node.port}" ];
-                  labels.instance = instanceName;
-                }
-              ];
-            }
-          ];
+          scrape_configs = nodeJobs;
         };
       };
     })
@@ -768,7 +784,9 @@ in
               "-remoteWrite.maxDiskUsagePerURL=256MB"
               "-remoteWrite.flushInterval=5s"
             ]
-            ++ map (address: "-remoteWrite.url=http://${address}:${toString fleetCachePort}/api/v1/write") standbyAddresses
+            ++ map (
+              address: "-remoteWrite.url=http://${address}:${toString fleetCachePort}/api/v1/write"
+            ) standbyAddresses
           );
           DynamicUser = true;
           StateDirectory = "fleet-cache-mirror";
