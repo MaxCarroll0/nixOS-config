@@ -23,7 +23,7 @@ let
   rouse =
     b:
     if config.local.wake.peers ? ${b.wakePeer} then
-      "exec ${config.local.wake.package}/bin/wake-peer ${b.wakePeer}"
+      "WAKE_REASON=\"nix remote build\" exec ${config.local.wake.package}/bin/wake-peer ${b.wakePeer}"
     else
       lib.optionalString (b.wake.mac != null) ''
         wol ${lib.optionalString (b.wake.broadcast != null) "-i ${b.wake.broadcast}"} ${b.wake.mac}

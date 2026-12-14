@@ -24,6 +24,7 @@ Item {
     property var sleep: ({})
     property var sleepRaw: ({})
     readonly property real heavyCores: 0.5
+    readonly property real wakeWindow: 300
     readonly property real sleepGrace: 90
     readonly property var wakes: fleetFacts.wakes
     readonly property var forces: fleetFacts.forces
@@ -239,7 +240,10 @@ Item {
             since: done => root.query(root.live, `autosuspend_idle_since_seconds ${awake}`, done),
             idle: done => root.query(root.live, `autosuspend_idle_time_seconds ${awake}`, done),
             held: done => root.query(root.live, `autosuspend_held ${awake}`, done),
-            heavy: done => root.query(root.live, `topk by (instance) (1, sum by (instance, unit) (rate(node_unit_cpu_seconds_total[2m]))) > ${root.heavyCores} ${awake}`, done)
+            awakeSince: done => root.query(root.live, `node_awake_since_seconds ${awake}`, done),
+            wakeSource: done => root.query(root.live, `last_over_time(node_wake_source_info[10m]) ${awake}`, done),
+            wakeRequest: done => root.query(root.live, "last_over_time(fleet_wake_request_seconds[1d])", done),
+            heavy: done => root.query(root.live, `topk by (instance) (1, sum by (instance, unit) (rate(node_unit_cpu_seconds_total{unit!="user.slice"}[2m]))) > ${root.heavyCores} ${awake}`, done)
         };
         for (const guest in root.guests)
             jobs[guest] = done => root.getJson(`http://${root.guests[guest]}:7782/`, done);
@@ -287,7 +291,7 @@ Item {
             entry(name).at = since > 0 ? since + (idle[name] ?? 0) : 0;
         }
         for (const sample of results.held ?? [])
-            entry(sample.metric.instance).held.push(sample.metric.check);
+            entry(sample.metric.instance).held.push(sample.metric.detail || sample.metric.check);
         for (const guest in root.guests) {
             const status = results[guest];
             if (!status)
@@ -301,12 +305,36 @@ Item {
             if (status.locks > 0)
                 entry(guest).held.push("locked");
         }
+        for (const sample of results.awakeSince ?? [])
+            entry(sample.metric.instance).since = parseFloat(sample.value[1]);
+        for (const sample of results.wakeSource ?? [])
+            entry(sample.metric.instance).source = [sample.metric.source, sample.metric.irq].filter(part => part).join(", ");
+        for (const sample of results.wakeRequest ?? []) {
+            const request = {
+                by: sample.metric.by,
+                reason: sample.metric.reason,
+                at: parseFloat(sample.value[1])
+            };
+            const target = entry(sample.metric.instance);
+            if (!target.request || request.at > target.request.at)
+                target.request = request;
+        }
         for (const sample of results.heavy ?? [])
             entry(sample.metric.instance).heavy = {
                 unit: sample.metric.unit,
                 cores: parseFloat(sample.value[1])
             };
         return sleep;
+    }
+
+    function wokeText(name: string): string {
+        const entry = root.sleep[name];
+        if (!entry?.since)
+            return "";
+        const request = entry.request;
+        if (request && request.at > entry.since - root.wakeWindow && request.at < entry.since + 30)
+            return `woken ${root.stamp(entry.since)} by ${request.by}: ${request.reason}`;
+        return entry.source ? `woke ${root.stamp(entry.since)}: ${entry.source}` : "";
     }
 
     function heavyText(name: string): string {
@@ -324,7 +352,7 @@ Item {
             return entry.state === "paused" ? "paused" : "";
         if (entry.at > 0) {
             const left = entry.at - root.now;
-            return left > 60 ? `sleeps in ${Math.ceil(left / 60)}m` : "sleeping soon";
+            return left > 60 ? `sleeps ${root.stamp(entry.at)} (in ${Math.ceil(left / 60)}m)` : "sleeping soon";
         }
         return entry.held.length ? `awake: ${entry.held.join(", ")}` : "awake";
     }

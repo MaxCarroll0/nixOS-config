@@ -24,7 +24,7 @@ if [ "$remote" = 1 ]; then
     echo "$host already has origin's lock ${originLock:0:7} pushed"
     exit 0
   fi
-  asmax wake-peer "$host" || { echo "<3>cannot wake $host"; exit 1; }
+  asmax env WAKE_REASON=nixos-upgrade wake-peer "$host" || { echo "<3>cannot wake $host"; exit 1; }
 fi
 
 claimed=0

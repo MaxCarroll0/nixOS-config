@@ -571,8 +571,16 @@ let
       }'
   '';
 
+  wakeSnapshot = "/run/wake-sources.before";
+
+  wakeCounts = pkgs.writeShellScriptBin "wake-counts" ''
+    for source in /sys/class/wakeup/*; do
+      printf '%s %s\n' "$(< "$source/name")" "$(< "$source/event_count")"
+    done
+  '';
+
   # Kernel uptime counts suspended time, so boot time cannot answer how long the host has been awake.
-  awakeSince = writeCollector "awake-since" [ pkgs.gawk ] ''
+  awakeSince = writeCollector "awake-since" [ pkgs.gawk wakeCounts ] ''
     if [ "''${1:-}" = resume ]; then
       since=$(date +%s)
     else
@@ -580,11 +588,28 @@ let
       previous=$(awk '/^node_awake_since_seconds/ { print $2 }' "$out" 2>/dev/null || true)
       if [ -n "$previous" ] && [ "$previous" -gt "$since" ]; then
         since=$previous
+        kept=1
       fi
     fi
     echo '# HELP node_awake_since_seconds Unix time of the last boot or resume.'
     echo '# TYPE node_awake_since_seconds gauge'
     printf 'node_awake_since_seconds %s\n' "$since"
+    source="" irq=""
+    if [ "''${1:-}" = resume ]; then
+      irq=$(cat /sys/power/pm_wakeup_irq 2>/dev/null || true)
+      [ -n "$irq" ] && irq=$(cat "/sys/kernel/irq/$irq/actions" 2>/dev/null || echo "$irq")
+      if [ -r ${wakeSnapshot} ]; then
+        source=$(wake-counts | awk 'NR == FNR { before[$1] = $2; next } $2 - before[$1] > best { best = $2 - before[$1]; name = $1 } END { print name }' ${wakeSnapshot} -)
+      fi
+    elif [ -n "''${kept:-}" ]; then
+      source=$(awk -F '"' '/^node_wake_source_info/ { print $2 }' "$out" 2>/dev/null || true)
+      irq=$(awk -F '"' '/^node_wake_source_info/ { print $4 }' "$out" 2>/dev/null || true)
+    fi
+    if [ -n "$source$irq" ]; then
+      echo '# HELP node_wake_source_info The wakeup source with the most events across the last sleep, and the wake irq handler.'
+      echo '# TYPE node_wake_source_info gauge'
+      printf 'node_wake_source_info{source="%s",irq="%s"} 1\n' "$source" "$irq"
+    fi
   '';
 
   hwmonOverrideCollector =
@@ -702,6 +727,9 @@ in
         environment.etc."systemd/system-sleep/textfile-awake-since" = {
           mode = "0755";
           source = pkgs.writeShellScript "textfile-awake-since-sleep" ''
+            if [ "$1" = pre ]; then
+              ${wakeCounts}/bin/wake-counts > ${wakeSnapshot}
+            fi
             if [ "$1" = post ]; then
               ${lib.getExe awakeSince} resume
             fi

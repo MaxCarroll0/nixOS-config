@@ -32,12 +32,40 @@ let
   idle = lib.attrByPath [ "local" "power" "idle" ] null config;
   autosuspends = idle != null && idle.policy == "autosuspend";
 
+  holdDetail = pkgs.writeShellApplication {
+    name = "hold-detail";
+    runtimeInputs = [
+      pkgs.coreutils
+      pkgs.gnugrep
+      pkgs.iproute2
+      pkgs.glibc.bin
+    ];
+    text = ''
+      reason=$*
+      if [[ "$reason" =~ ^Command\ ([^ ]+).*\ succeeded$ ]]; then
+        head -n 1 "/run/autosuspend-hold/''${BASH_REMATCH[1]##*/}" 2>/dev/null || true
+      elif [[ "$reason" =~ ^Ports\ \[([0-9,\ ]+)\]\ are\ connected ]]; then
+        peers=""
+        for port in ''${BASH_REMATCH[1]//,/ }; do
+          for address in $(ss -Htn state established "( sport = :$port )" | awk '{ sub(/:[0-9]+$/, "", $4); gsub(/[][]/, "", $4); print $4 }' | sort -u); do
+            name=$(getent hosts "$address" | awk '{ print $2; exit }')
+            peers="$peers ''${name:-$address}:$port"
+          done
+        done
+        echo "''${peers# }"
+      else
+        echo "$reason"
+      fi
+    '';
+  };
+
   autosuspendCountdown = pkgs.writeShellApplication {
     name = "autosuspend-countdown";
     runtimeInputs = [
       config.systemd.package
       pkgs.gawk
       pkgs.coreutils
+      holdDetail
     ];
     text = ''
       out=/var/lib/node-exporter-textfile/autosuspend.prom
@@ -48,13 +76,24 @@ let
             print "autosuspend_idle_time_seconds " idle > tmp
             printf "autosuspend_idle_since_seconds %d\n", since > tmp
             printf "autosuspend_checked_seconds %d\n", checked > tmp
-            for (check in held) print "autosuspend_held{check=\"" check "\"} 1" > tmp
+            for (check in held) print "autosuspend_held{check=\"" check "\",detail=\"" held[check] "\"} 1" > tmp
             close(tmp)
             system("mv " tmp " " out)
           }
           BEGIN { since = 0; checked = 0 }
           /Starting new check iteration/ { delete held; checked = $1 + 0 }
-          match($0, /Check [A-Za-z0-9_]+ matched/) { held[substr($0, RSTART + 6, RLENGTH - 14)] = 1 }
+          match($0, /Check [A-Za-z0-9_]+ matched/) {
+            check = substr($0, RSTART + 6, RLENGTH - 14)
+            reason = $0
+            sub(/.* Reason: /, "", reason)
+            gsub(/\047/, "", reason)
+            detail = ""
+            command = "hold-detail \047" reason "\047"
+            command | getline detail
+            close(command)
+            gsub(/["\\]/, "", detail)
+            held[check] = substr(detail, 1, 80)
+          }
           /System is active/ { since = 0; emit() }
           /System is idle since/ { if (since == 0) since = $1 + 0; delete held; emit() }
         '
@@ -98,7 +137,7 @@ let
         fi
       }
 
-      [ "$action" = wake ] && exec wake-peer "$host"
+      [ "$action" = wake ] && WAKE_REASON="fleet menu" exec wake-peer "$host"
 
       if [ "$action" = cancel ]; then
         pid=''${3:?usage: fleet-power cancel HOST PID}
@@ -126,7 +165,7 @@ let
         done
         [ "$(jq -r .pi_alive <<< "$health")" = false ] || { echo "$host still has power after the hold" >&2; exit 1; }
         sleep 3
-        exec wake-peer "$host"
+        WAKE_REASON="fleet menu: force reboot" exec wake-peer "$host"
       fi
 
       if [ -n "$guestOf" ]; then

@@ -93,7 +93,7 @@ upscale_remote() {
 
 if [ "$where" = local ]; then
   upscale_local
-elif wake-peer "$HOST" > /dev/null; then
+elif WAKE_REASON="wallpaper upscale" wake-peer "$HOST" > /dev/null; then
   upscale_remote || {
     echo "wallpaper-upscale: upscaling on $HOST failed" >&2
     exit 1

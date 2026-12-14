@@ -1662,6 +1662,14 @@ Item {
                 StyledText {
                     Layout.alignment: Qt.AlignHCenter
                     visible: text !== ""
+                    text: root.fleet.following ? root.fleet.wokeText(label.modelData) : ""
+                    font: Tokens.font.label.small
+                    color: Colours.palette.m3onSurfaceVariant
+                }
+
+                StyledText {
+                    Layout.alignment: Qt.AlignHCenter
+                    visible: text !== ""
                     text: root.fleet.following ? root.fleet.heavyText(label.modelData) : ""
                     font: Tokens.font.label.small
                     color: Colours.palette.m3tertiary

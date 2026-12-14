@@ -310,7 +310,7 @@ eval-cache = false"
   case " $REBUILD_WAKE_PEERS " in
     *" $target "*)
       if command -v wake-peer >/dev/null 2>&1; then
-        wake-peer "$target" || echo "warning: could not wake $target" >&2
+        WAKE_REASON="rebuild $action" wake-peer "$target" || echo "warning: could not wake $target" >&2
       fi ;;
   esac
 

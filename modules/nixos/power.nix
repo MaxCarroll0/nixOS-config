@@ -275,9 +275,12 @@ let
                  | select(.[3] == "block")
                  | select(.[1] != "keep-awake-drain")
                  | select(.[0] | split(":") | any(. == "sleep" or . == "shutdown"))
-                 | .[5]')
+                 | "\\(.[5]) \\(.[1]): \\(.[2])"')
 
       [ -n "$pids" ] || exit 1
+      mkdir -p /run/autosuspend-hold
+      cut -d ' ' -f 2- <<< "$pids" | paste -sd ',' > /run/autosuspend-hold/keep-awake-active
+      pids=$(cut -d ' ' -f 1 <<< "$pids")
 
       ${lib.optionalString (cfg.idle.autosuspend.maxHoldHours != null) ''
         fresh=""
@@ -306,9 +309,15 @@ let
 
   busyUnits = pkgs.writeShellApplication {
     name = "busy-units";
-    runtimeInputs = [ pkgs.systemd ];
+    runtimeInputs = [
+      pkgs.systemd
+      pkgs.coreutils
+    ];
     text = ''
-      [ -n "$(systemctl list-units --no-legend --plain --state=activating --type=service ${lib.escapeShellArgs cfg.idle.autosuspend.busyUnits})" ]
+      busy=$(systemctl list-units --no-legend --plain --state=activating --type=service ${lib.escapeShellArgs cfg.idle.autosuspend.busyUnits} | cut -d ' ' -f 1 | paste -sd ' ')
+      [ -n "$busy" ] || exit 1
+      mkdir -p /run/autosuspend-hold
+      printf '%s\n' "$busy" > /run/autosuspend-hold/busy-units
     '';
   };
 
