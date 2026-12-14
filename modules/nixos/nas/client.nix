@@ -1,9 +1,17 @@
 # Automatic encrypted NAS mount through the shared LAN-first peer transport.
 
-{ config, pkgs, lib, utils, facts, ... }:
+{
+  config,
+  pkgs,
+  lib,
+  utils,
+  facts,
+  ...
+}:
 
 let
   cfg = config.local.nas.client;
+  waking = config.local.wake.peers ? ${cfg.peer};
   setPassword = pkgs.writeShellApplication {
     name = "nas-set-password";
     runtimeInputs = [ pkgs.coreutils ];
@@ -27,10 +35,22 @@ in
 {
   options.local.nas.client = {
     enable = lib.mkEnableOption "automatic LAN-first NAS mount";
-    peer = lib.mkOption { type = lib.types.str; default = "pi"; };
-    share = lib.mkOption { type = lib.types.str; default = "max"; };
-    mountPoint = lib.mkOption { type = lib.types.str; default = "/mnt/nas"; };
-    proxyPort = lib.mkOption { type = lib.types.port; default = 1445; };
+    peer = lib.mkOption {
+      type = lib.types.str;
+      default = "pi";
+    };
+    share = lib.mkOption {
+      type = lib.types.str;
+      default = "max";
+    };
+    mountPoint = lib.mkOption {
+      type = lib.types.str;
+      default = "/mnt/nas";
+    };
+    proxyPort = lib.mkOption {
+      type = lib.types.port;
+      default = 1445;
+    };
     credentialsFile = lib.mkOption {
       type = lib.types.str;
       default = "/var/lib/nas-client/credentials";
@@ -46,7 +66,10 @@ in
       tailnetAddress = facts.${cfg.peer}.serviceAddress or null;
     };
 
-    environment.systemPackages = [ pkgs.cifs-utils setPassword ];
+    environment.systemPackages = [
+      pkgs.cifs-utils
+      setPassword
+    ];
     systemd.tmpfiles.rules = [ "d /var/lib/nas-client 0700 root root - -" ];
 
     fileSystems.${cfg.mountPoint} = {
@@ -68,10 +91,42 @@ in
         "nofail"
         "x-systemd.automount"
         "x-systemd.idle-timeout=10min"
-        "x-systemd.mount-timeout=3min"
+        "x-systemd.mount-timeout=5min"
         "x-systemd.requires=peer-forward-nas.service"
+      ]
+      ++ lib.optionals waking [
+        "x-systemd.requires=nas-wake.service"
+        "x-systemd.after=nas-wake.service"
+      ]
+      ++ [
         "_netdev"
       ];
+    };
+
+    systemd.services.nas-wake = lib.mkIf waking {
+      description = "Wake ${cfg.peer} before mounting the NAS";
+      environment = {
+        WAKE_REASON = "nas mount";
+        XDG_CACHE_HOME = "/var/cache";
+      };
+      serviceConfig = {
+        Type = "oneshot";
+        CacheDirectory = "wake-peer";
+        TimeoutStartSec = "5min";
+      };
+      path = [
+        config.local.wake.package
+        config.local.peerTransport.package
+        pkgs.coreutils
+      ];
+      script = ''
+        wake-peer ${cfg.peer}
+        for _ in $(seq 60); do
+          peer-connect ${cfg.peer} 445 --probe >/dev/null && exit 0
+          sleep 2
+        done
+        exit 1
+      '';
     };
 
     systemd.units."${utils.escapeSystemdPath cfg.mountPoint}.mount" = {
