@@ -204,7 +204,7 @@ wakeBuilder() {
   reach && return 0
   if command -v wake-peer >/dev/null 2>&1; then
     echo "dev-build: waking $builder" >&2
-    wake-peer "$builder" >&2 || true
+    WAKE_REASON="dev-build $command" wake-peer "$builder" >&2 || true
   fi
   reach
 }
@@ -278,7 +278,7 @@ if [ "$where" = local ]; then
   trap 'rm -f "$stamp"' EXIT
   idle=()
   if [ -S "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/bus" ]; then
-    idle=(systemd-run --user --scope --quiet --collect --slice=dev-build.slice)
+    idle=(systemd-run --user --scope --quiet --collect --slice=devbuild.slice)
   fi
   (cd "$root" && DEV_BUILD_HOST=$self exec "${idle[@]}" bash -c "$(enterCommand "$root" "$command" "")") || status=$?
   recordArtefacts "$root" "$stamp" "$record/artefacts"

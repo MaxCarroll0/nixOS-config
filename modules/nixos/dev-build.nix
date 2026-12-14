@@ -91,7 +91,7 @@ in
       pkgs.rsync
     ];
 
-    systemd.user.slices.dev-build = {
+    systemd.user.slices.devbuild = {
       description = "Local dev-build runs, yielding CPU and IO to the session";
       sliceConfig = {
         CPUWeight = "idle";
