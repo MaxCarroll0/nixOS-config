@@ -335,6 +335,8 @@ let
     runtimeInputs = with pkgs; [
       coreutils
       gawk
+      gnugrep
+      gnused
       systemd
     ];
     text = ''
@@ -354,8 +356,11 @@ let
         last=$(cat ${deferredState}/"$unit" 2>/dev/null || echo 0)
         [ $(( $(date +%s) - last )) -ge "$seconds" ] || continue
         echo "running $unit"
+        cursor=$(journalctl -n 0 --show-cursor -q | sed -n 's/^-- cursor: //p')
         if systemctl start "$unit.service"; then
-          if [ "$(systemctl show -P ConditionResult "$unit.service")" = no ]; then
+          journalctl --sync
+          log=$(journalctl -u "$unit.service" --after-cursor "$cursor" -q -o cat)
+          if grep -q "unmet condition check" <<< "$log"; then
             echo "$unit skipped by its conditions"
             continue
           fi
