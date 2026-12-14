@@ -35,6 +35,7 @@ let
       coreutils
       gnugrep
       iproute2
+      jq
       tailscale
     ];
     text =
