@@ -25,6 +25,7 @@
     "pi.grafana"
     "bookshelf"
     "books"
+    "servers"
   ];
 
   local.nas.attic.client = {
