@@ -36,6 +36,11 @@ if [ "$source" = battery ]; then
   systemctl stop "${stop[@]}"
 else
   systemctl start "${stop[@]}"
+  for unit in $AC_DEFERRED; do
+    if [ "$(systemctl show -p ConditionResult --value "$unit")" = no ]; then
+      systemctl start --no-block "$unit"
+    fi
+  done
 fi
 systemctl try-restart vmagent.service
 for timer in $BATTERY_TIMERS; do

@@ -1,4 +1,4 @@
-# Slower telemetry and no WiFi keepalive while the laptop runs on battery.
+# Slower telemetry, no WiFi keepalive and no upgrades while the laptop runs on battery.
 
 { pkgs, lib, ... }:
 
@@ -14,6 +14,8 @@ let
 in
 {
   systemd.services.wifi-keepalive.unitConfig.ConditionACPower = true;
+  systemd.services.nixos-upgrade.unitConfig.ConditionACPower = true;
+  systemd.services.flake-sync.unitConfig.ConditionACPower = true;
 
   systemd.services.power-source = {
     description = "Switch telemetry cadence and WiFi keepalive to the current power source";
@@ -26,6 +28,7 @@ in
       BATTERY_FLUSH = "60s";
       BATTERY_INTERVAL = "60s";
       BATTERY_STOP = "wifi-keepalive.service";
+      AC_DEFERRED = "nixos-upgrade.service flake-sync.service";
       BATTERY_TIMERS = lib.concatStringsSep " " [
         "textfile-power-model"
         "textfile-tailscale"

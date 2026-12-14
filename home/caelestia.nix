@@ -278,6 +278,8 @@ in
             (builtins.readFile "${inputs.caelestia-dots}/hypr/hyprland/rules.lua");
       };
 
+    systemd.user.services.caelestia.Service.MemoryHigh = "1500M";
+
     # A shell that dies holding the session lock leaves Hyprland showing its crashed-lock screen.
     systemd.user.services.caelestia.Service.ExecStopPost =
       "${pkgs.bash}/bin/sh -c '[ \"\$SERVICE_RESULT\" = success ] || ${pkgs.systemd}/bin/systemd-run --user --collect --quiet --unit=caelestia-fallback-lock ${lib.getExe fallbackLock} || true'";
