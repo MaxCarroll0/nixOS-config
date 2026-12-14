@@ -40,6 +40,30 @@ def http(method, url, body=None, timeout=5):
         return response.read()
 
 
+ROUTE = CONFIG["route"]
+
+
+def write_route(urls):
+    queues = [ROUTE["piQueue"] if url == ROUTE["pi"] else ROUTE["cacheQueue"] for url in urls]
+    body = "".join(
+        f"{name}={value}\n"
+        for name, value in (
+            ("remoteWrite_url", ",".join(urls)),
+            ("remoteWrite_maxDiskUsagePerURL", ",".join(queues)),
+            ("remoteWrite_rateLimit", ",".join(ROUTE["rateLimit"] for _ in urls)),
+        )
+    )
+    try:
+        if open(ROUTE["path"]).read() == body:
+            return
+    except OSError:
+        pass
+    tmp = ROUTE["path"] + ".tmp"
+    with open(tmp, "w") as handle:
+        handle.write(body)
+    os.replace(tmp, ROUTE["path"])
+
+
 def healthy(address, port):
     try:
         http("GET", f"http://{address}:{port}/health", timeout=2)
@@ -260,6 +284,8 @@ def main():
         standby["name"]: Hysteresis(True, 1, STANDBY_DEAD_AFTER) for standby in STANDBYS
     }
     address = {standby["name"]: standby["address"] for standby in STANDBYS}
+    url = {standby["name"]: standby["url"] for standby in STANDBYS}
+    route = None
     pi_seen = time.time() if pi_up.value else None
     current = {"target": (PI["address"], GATEWAY_PORT)}
     forwarder = Forwarder(CONFIG["forwardPort"], lambda: current["target"])
@@ -285,8 +311,12 @@ def main():
         if pi_ok:
             pi_seen = time.time()
         up = pi_up.feed(pi_ok)
-        for standby in STANDBYS:
-            alive[standby["name"]].feed(healthy(standby["address"], CACHE_PORT))
+        if not up:
+            for standby in STANDBYS:
+                ok = healthy(standby["address"], CACHE_PORT)
+                if route == [ROUTE["pi"]]:
+                    alive[standby["name"]] = Hysteresis(ok, 1, STANDBY_DEAD_AFTER)
+                alive[standby["name"]].feed(ok)
         elected = next((name for name in address if alive[name].value), None)
         if elected != leader:
             log(f"collator: {elected}")
@@ -305,6 +335,15 @@ def main():
             if up or elected is None
             else (address[elected], GATEWAY_PORT)
         )
+        wanted = (
+            [ROUTE["pi"]]
+            if up
+            else [ROUTE["pi"]] + ([url[elected]] if elected else list(url.values()))
+        )
+        if wanted != route:
+            write_route(wanted)
+            log(f"writing to: {', '.join(wanted)}")
+            route = wanted
         if up and not acting:
             threading.Thread(target=hand_back, daemon=True).start()
         time.sleep(TICK)

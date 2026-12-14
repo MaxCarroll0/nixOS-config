@@ -37,6 +37,13 @@ let
   );
   standbyAddresses = map (standby: standby.address) standbys;
 
+  piWriteUrl = "http://${cfg.telemetry.serverAddress}:${toString hiresPort}/api/v1/write";
+  cacheWriteUrl = address: "http://${address}:${toString fleetCachePort}/api/v1/write";
+  writeRateLimit = "1000000";
+  piQueueLimit = "2GB";
+  cacheQueueLimit = "256MB";
+  vmagentRouteFile = "/run/fleet-standby/vmagent.env";
+
   fleetHosts = lib.attrNames (lib.filterAttrs (_: host: host ? systems) facts);
 
   cacheMirrorConfig = yaml.generate "fleet-cache-mirror.yml" {
@@ -90,7 +97,17 @@ let
       address = facts.pi.tailscale;
       port = hiresPort;
     };
-    standbys = map (standby: { inherit (standby) name address; }) standbys;
+    standbys = map (standby: {
+      inherit (standby) name address;
+      url = cacheWriteUrl standby.address;
+    }) standbys;
+    route = {
+      path = vmagentRouteFile;
+      pi = piWriteUrl;
+      piQueue = piQueueLimit;
+      cacheQueue = cacheQueueLimit;
+      rateLimit = writeRateLimit;
+    };
     cachePort = fleetCachePort;
     gatewayPort = powerStatePort;
     forwardPort = fleetForwardPort;
@@ -286,7 +303,10 @@ let
 
   ruleFile = name: groups: yaml.generate "${name}.yml" { inherit groups; };
 
-  slowCollectors = [ "systemd" ];
+  slowCollectors = [
+    "systemd"
+    "filesystem"
+  ];
 
   nodeJobs =
     map
@@ -658,25 +678,42 @@ in
     (lib.mkIf (cfg.exporter.enable && !cfg.server.enable) {
       systemd.services.vmagent = {
         startLimitIntervalSec = 0;
-        environment.remoteWrite_flushInterval = "5s";
+        environment = {
+          remoteWrite_flushInterval = "5s";
+          remoteWrite_url = lib.concatStringsSep "," ([ piWriteUrl ] ++ map cacheWriteUrl standbyAddresses);
+          remoteWrite_maxDiskUsagePerURL = lib.concatStringsSep "," (
+            [ piQueueLimit ] ++ map (_: cacheQueueLimit) standbyAddresses
+          );
+          remoteWrite_rateLimit = lib.concatStringsSep "," (
+            map (_: writeRateLimit) ([ piWriteUrl ] ++ standbyAddresses)
+          );
+        };
         serviceConfig = {
           Restart = lib.mkForce "always";
           RestartSec = "30s";
+          EnvironmentFile = "-${vmagentRouteFile}";
+        };
+      };
+
+      systemd.paths.vmagent-route = {
+        wantedBy = [ "multi-user.target" ];
+        pathConfig.PathChanged = vmagentRouteFile;
+      };
+
+      systemd.services.vmagent-route = {
+        description = "Restart vmagent onto the write targets fleet-standby chose";
+        serviceConfig = {
+          Type = "oneshot";
+          ExecStart = "${config.systemd.package}/bin/systemctl try-restart vmagent.service";
         };
       };
 
       services.vmagent = {
         enable = true;
-        remoteWrite.url = "http://${cfg.telemetry.serverAddress}:${toString hiresPort}/api/v1/write";
         extraArgs = [
-          "-remoteWrite.maxDiskUsagePerURL=${
-            lib.concatStringsSep "," ([ "2GB" ] ++ map (_: "256MB") standbyAddresses)
-          }"
+          "-remoteWrite.tmpDataPath=%C/vmagent/remote_write_tmp"
           "-envflag.enable"
-        ]
-        ++ map (
-          address: "-remoteWrite.url=http://${address}:${toString fleetCachePort}/api/v1/write"
-        ) standbyAddresses;
+        ];
         prometheusConfig = {
           global = {
             scrape_interval = "1s";
@@ -753,6 +790,7 @@ in
           ExecStart = "${pkgs.python3}/bin/python3 -I ${./fleet-standby.py} ${fleetStandbyConfig}";
           DynamicUser = true;
           StateDirectory = "fleet-standby";
+          RuntimeDirectory = "fleet-standby";
           Restart = "always";
           RestartSec = "10s";
           Nice = 10;
