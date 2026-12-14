@@ -21,7 +21,7 @@ let
     if ${pkgs.coreutils}/bin/timeout ${cfg.watchdogTimeout} emacsclient --eval t > /dev/null 2>&1; then
       if [ -e "$counter" ]; then
         ${pkgs.coreutils}/bin/rm -f "$counter"
-        echo "wm-watchdog: Emacs responsive again"
+        echo "<5>wm-watchdog: Emacs responsive again"
       fi
       exit 0
     fi
@@ -29,10 +29,10 @@ let
     fails=$(${pkgs.coreutils}/bin/cat "$counter" 2> /dev/null || echo 0)
     fails=$((fails + 1))
     echo "$fails" > "$counter"
-    echo "wm-watchdog: Emacs unresponsive, consecutive failures $fails"
+    echo "<5>wm-watchdog: Emacs unresponsive, consecutive failures $fails"
 
     if [ $((fails % ${toString cfg.watchdogFailures})) = 0 ]; then
-      echo "wm-watchdog: restarting emacs.service"
+      echo "<5>wm-watchdog: restarting emacs.service"
       systemctl --user --no-block restart emacs.service
       ${pkgs.libnotify}/bin/notify-send --urgency=critical \
         "Emacs daemon restarted" \
@@ -72,6 +72,7 @@ in
       Service = {
         Type = "oneshot";
         ExecStart = "${watchdog}/bin/wm-watchdog";
+        LogLevelMax = "notice";
       };
     };
 
