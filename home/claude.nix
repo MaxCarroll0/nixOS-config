@@ -78,6 +78,7 @@ in
       "tui": "fullscreen",
       "includeCoAuthoredBy": false,
       "promptSuggestionEnabled": false,
+      "cleanupPeriodDays": 36500,
       "env": ((.env // {}) * { "CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION": "0" })
     }' "$_settings" > "$_settings.tmp" && mv "$_settings.tmp" "$_settings"
   '';
