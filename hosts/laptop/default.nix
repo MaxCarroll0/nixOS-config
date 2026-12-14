@@ -255,9 +255,16 @@
     };
   };
 
+  systemd.slices.nixbuild = {
+    description = "Nix builds, yielding CPU and IO to the session";
+    sliceConfig = {
+      CPUWeight = 10;
+      IOWeight = 20;
+    };
+  };
+
   systemd.services.nix-daemon.serviceConfig = {
-    CPUWeight = 20;
-    IOWeight = 50;
+    Slice = "nixbuild.slice";
     Nice = 10;
   };
 

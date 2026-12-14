@@ -85,8 +85,19 @@ in
     };
   };
 
-  config.environment.systemPackages = [
-    devBuild
-    pkgs.rsync
-  ];
+  config = {
+    environment.systemPackages = [
+      devBuild
+      pkgs.rsync
+    ];
+
+    systemd.user.slices.dev-build = {
+      description = "Local dev-build runs, yielding CPU and IO to the session";
+      sliceConfig = {
+        CPUWeight = "idle";
+        IOWeight = 10;
+        MemoryHigh = "60%";
+      };
+    };
+  };
 }

@@ -227,9 +227,34 @@ fi
 
 timing="$record/$(printf '%s' "$command" | sha1sum | cut -d' ' -f1).timing"
 
+onBattery() {
+  local supply
+  for supply in /sys/class/power_supply/*; do
+    [ "$(cat "$supply/type" 2>/dev/null)" = Mains ] || continue
+    [ "$(cat "$supply/online" 2>/dev/null)" = 1 ] && return 1
+  done
+  compgen -G "/sys/class/power_supply/BAT*" > /dev/null
+}
+
+memoryPressure() {
+  awk -v limit="${DEV_BUILD_PRESSURE_LIMIT:-20}" '/^some/ { split($2, avg, "="); exit !(avg[2] > limit) }' /proc/pressure/memory
+}
+
+asked=$where
+
 if [ "$where" = auto ]; then
   where=local
   if [ "$offloadable" = 1 ] && [ -r "$timing" ] && [ "$(sed -n 1p "$timing")" -ge "$threshold" ]; then
+    where=remote
+  fi
+fi
+
+if [ "$asked" = auto ] && [ "$where" = local ] && [ "$offloadable" = 1 ]; then
+  if onBattery; then
+    echo "dev-build: on battery; building on $builder" >&2
+    where=remote
+  elif memoryPressure; then
+    echo "dev-build: memory pressure here; building on $builder" >&2
     where=remote
   fi
 fi
@@ -251,7 +276,11 @@ if [ "$where" = local ]; then
   echo "dev-build: running here in $root" >&2
   stamp=$(mktemp)
   trap 'rm -f "$stamp"' EXIT
-  (cd "$root" && DEV_BUILD_HOST=$self exec bash -c "$(enterCommand "$root" "$command" "")") || status=$?
+  idle=()
+  if [ -S "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/bus" ]; then
+    idle=(systemd-run --user --scope --quiet --collect --slice=dev-build.slice)
+  fi
+  (cd "$root" && DEV_BUILD_HOST=$self exec "${idle[@]}" bash -c "$(enterCommand "$root" "$command" "")") || status=$?
   recordArtefacts "$root" "$stamp" "$record/artefacts"
   elapsed=$((SECONDS - started))
   printf '%s\n%s\n%s\n%s\n' "$elapsed" "$command" "$self" 0 > "$timing"
