@@ -23,6 +23,7 @@ Item {
     property real backfilledAt: 0
     property var sleep: ({})
     property var sleepRaw: ({})
+    readonly property real heavyCores: 0.5
     readonly property real sleepGrace: 90
     readonly property var wakes: fleetFacts.wakes
     readonly property var forces: fleetFacts.forces
@@ -237,7 +238,8 @@ Item {
         const jobs = {
             since: done => root.query(root.live, `autosuspend_idle_since_seconds ${awake}`, done),
             idle: done => root.query(root.live, `autosuspend_idle_time_seconds ${awake}`, done),
-            held: done => root.query(root.live, `autosuspend_held ${awake}`, done)
+            held: done => root.query(root.live, `autosuspend_held ${awake}`, done),
+            heavy: done => root.query(root.live, `topk by (instance) (1, sum by (instance, unit) (rate(node_unit_cpu_seconds_total[2m]))) > ${root.heavyCores} ${awake}`, done)
         };
         for (const guest in root.guests)
             jobs[guest] = done => root.getJson(`http://${root.guests[guest]}:7782/`, done);
@@ -299,7 +301,19 @@ Item {
             if (status.locks > 0)
                 entry(guest).held.push("locked");
         }
+        for (const sample of results.heavy ?? [])
+            entry(sample.metric.instance).heavy = {
+                unit: sample.metric.unit,
+                cores: parseFloat(sample.value[1])
+            };
         return sleep;
+    }
+
+    function heavyText(name: string): string {
+        const heavy = root.sleep[name]?.heavy;
+        if (!heavy || root.current.builds.some(build => build.origin === name || build.builder === name))
+            return "";
+        return `unlogged cpu: ${heavy.unit.replace(/\.(service|scope)$/, "")} ${heavy.cores.toFixed(1)} cores`;
     }
 
     function sleepText(name: string): string {

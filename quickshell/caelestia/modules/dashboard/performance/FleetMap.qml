@@ -1661,6 +1661,14 @@ Item {
 
                 StyledText {
                     Layout.alignment: Qt.AlignHCenter
+                    visible: text !== ""
+                    text: root.fleet.following ? root.fleet.heavyText(label.modelData) : ""
+                    font: Tokens.font.label.small
+                    color: Colours.palette.m3tertiary
+                }
+
+                StyledText {
+                    Layout.alignment: Qt.AlignHCenter
                     visible: label.deploy !== null
                     readonly property string url: root.fleet.deployUrl(label.deploy)
                     text: {

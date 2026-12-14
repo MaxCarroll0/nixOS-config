@@ -516,28 +516,59 @@ let
     printf 'fleet_system_activated_seconds %s\n' "$(stat -c %Y /nix/var/nix/profiles/system)"
   '';
 
-  memoryByUnit = writeCollector "memory-by-unit" [ pkgs.findutils ] ''
+  memoryByUnit = writeCollector "memory-by-unit" [ pkgs.findutils pkgs.gawk ] ''
     echo '# HELP node_unit_memory_bytes Memory currently charged to a systemd unit cgroup.'
     echo '# TYPE node_unit_memory_bytes gauge'
     echo '# HELP node_unit_memory_peak_bytes Peak memory charged to a systemd unit cgroup.'
     echo '# TYPE node_unit_memory_peak_bytes gauge'
+    echo '# HELP node_unit_cpu_seconds_total CPU time charged to a systemd unit cgroup.'
+    echo '# TYPE node_unit_cpu_seconds_total counter'
 
-    emit() {
-      local unit=$1 dir=$2 current peak
-      [ -r "$dir/memory.current" ] || return 0
-      read -r current < "$dir/memory.current" || return 0
-      [ "$current" -gt 0 ] || return 0
-      printf 'node_unit_memory_bytes{unit="%s"} %s\n' "$unit" "$current"
-      if [ -r "$dir/memory.peak" ] && read -r peak < "$dir/memory.peak"; then
-        printf 'node_unit_memory_peak_bytes{unit="%s"} %s\n' "$unit" "$peak"
-      fi
-    }
-
-    while IFS= read -r dir; do
-      emit "''${dir##*/}" "$dir"
-    done < <(find /sys/fs/cgroup/system.slice -mindepth 1 -type d -name '*.service' 2>/dev/null)
-
-    emit user.slice /sys/fs/cgroup/user.slice
+    {
+      find /sys/fs/cgroup/system.slice -mindepth 1 -type d -name '*.service' -printf 'system %p\n'
+      find /sys/fs/cgroup/user.slice -mindepth 4 -type d \( -name '*.service' -o -name '*.scope' \) \
+        -path '*/user@*.service/*' -printf 'user %p\n'
+      echo "system /sys/fs/cgroup/user.slice"
+    } 2> /dev/null | awk '
+      function first(path,   line) {
+        line = ""
+        if ((getline line < path) <= 0) line = ""
+        close(path)
+        return line
+      }
+      function usage(path,   line, parts) {
+        while ((getline line < path) > 0) {
+          split(line, parts, " ")
+          if (parts[1] == "usage_usec") { close(path); return parts[2] / 1e6 }
+        }
+        close(path)
+        return 0
+      }
+      {
+        manager = $1
+        dir = $2
+        name = dir
+        sub(/.*\//, "", name)
+        current = first(dir "/memory.current")
+        if (current == "" || current + 0 == 0) next
+        while (sub(/-([0-9]+|[0-9a-f]{8})\.scope$/, ".scope", name)) { }
+        sub(/@[0-9a-f]+\.service$/, "@.service", name)
+        sub(/^run-[^.]+\./, "run.", name)
+        key = manager == "user" ? "unit=\"" name "\",manager=\"user\"" : "unit=\"" name "\""
+        if (!(key in mem)) order[++n] = key
+        mem[key] += current
+        peak = first(dir "/memory.peak")
+        if (peak + 0 > top[key]) top[key] = peak + 0
+        cpu[key] += usage(dir "/cpu.stat")
+      }
+      END {
+        for (i = 1; i <= n; i++) {
+          key = order[i]
+          printf "node_unit_memory_bytes{%s} %d\n", key, mem[key]
+          if (top[key] > 0) printf "node_unit_memory_peak_bytes{%s} %d\n", key, top[key]
+          printf "node_unit_cpu_seconds_total{%s} %.3f\n", key, cpu[key]
+        }
+      }'
   '';
 
   # Kernel uptime counts suspended time, so boot time cannot answer how long the host has been awake.
