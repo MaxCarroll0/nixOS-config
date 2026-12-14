@@ -44,6 +44,8 @@ Singleton {
     readonly property bool testing: tests.running
     readonly property bool locked: lockdown !== null
     readonly property bool submitting: submitter.running
+    property real submitStarted
+    readonly property string submitLabel: submitting ? `Running hidden tests ${Math.floor(Math.max(0, now - submitStarted) / 60)}:${String(Math.floor(Math.max(0, now - submitStarted) % 60)).padStart(2, "0")}` : "Submit"
     property string submitMessage
 
     readonly property var settings: settingsDoc?.settings ?? null
@@ -144,6 +146,7 @@ Singleton {
         if (submitter.running || !current)
             return;
         submitMessage = "";
+        submitStarted = Date.now() / 1000;
         submitter.running = true;
     }
 

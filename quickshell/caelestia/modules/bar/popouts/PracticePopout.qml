@@ -120,7 +120,7 @@ ColumnLayout {
         IconTextButton {
             Layout.fillWidth: true
             icon: "flag"
-            text: Practice.submitting ? "Running hidden tests" : "Submit"
+            text: Practice.submitLabel
             inactiveColour: Colours.palette.m3secondaryContainer
             inactiveOnColour: Colours.palette.m3onSecondaryContainer
             verticalPadding: Tokens.padding.extraSmall

@@ -125,7 +125,7 @@ Scope {
                 TextButton {
                     visible: Practice.phase === "coding" || Practice.phase === "paused"
                     type: TextButton.Tonal
-                    text: Practice.submitting ? "Running hidden tests" : "Submit"
+                    text: Practice.submitLabel
                     onClicked: Practice.submit()
                 }
 

@@ -109,7 +109,8 @@ def base_config() -> dict:
         "track_choice": "balanced",
         "review_sections": ["Mistakes", "Further optimisation"],
         "lockdown": True,
-        "tracks": {"ocaml": ["ocaml"], "systems": ["rust", "c"], "managed": ["csharp", "python"]},
+        "tracks": [],
+        "example": {},
         "on_pause": None,
         "on_resume": None,
         "on_complete": None,
@@ -118,7 +119,8 @@ def base_config() -> dict:
         "auto": {"enabled": False, "days": ["Mon", "Tue", "Wed", "Thu", "Fri"], "start": "05:00", "break_minutes": 5, "snooze_minutes": 15},
     }
     with contextlib.suppress(FileNotFoundError):
-        cfg.update(json.loads(CONFIG_PATH.read_text()))
+        loaded = json.loads(CONFIG_PATH.read_text())
+        cfg.update({**loaded, "auto": {**cfg["auto"], **loaded.get("auto", {})}})
     cfg["tracks"] = normal_tracks(cfg["tracks"])
     return cfg
 
@@ -181,7 +183,13 @@ def stored_settings(cfg: dict) -> dict:
 
 def config() -> dict:
     cfg = base_config()
-    return overlay(cfg, stored_settings(cfg))
+    stored = stored_settings(cfg)
+    cfg = overlay(cfg, stored)
+    cfg["configured"] = bool(stored)
+    return cfg
+
+
+NOT_SET_UP = "not set up: no saved settings; save them with interview settings set or the dashboard (interview settings example shows a reference)"
 
 
 def languages(repo: str | None = None) -> dict[str, dict]:
@@ -789,6 +797,7 @@ def begin(at: float, lang: str | None, problem: str | None, minutes: int | None 
     }
     save_current(cur)
     emit(cur, "STARTED", f"{lang} {problem}, {'untimed' if budget == 0 else f'{budget // 60} minutes'}, files in {dest}")
+    prepare_shell_later(lang)
     return cur, dest
 
 
@@ -867,6 +876,10 @@ def ask(cfg: dict, track: str, lang: str, problem: str) -> bool:
 
 def cmd_auto(args) -> int:
     cfg = config()
+    if not cfg["configured"]:
+        if args.verbose:
+            print(f"not starting: {NOT_SET_UP}")
+        return 0
     at = now()
     with locked():
         reason = auto_due(at)
@@ -1050,10 +1063,59 @@ def cmd_abandon(args) -> int:
     return mutate(abandon)
 
 
+def shell_key(repo: Path, lang: str) -> str:
+    h = hashlib.sha256()
+    files = [repo / "flake.nix", repo / "flake.lock", *sorted(f for f in (repo / "langs" / lang).rglob("*") if f.is_file())]
+    for f in files:
+        with contextlib.suppress(OSError):
+            h.update(str(f.relative_to(repo)).encode() + b"\0" + f.read_bytes() + b"\0")
+    return h.hexdigest()
+
+
+def shell_profile(lang: str) -> Path:
+    return env_dir("XDG_STATE_HOME", ".local/state") / "nix" / "profiles" / f"interview-shell-{lang}"
+
+
+def prepared_shell(repo: Path, lang: str) -> Path | None:
+    profile, stamp = shell_profile(lang), STATE / "shells" / f"{lang}.key"
+    key = shell_key(repo, lang)
+    with contextlib.suppress(OSError):
+        if profile.exists() and stamp.read_text() == key:
+            return profile
+    with contextlib.suppress(OSError):
+        stamp.parent.mkdir(parents=True, exist_ok=True)
+        with open(stamp.with_suffix(".lock"), "w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            if profile.exists() and stamp.exists() and stamp.read_text() == key:
+                return profile
+            print(f"preparing the {lang} shell (once after a change to langs/{lang}) ...", file=sys.stderr, flush=True)
+            profile.parent.mkdir(parents=True, exist_ok=True)
+            built = subprocess.run(["nix", "develop", "--profile", str(profile), f"{repo}#{lang}", "--command", "true"],
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+            if built:
+                stamp.write_text(key)
+                return profile
+    return None
+
+
+def prepare_shell_later(lang: str) -> None:
+    with contextlib.suppress(OSError):
+        subprocess.Popen([shutil.which("interview") or os.path.abspath(sys.argv[0]), "prepare-shell", lang], stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+
+
+def cmd_prepare_shell(args) -> int:
+    repo = Path(config()["repo"])
+    return 0 if prepared_shell(repo, args.lang) else 1
+
+
 def in_shell(repo: Path, lang: str | None, command: list[str]) -> list[str]:
     if not (shutil.which("nix") and (repo / "flake.nix").exists()):
         return command
-    ref = f"{repo}#{lang}" if lang and (repo / "langs" / lang / "shell.nix").exists() else str(repo)
+    if lang and (repo / "langs" / lang / "shell.nix").exists():
+        ref = str(prepared_shell(repo, lang) or f"{repo}#{lang}")
+    else:
+        ref = str(repo)
     return ["nix", "develop", ref, "--command", "bash", "-c", shlex.join(command), "interview"]
 
 
@@ -1399,6 +1461,7 @@ def cmd_submit_tests(args) -> int:
         print(f"no hidden tests at {hidden}; running visible tests only")
     state = digest(session)
     scratch = test_copy(session, hidden, "hidden-run")
+    print("running the hidden tests ...", file=sys.stderr, flush=True)
     code, out = run_capped(in_shell(repo, lang, ["just", "test"]), scratch, HIDDEN_SECONDS)
     shutil.rmtree(scratch, ignore_errors=True)
     hidden_result = "timeout" if code is None else "pass" if code == 0 else "fail"
@@ -1799,6 +1862,9 @@ def cmd_events(args) -> int:
 
 
 def cmd_today(args) -> int:
+    if not config()["configured"]:
+        print(NOT_SET_UP, file=sys.stderr)
+        return 1
     at = now()
     plan = plan_today(at)
     if args.json:
@@ -1847,6 +1913,9 @@ def cmd_brief(args) -> int:
 
 
 def cmd_check_day(args) -> int:
+    if not config()["configured"]:
+        print(NOT_SET_UP, file=sys.stderr)
+        return 1
     today = day_of(now())
     done = len({e["track"] for e in completed_on(today)})
     blank = unreviewed_on(today)
@@ -2052,12 +2121,16 @@ def read_password() -> str:
 
 def cmd_settings(args) -> int:
     base = base_config()
+    if args.action == "example":
+        print(json.dumps(editable(overlay(base_config(), base["example"])), indent=2))
+        return 0
     if args.action == "show":
-        cfg = overlay(base_config(), stored_settings(base))
+        stored = stored_settings(base)
+        cfg = overlay(base_config(), stored or base["example"])
         doc = {
             "settings": editable(cfg),
-            "defaults": editable(base),
-            "customised": bool(stored_settings(base)),
+            "defaults": editable(overlay(base_config(), base["example"])),
+            "customised": bool(stored),
             "languages": sorted(languages(cfg["repo"]).values(), key=lambda m: m["name"].lower()),
             "weekdays": WEEKDAYS,
             "difficulties": DIFFICULTIES,
@@ -2079,7 +2152,7 @@ def cmd_settings(args) -> int:
                 print(f"track {t['name']}{'' if t['enabled'] else ' (off)'}: {', '.join(t['langs'])}; {t['difficulty']}{lengths}; {t['progression']}{'; review ' + ', '.join(t['review_sections']) if t['review_sections'] is not None else ''}; {t['context'] or '(no extra context)'}")
                 print(f"  memory: {t['memory'] or '(none)'}")
                 print(f"  interviewer: {t['interviewer'] or '(none)'}")
-            print("settings: " + ("customised in the desktop UI" if doc["customised"] else "nix defaults"))
+            print("settings: " + ("customised in the desktop UI" if doc["customised"] else "NOT SET UP, the above is the reference example and nothing is in force"))
         return 0
     password = lockdown_password(base)
     if not password:
@@ -2207,7 +2280,7 @@ def main() -> int:
     p.set_defaults(fn=cmd_start)
 
     p = sub.add_parser("settings", help="show the schedule, tracks and context; changing them needs the lockdown password on the first stdin line")
-    p.add_argument("action", nargs="?", default="show", choices=["show", "verify", "set", "reset"])
+    p.add_argument("action", nargs="?", default="show", choices=["show", "example", "verify", "set", "reset"])
     p.add_argument("--json", action="store_true")
     p.set_defaults(fn=cmd_settings)
 
@@ -2251,6 +2324,10 @@ def main() -> int:
     p = sub.add_parser("problems")
     p.add_argument("--json", action="store_true")
     p.set_defaults(fn=cmd_problems)
+
+    p = sub.add_parser("prepare-shell", help="build and cache a language's dev shell")
+    p.add_argument("lang")
+    p.set_defaults(fn=cmd_prepare_shell)
 
     p = sub.add_parser("run", help="run the visible tests")
     p.add_argument("dir", nargs="?")

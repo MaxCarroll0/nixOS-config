@@ -108,71 +108,6 @@ in
 
   xdg.configFile."interview/config.json".text = builtins.toJSON {
     inherit repo;
-    coding_minutes = 45;
-    required_per_day = 2;
-    lockdown = true;
-    review_sections = [
-      "Mistakes"
-      "Further optimisation"
-    ];
-    context = "LeetCode-style: well-known algorithm and data-structure classics, climbing the curriculum topic ladder (curriculum.toml) from arrays and hashing to dynamic programming. A prompt is the statement, examples, constraints and the signature; it never hints at the approach, a data structure, an edge case to watch or a trap the problem sets.";
-    interviewer = "Act as a friendly, rigorous interviewer at a strong engineering company. Never give a hint unprompted: give one only when the candidate asks or after noticing they have been stuck for a few minutes, and then only the next rung of the hint ladder. Otherwise ask one open question per gap (an input to trace, a case to try); never name the bug, the fix or the failing input. Never write solution code into the candidate's files. Answer language questions with a toy example unrelated to the problem.";
-    track_choice = "balanced";
-    tracks = [
-      {
-        name = "ocaml";
-        langs = [ "ocaml" ];
-        difficulty = "easy-medium";
-        progression = "rotate";
-        context = "Functional OCaml: at least 75% of problems are solved with immutable data and functional technique (lists, Map and Set functors, folds, recursion, pattern matching, option and result); the rest may need arrays, Hashtbl or ref and say so in the prompt.";
-        memory = "No syntax section. Track which functional techniques recent problems exercised and vary them.";
-        interviewer = "The candidate is fluent in OCaml: discuss idiom, purity and complexity of persistent structures rather than syntax.";
-      }
-      {
-        name = "systems";
-        langs = [
-          "rust"
-          "c"
-        ];
-        difficulty = "easy";
-        progression = "in order";
-        review_sections = [
-          "Mistakes"
-          "Further optimisation"
-          "Taught"
-        ];
-        context = "Beginner in Rust and C, taught one step at a time. Problems follow a syntax and feature ladder per language and each problem needs at most one or two constructs the taught log has not introduced. C ladder: functions, if, for loops over a pointer and length, out-pointers and bool, integer widths and casts, strings as char arrays, structs, header files (declarations against definitions, include guards or #pragma once, static helpers, a problem where the candidate writes the .h of their own helper module), pointers and memory, one problem each and in more depth than the rest (pointer arithmetic, arrays against pointers, stack against heap, malloc and free, lifetimes and dangling pointers, pointers to pointers), qsort and function pointers, a hand-written hash table. Rust ladder: fn, slices, Option, for loops, let mut, match, Vec, String and &str, HashMap, ownership and borrowing, iterators and closures, Result. The algorithm stays easy so attention goes on the language.";
-        memory = "Taught log: progress/taught.toml. Every construct the problem needs that the log shows in fewer than 3 earlier problems of that language goes in a Useful syntax section of the prompt: the form on a toy example unrelated to the problem and one line on what it does. A construct shown in 3 problems is no longer listed. After each interview, record the problem against every construct its prompt listed and add anything newly taught in conversation.";
-        interviewer = "Act as a tutor on the language: explain compiler errors line by line, show the idiom on a toy example when the candidate struggles with the language rather than the algorithm, and build on what the taught log already lists. Algorithmic help still goes through the hint ladder.";
-      }
-      {
-        name = "managed";
-        langs = [
-          "csharp"
-          "python"
-        ];
-        difficulty = "easy-medium";
-        progression = "rotate";
-        context = "Idiomatic standard library use: LINQ and collections in C#, built-ins and comprehensions in Python.";
-        memory = "No syntax section. Track which library areas recent problems exercised and vary them.";
-        interviewer = "Ask about the idiomatic library choice once a working solution exists.";
-      }
-      {
-        name = "lean";
-        langs = [ "lean" ];
-        difficulty = "easy-medium";
-        progression = "in order";
-        coding_minutes = 0;
-        review_sections = [
-          "Mistakes"
-          "Stronger statement or shorter proof"
-          "Taught"
-        ];
-        context = "Lean 4 with Mathlib, specification first, for a candidate new to Lean. Exploratory learning rather than interview preparation: the track is untimed, but each problem is designed so that a candidate at its level finishes in under an hour, series parts included. This track replaces the LeetCode style and has no benchmark: the better approach worth discussing in review is a sharper specification, a cleaner invariant or a shorter tactic proof. Shares: about 70% program specification and verification, 30% mathematics proofs with Mathlib tactics. About one problem in four, from either side, centres on the next metaprogramming step. Each problem needs at most one or two constructs or tactics the taught log has not introduced. Specification and verification problems: write the Prop specification of a described function (made decidable, so the hidden tests run it on correct and mutant input-output pairs); implement a function against a given specification and prove the stated theorems; state and prove invariants of a data structure (structures carrying proofs, subtypes); termination (termination_by, decreasing_by); refine a simple model by an efficient implementation and prove them equal. Proofs on this side stay short (induction, cases, simp, omega, decide, grind), because the skill is what to state; full proofs are increasingly written by LLMs, and the candidate must judge whether a statement says what was meant. Mathematics problems: a short Mathlib statement proved with tactics (intro, rcases and obtain, constructor, exact, apply, rw, calc, ring, linarith, nlinarith, norm_num, positivity, gcongr, induction, simp, with exact? and apply? allowed as search tools), climbing from logic and naturals through divisibility, inequalities, sets and functions, finite sums to sequences and limits. Metaprogramming ladder, in order: notation and infix, macro and macro_rules, syntax categories for a small specification DSL, tactic macros combining existing tactics, an elab tactic in TacticM (goals, hypotheses, evalTactic), term elaborators and MetaM (inferType, whnf, building Expr), a command elaborator, a deriving handler. Multi-day series: about one specification problem in three belongs to a series of 2 to 4 parts on consecutive slots building one verified artefact (the specification, then the implementation, then its proofs, then a metaprogramming convenience for it); each part's template contains the reference result of the earlier parts, so a missed or failed part never blocks the next. Every problem is one Solution.lean with sorry placeholders, checked by the Lean harness (statement match, no sorry, decidable cases).";
-        memory = "Taught log: progress/taught.toml, [[lean]] entries for syntax, tactics and metaprogramming forms alike. Every construct or tactic the problem needs that the log shows in fewer than 3 earlier problems goes in a Useful syntax section of the prompt: the form on a toy example or toy goal unrelated to the problem and one line on what it does; never the problem's own proof shape or a Mathlib lemma name the intended proof uses. A construct shown in 3 problems is no longer listed. After each interview, record the problem against every construct its prompt listed and add anything newly taught in conversation. meta.toml records the side (spec, verify, maths, meta) and any series and part, which keep the 70/30 share, the metaprogramming ladder and the series in order.";
-        interviewer = "This track is untimed and exploratory: follow side questions about Lean and Mathlib, and suggest Submit once the asked statements are proved or the candidate wants to move on; Submit ends coding whether or not the hidden tests pass. Act as a Lean tutor: read the candidate's goal state and errors with them line by line, show a tactic or syntax form on a toy goal unrelated to the problem when the trouble is Lean rather than the problem, and build on what the taught log lists. On a specification, probe with open questions (a pair the spec should reject, an output it wrongly accepts) rather than naming the gap. Proof help still goes through the hint ladder.";
-      }
-    ];
     on_pause = [ (hook "on-pause") ];
     on_resume = [ (hook "on-resume") ];
     on_complete = [
@@ -182,20 +117,53 @@ in
     on_start = [ (hook "on-start") ];
     on_close = [ (hook "on-close") ];
     auto = {
-      enabled = true;
-      days = [
-        "Mon"
-        "Tue"
-        "Thu"
-        "Fri"
-      ];
-      start = "05:00";
-      break_minutes = 5;
-      snooze_minutes = 15;
-      from = firstDay;
       notify = lib.getExe' pkgs.libnotify "notify-send";
       inherit lockdown;
       lockdown_profile = "interview";
+    };
+    example = {
+      days = [
+        "Mon"
+        "Thu"
+      ];
+      start = "05:00";
+      from = firstDay;
+      auto_start = false;
+      lockdown = false;
+      coding_minutes = 45;
+      break_minutes = 5;
+      snooze_minutes = 15;
+      required_per_day = 1;
+      track_choice = "balanced";
+      review_sections = [
+        "Mistakes"
+        "Further optimisation"
+      ];
+      context = "LeetCode-style classics climbing curriculum.toml; a prompt is the statement, examples, constraints and signature, with no hints.";
+      interviewer = "A friendly, rigorous interviewer: open questions, hints only on request from the hint ladder, never solution code.";
+      tracks = [
+        {
+          name = "ocaml";
+          langs = [ "ocaml" ];
+          difficulty = "easy-medium";
+          progression = "rotate";
+          context = "Functional OCaml with immutable data.";
+          memory = "Vary the functional techniques exercised.";
+          interviewer = "";
+        }
+        {
+          name = "systems";
+          langs = [
+            "rust"
+            "c"
+          ];
+          difficulty = "easy";
+          progression = "in order";
+          context = "Beginner syntax ladder, one or two new constructs per problem.";
+          memory = "Taught log in progress/taught.toml; prompts show new constructs on toy examples.";
+          interviewer = "Tutor the language; algorithm help through the hint ladder.";
+        }
+      ];
     };
   };
 

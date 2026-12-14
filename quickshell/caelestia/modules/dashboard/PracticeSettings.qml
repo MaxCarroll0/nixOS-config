@@ -858,7 +858,7 @@ Item {
 
             StyledText {
                 Layout.fillWidth: true
-                text: Practice.settingsMessage || (root.dirty ? "Unsaved changes" : Practice.settingsDoc?.customised ? "Customised settings in use" : "Using the nix defaults")
+                text: Practice.settingsMessage || (root.dirty ? "Unsaved changes" : Practice.settingsDoc?.customised ? "Customised settings in use" : "Not set up: this is the reference example, save to put settings in force")
                 color: Practice.settingsFailed ? Colours.palette.m3error : Colours.palette.m3onSurfaceVariant
                 elide: Text.ElideRight
                 font: Tokens.font.body.small
