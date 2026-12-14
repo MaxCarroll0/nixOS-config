@@ -24,9 +24,24 @@ ready() {
   probe "$host" 22
 }
 
+alive_low_for() {
+  local waker=$1 seconds=$2 deadline
+  deadline=$(( $(date +%s) + seconds ))
+  while [ "$(date +%s)" -lt "$deadline" ]; do
+    [ "$(curl -fsS -m 5 "http://$waker/health" | jq -r .pi_alive)" = false ] || return 1
+    ready && return 1
+    sleep 2
+  done
+}
+
 send_magic() {
+  local reply
   for waker in $wakers; do
-    curl -fsS -m 5 -X POST "http://$waker/wake/$host" >/dev/null 2>&1 || true
+    reply=$(curl -fsS -m 5 -X POST "http://$waker/wake/$host" 2>/dev/null) || continue
+    if [ "$reply" = up ] && alive_low_for "$waker" 30; then
+      echo "$waker reports $host online but its alive line is low; pressing power" >&2
+      curl -fsS -m 10 -X POST "http://$waker/force-off/$host?ms=1000" >/dev/null 2>&1 || true
+    fi
   done
   [ -n "$mac" ] || return 0
   for target in $bcast $(ip -4 -oneline address show scope global \
@@ -77,6 +92,15 @@ if [ "$sendOnly" = 1 ]; then
 fi
 
 ready && exit 0
+
+WAKE_REASON=${WAKE_REASON:-$(tr '\0' ' ' < "/proc/$PPID/cmdline" 2>/dev/null | cut -c 1-80)}
+WAKE_REASON=${WAKE_REASON//[\\\"]/}
+WAKE_REASON=${WAKE_REASON% }
+export WAKE_REASON=${WAKE_REASON:0:80}
+gateway=${FLEET_PUSHGATEWAY:-$(cat /etc/fleet-pushgateway 2>/dev/null || echo pi:9093)}
+printf 'fleet_wake_request_seconds{by="%s",reason="%s"} %s\n' \
+  "$(< /proc/sys/kernel/hostname)" "$WAKE_REASON" "$(date +%s)" \
+  | curl -fsS -m 3 --data-binary @- "http://$gateway/metrics/job/fleet_wake/instance/$host" >/dev/null 2>&1 &
 
 if [ -n "$guestOf" ]; then
   if [ "$guestOf" != "$(< /proc/sys/kernel/hostname)" ]; then
