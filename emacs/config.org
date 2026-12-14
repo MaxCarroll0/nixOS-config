@@ -5100,6 +5100,35 @@ the source shown before it.
 (add-hook 'eglot-managed-mode-hook #'my/eglot-eldoc-responsive)
 #+end_src
 
+clangd's hover opens with a heading and keeps the declaration in a code block,
+so the echo area shows that declaration instead of the heading.
+
+#+begin_src emacs-lisp
+(defun my/clangd-hover-signature (doc)
+  "Return the declaration in the code block of clangd hover DOC."
+  (when (string-match "```[a-z+]*\n\\(\\(?:.\\|\n\\)*?\\)\n```" doc)
+    (let* ((aside (lambda (line) (string-match-p "\\`\\s-*\\(//\\|\\'\\)" line)))
+           (lines (seq-take-while
+                   (lambda (line) (not (funcall aside line)))
+                   (seq-drop-while aside (split-string (match-string 1 doc) "\n"))))
+           (sig (string-trim (string-join lines " "))))
+      (remove-text-properties 0 (length sig) '(invisible nil display nil) sig)
+      (replace-regexp-in-string "\\`extern " "" sig))))
+
+(defun my/clangd-hover-echo (orig cb &rest args)
+  "Echo the declaration from clangd hover instead of its heading."
+  (if (not (equal (plist-get (eglot--server-info (eglot-current-server)) :name) "clangd"))
+      (apply orig cb args)
+    (apply orig
+           (lambda (info &rest plist)
+             (let ((sig (and info (my/clangd-hover-signature info))))
+               (apply cb info (if sig (plist-put plist :echo sig) plist))))
+           args)))
+
+(with-eval-after-load 'eglot
+  (advice-add 'eglot-hover-eldoc-function :around #'my/clangd-hover-echo))
+#+end_src
+
 A server that can attribute one diagnostic to several places reports those
 locations only when the client asks for them. ocamllsp then gives each
 signature mismatch the exact range of the offending value, and drops the
