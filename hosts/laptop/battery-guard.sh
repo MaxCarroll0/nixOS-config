@@ -36,4 +36,4 @@ fi
 echo "battery $capacity% and $status but falling; hibernating"
 rm -f "$state/history"
 echo "$now" >"$state/attempt"
-exec hibernate-with-room
+exec hibernate-with-room "battery $capacity%"

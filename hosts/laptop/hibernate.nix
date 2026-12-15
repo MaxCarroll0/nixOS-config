@@ -12,6 +12,7 @@ let
       e2fsprogs
       gawk
       gnugrep
+      libnotify
       util-linux
       systemd
     ];
@@ -54,7 +55,7 @@ in
     enable = true;
     powerEventCommands = ''
       if ! ${pkgs.systemd}/bin/systemctl list-jobs --no-legend | ${pkgs.gnugrep}/bin/grep -q hibernate; then
-        ${pkgs.util-linux}/bin/flock -n /run/hibernate-power-key.lock ${pkgs.lib.getExe hibernateWithRoom}
+        ${pkgs.util-linux}/bin/flock -n /run/hibernate-power-key.lock ${pkgs.lib.getExe hibernateWithRoom} "power key"
       fi
     '';
   };

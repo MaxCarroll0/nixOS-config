@@ -246,7 +246,7 @@ let
           | curl --fail --silent --show-error --max-time 5 --retry 2 \
             --data-binary @- "http://$1/metrics/job/host_power_state/instance/${instanceName}"
       }
-      if [ -r ${fleetGatewayFile} ] && push "$(cat ${fleetGatewayFile})"; then
+      if [ -r ${fleetGatewayFile} ] && push "$(< ${fleetGatewayFile})"; then
         exit 0
       fi
       push "$direct"

@@ -29,6 +29,11 @@ else
   echo "temporary swap $size_mib MiB at offset $offset for $((anon_kib >> 10)) MiB of anonymous memory"
 fi
 
+reason=${1:-requested}
+systemd-run --quiet --collect --machine=max@ --user "$(command -v notify-send)" -u critical -a hibernate \
+  "Hibernating: $reason" "Saving $((anon_kib >> 10)) MiB, about $((anon_kib / 1024 / 100)) s; the screen stays frozen until power off" || true
+sleep 1
+
 if ! systemctl hibernate; then
   echo "hibernate refused; releasing the temporary swap" >&2
   systemctl start hibernate-room-release.service
