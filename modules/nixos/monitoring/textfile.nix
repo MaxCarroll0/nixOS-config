@@ -525,9 +525,9 @@ let
     echo '# TYPE node_unit_cpu_seconds_total counter'
 
     {
-      find /sys/fs/cgroup/system.slice -mindepth 1 -type d -name '*.service' -printf 'system %p\n'
+      find /sys/fs/cgroup/system.slice -mindepth 1 -type d -name '*.service' -printf 'system %p\n' || true
       find /sys/fs/cgroup/user.slice -mindepth 4 -type d \( -name '*.service' -o -name '*.scope' \) \
-        -path '*/user@*.service/*' -printf 'user %p\n'
+        -path '*/user@*.service/*' -printf 'user %p\n' || true
       echo "system /sys/fs/cgroup/user.slice"
     } 2> /dev/null | awk '
       function first(path,   line) {
