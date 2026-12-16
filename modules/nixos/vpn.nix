@@ -484,12 +484,14 @@ in
             fi
           '';
           preStop = lib.mkForce "wg-quick down ${bootstrapConf} || ${pkgs.iproute2}/bin/ip link del ${cfg.interface}";
-        };
-        "wg-quick-${cfg.interface}".serviceConfig = {
-          Restart = "on-failure";
-          RestartSec = 5;
-          StartLimitIntervalSec = 60;
-          StartLimitBurst = 8;
+          unitConfig = {
+            StartLimitIntervalSec = 60;
+            StartLimitBurst = 8;
+          };
+          serviceConfig = {
+            Restart = "on-failure";
+            RestartSec = 5;
+          };
         };
 
         vpn-autoselect = {
