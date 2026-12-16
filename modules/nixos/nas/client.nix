@@ -89,6 +89,7 @@ in
         "dir_mode=0700"
         "noserverino"
         "nofail"
+        "x-gvfs-hide"
         "x-systemd.automount"
         "x-systemd.idle-timeout=10min"
         "x-systemd.mount-timeout=5min"
@@ -122,7 +123,7 @@ in
       script = ''
         wake-peer ${cfg.peer} || true
         for _ in $(seq 60); do
-          peer-connect ${cfg.peer} 445 --probe >/dev/null && exit 0
+          peer-connect ${cfg.peer} 445 --probe ${toString (facts.${cfg.peer}.serviceAddress or "")} >/dev/null && exit 0
           sleep 2
         done
         exit 1

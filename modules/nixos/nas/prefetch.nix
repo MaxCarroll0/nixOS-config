@@ -77,10 +77,7 @@ in
         name = "nas-prefetch-${name}";
         value = {
           description = "Warm folders on ${name} when a file is opened";
-          wantedBy = [
-            (mountUnit name)
-            "multi-user.target"
-          ];
+          wantedBy = [ (mountUnit name) ];
           partOf = [ (mountUnit name) ];
           after = [ (mountUnit name) ];
           unitConfig.ConditionPathIsMountPoint = "${scfg.diskRoot}/${name}";

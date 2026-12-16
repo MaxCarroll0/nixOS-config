@@ -211,10 +211,7 @@ in
         name: _:
         lib.nameValuePair "nas-history-watch-${name}" {
           description = "Record writes on ${name} for per-file history";
-          wantedBy = [
-            (mountUnit name)
-            "multi-user.target"
-          ];
+          wantedBy = [ (mountUnit name) ];
           partOf = [ (mountUnit name) ];
           after = [ (mountUnit name) ];
           serviceConfig = {

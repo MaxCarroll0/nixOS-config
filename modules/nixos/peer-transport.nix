@@ -71,6 +71,7 @@ let
         fi
       done
 
+      tail_address="''${tail_override:-$tail_address}"
       if [ "$mode" = --probe ]; then
         if nc -z -w ${toString cfg.probeSeconds} "$tail_address" "$port" 2>/dev/null; then
           printf 'tailscale %s\n' "$tail_address"
@@ -78,7 +79,7 @@ let
         fi
         exit 1
       fi
-      exec nc "''${tail_override:-$tail_address}" "$port"
+      exec nc "$tail_address" "$port"
     '';
   };
 

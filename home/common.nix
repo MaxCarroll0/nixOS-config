@@ -462,4 +462,13 @@ in
     run $_kw --file kdeglobals --group General --key TerminalService kitty.desktop
     run $_kw --file dolphinrc --group Search --key Location FromHere
   '';
+
+  home.activation.dolphinNasPlace = lib.hm.dag.entryAfter [ "writeBoundary" ] /* bash */ ''
+    _places="$HOME/.local/share/user-places.xbel"
+    if [ -f "$_places" ] && grep -q ' /mnt/nas ' /etc/fstab && ! grep -q 'href="file:///mnt/nas"' "$_places"; then
+      run ${pkgs.gnused}/bin/sed -i \
+        's|^</xbel>|<bookmark href="file:///mnt/nas"><title>NAS</title><info><metadata owner="http://freedesktop.org"><bookmark:icon name="folder-remote"/></metadata></info></bookmark>\n</xbel>|' \
+        "$_places"
+    fi
+  '';
 }
