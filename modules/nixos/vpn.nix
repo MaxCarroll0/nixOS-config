@@ -131,6 +131,7 @@ let
           "@healthProbe@"
           "@moderateNat@"
           "@serverFile@"
+          "@bootstrapConf@"
         ]
         [
           "${bypassResolvConf}"
@@ -147,6 +148,7 @@ let
           "${cfg.healthProbe}"
           "${lib.optionalString cfg.moderateNat "-moderate-nat "}"
           "${serverFile}"
+          "${bootstrapConf}"
         ]
         (builtins.readFile ./vpn-switch.sh);
   };
@@ -465,6 +467,7 @@ in
             "network-online.target"
           ];
           wants = [ "network-online.target" ];
+          restartIfChanged = false;
           serviceConfig = {
             Type = "oneshot";
             RemainAfterExit = true;
@@ -472,8 +475,6 @@ in
             ExecStart = "${vpnSwitchPkg}/bin/vpn-switch --bootstrap ${bootstrapConf}";
             Restart = "on-failure";
             RestartSec = 5;
-            StartLimitIntervalSec = 60;
-            StartLimitBurst = 8;
           };
         };
 
@@ -484,10 +485,6 @@ in
             fi
           '';
           preStop = lib.mkForce "wg-quick down ${bootstrapConf} || ${pkgs.iproute2}/bin/ip link del ${cfg.interface}";
-          unitConfig = {
-            StartLimitIntervalSec = 60;
-            StartLimitBurst = 8;
-          };
           serviceConfig = {
             Restart = "on-failure";
             RestartSec = 5;

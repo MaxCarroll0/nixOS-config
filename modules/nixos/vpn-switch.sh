@@ -167,16 +167,20 @@ apply() {
   echo "applying $1" >&2
   started="$(date +%s)"
   wg syncconf "$iface" <(wg-quick strip "$conf")
-  rm -f "$conf"
   if [ "$fwmark" != "off" ]; then
     wg set "$iface" fwmark "$fwmark"
   fi
-  healthy "$started"
+  if ! healthy "$started"; then
+    rm -f "$conf"
+    return 1
+  fi
+  install -D -m 600 "$conf" @bootstrapConf@
+  rm -f "$conf"
 }
 
 if [ -n "$server" ]; then
   if apply "$server"; then
-    [ -n "$bootstrap" ] || printf '%s\n' "$server" > @serverFile@
+    printf '%s\n' "$server" > @serverFile@
     echo "${iface:-bootstrap} -> $server"
     exit 0
   fi
@@ -211,7 +215,7 @@ fi
 
 for name in $candidates; do
   if apply "$name"; then
-    [ -n "$bootstrap" ] || printf '%s\n' "$name" > @serverFile@
+    printf '%s\n' "$name" > @serverFile@
     echo "${iface:-bootstrap} -> $name"
     exit 0
   fi
