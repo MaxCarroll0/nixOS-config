@@ -477,6 +477,14 @@ in
           };
         };
 
+        "wg-quick-${cfg.interface}" = {
+          preStart = lib.mkBefore ''
+            if ${pkgs.iproute2}/bin/ip link show ${cfg.interface} >/dev/null 2>&1; then
+              wg-quick down ${bootstrapConf} || ${pkgs.iproute2}/bin/ip link del ${cfg.interface}
+            fi
+          '';
+          preStop = lib.mkForce "wg-quick down ${bootstrapConf} || ${pkgs.iproute2}/bin/ip link del ${cfg.interface}";
+        };
         "wg-quick-${cfg.interface}".serviceConfig = {
           Restart = "on-failure";
           RestartSec = 5;
