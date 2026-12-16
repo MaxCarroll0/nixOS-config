@@ -357,6 +357,19 @@ Item {
         return entry.held.length ? `awake: ${entry.held.join(", ")}` : "awake";
     }
 
+    function wakeState(name: string, up: bool): string {
+        const entry = root.sleep[name];
+        if (!up)
+            return "asleep";
+        if (!entry)
+            return "awake";
+        if (entry.state && entry.state !== "running")
+            return entry.state === "paused" ? "paused" : "awake";
+        if (entry.at > 0)
+            return entry.at - root.now > 60 ? `sleeps ${root.stamp(entry.at)}` : "sleeping soon";
+        return "awake";
+    }
+
     function judge(url: string): void {
         const before = root.live;
         const healthy = (root.probeMisses[url] ?? 0) < root.probeTolerance;

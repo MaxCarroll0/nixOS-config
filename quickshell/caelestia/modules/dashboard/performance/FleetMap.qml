@@ -1061,9 +1061,21 @@ Item {
                 lines.push([`io stall ${root.nowAndAverage(live.io ?? NaN, psi.io, fleet.percent)}`, root.colours.io]);
                 lines.push([`memory stall ${root.nowAndAverage(live.memory ?? NaN, psi.memory, fleet.percent)}`, root.colours.memory]);
             }
+            if (fleet.following) {
+                lines.push([fleet.sleepText(name), ""]);
+                lines.push([fleet.wokeText(name), ""]);
+                lines.push([fleet.heavyText(name), tertiary]);
+            }
+            const deploy = root.slice.deploys[name];
+            if (deploy) {
+                const rev = deploy.rev.slice(0, 7);
+                lines.push([!deploy.recorded ? `runs ${rev}` : deploy.snapshot ? `snapshot ${rev} on ${deploy.branch}` : `${deploy.branch} ${rev}`, ""]);
+                if (deploy.staged !== "")
+                    lines.push([`${deploy.staged.slice(0, 7)} staged for boot ${fleet.when(deploy.stagedAt)}`, tertiary]);
+            }
         }
         lines.push([`sends ${fleet.rate(sent)}, receives ${fleet.rate(received)}, ${window}`, ""]);
-        return lines;
+        return lines.filter(line => line[0] !== "");
     }
 
     function graphOf(hovered: var): var {
@@ -1653,26 +1665,10 @@ Item {
 
                 StyledText {
                     Layout.alignment: Qt.AlignHCenter
-                    visible: text !== ""
-                    text: root.fleet.following ? root.fleet.sleepText(label.modelData) : ""
+                    visible: label.node.host && text !== ""
+                    text: label.node.host && root.fleet.following ? root.fleet.wakeState(label.modelData, (root.shownUp[label.modelData] ?? label.node.up) > 0.5) : ""
                     font: Tokens.font.label.small
                     color: Colours.palette.m3onSurfaceVariant
-                }
-
-                StyledText {
-                    Layout.alignment: Qt.AlignHCenter
-                    visible: text !== ""
-                    text: root.fleet.following ? root.fleet.wokeText(label.modelData) : ""
-                    font: Tokens.font.label.small
-                    color: Colours.palette.m3onSurfaceVariant
-                }
-
-                StyledText {
-                    Layout.alignment: Qt.AlignHCenter
-                    visible: text !== ""
-                    text: root.fleet.following ? root.fleet.heavyText(label.modelData) : ""
-                    font: Tokens.font.label.small
-                    color: Colours.palette.m3tertiary
                 }
 
                 StyledText {
@@ -1683,39 +1679,19 @@ Item {
                         const deploy = label.deploy;
                         if (!deploy)
                             return "";
-                        const rev = deploy.rev.slice(0, 7);
-                        if (!deploy.recorded)
-                            return rev;
-                        return deploy.snapshot ? `snapshot ${rev} on ${deploy.branch}` : `${deploy.branch} ${rev}`;
+                        const rev = deploy.rev.slice(0, 7) + (deploy.snapshot ? "*" : "");
+                        return isFinite(deploy.at) ? `${root.fleet.when(deploy.at)}  ${rev}` : rev;
                     }
                     font: Tokens.font.label.small
                     color: url ? Colours.palette.m3primary : Colours.palette.m3onSurfaceVariant
 
                     MouseArea {
-                        id: linkArea
-
                         anchors.fill: parent
                         enabled: parent.url !== ""
                         cursorShape: Qt.PointingHandCursor
                         hoverEnabled: true
                         onClicked: Qt.openUrlExternally(parent.url)
                     }
-                }
-
-                StyledText {
-                    Layout.alignment: Qt.AlignHCenter
-                    visible: label.deploy !== null && isFinite(label.deploy.at)
-                    text: label.deploy ? `deployed ${root.fleet.when(label.deploy.at)}` : ""
-                    font: Tokens.font.label.small
-                    color: Colours.palette.m3onSurfaceVariant
-                }
-
-                StyledText {
-                    Layout.alignment: Qt.AlignHCenter
-                    visible: label.deploy !== null && label.deploy.staged !== ""
-                    text: label.deploy ? `${label.deploy.staged.slice(0, 7)} staged for boot ${root.fleet.when(label.deploy.stagedAt)}` : ""
-                    font: Tokens.font.label.small
-                    color: Colours.palette.m3tertiary
                 }
             }
         }
