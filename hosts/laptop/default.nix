@@ -23,6 +23,7 @@
     ../../modules/nixos/lockdown-guard.nix
     ./hibernate.nix
     ./power-source.nix
+    ./dolphin-hang-probe.nix
   ];
 
   networking.hostName = "laptop";

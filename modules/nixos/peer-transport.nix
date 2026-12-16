@@ -154,7 +154,7 @@ in
         after = [ "network-online.target" "tailscaled.service" ];
         wants = [ "network-online.target" ];
         serviceConfig = {
-          ExecStart = "${pkgs.socat}/bin/socat TCP4-LISTEN:${toString forward.listenPort},bind=127.0.0.1,reuseaddr,fork EXEC:${connector}";
+          ExecStart = "${pkgs.socat}/bin/socat -b 262144 TCP4-LISTEN:${toString forward.listenPort},bind=127.0.0.1,reuseaddr,fork EXEC:${connector}";
           Restart = "always";
           RestartSec = 1;
           NoNewPrivileges = true;
