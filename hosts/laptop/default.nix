@@ -14,7 +14,6 @@
     ../../modules/nixos/wifi.nix
     ../../modules/nixos/wake.nix
     ../../modules/nixos/build-client.nix
-    ../../modules/nixos/torrent.nix
     ../../modules/nixos/storage.nix
     ../../modules/nixos/server/build-host.nix
     ../../modules/nixos/pam-ssh-agent-sudo.nix
@@ -93,26 +92,6 @@
   local.vpn.selection = {
     countries = [ "UK" ];
     rotateEvery = "6h";
-  };
-
-  local.storage.luksVaults.vault = {
-    device = "/dev/disk/by-uuid/13a8f54b-94ee-46d2-a139-d44eeac71cdc";
-    mountPoint = "/vault";
-    units = [ "transmission.service" ];
-  };
-
-  local.torrent = {
-    enable = true;
-    downloadDir = "/vault/torrents";
-  };
-  systemd.services.transmission = {
-    wantedBy = lib.mkForce [ ];
-    unitConfig.ConditionPathIsMountPoint = "/vault";
-  };
-  systemd.services.transmission-setup = {
-    wantedBy = lib.mkForce [ ];
-    unitConfig.ConditionPathIsMountPoint = "/vault";
-    unitConfig.RequiresMountsFor = lib.mkForce [ ];
   };
 
   swapDevices = lib.mkForce [
