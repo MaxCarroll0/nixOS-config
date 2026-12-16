@@ -159,8 +159,9 @@
   };
   services.upower = {
     criticalPowerAction = "Hibernate";
-    percentageCritical = 12;
-    percentageAction = 8;
+    percentageLow = 10;
+    percentageCritical = 3;
+    percentageAction = 2;
   };
   # The stock unit rewrites a resized swapfile with dd, outlasting the swap device's 90s timeout.
   systemd.services.mkswap-swapfile.preStart = ''

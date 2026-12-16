@@ -1,6 +1,6 @@
 # Battery guard and power key, both hibernating onto a swapfile created for that one hibernation.
 
-{ pkgs, ... }:
+{ config, pkgs, ... }:
 
 let
   swap = "/var/lib/hibernate-room/swapfile";
@@ -12,7 +12,7 @@ let
       e2fsprogs
       gawk
       gnugrep
-      libnotify
+      kbd
       util-linux
       systemd
     ];
@@ -24,9 +24,18 @@ let
     runtimeInputs = with pkgs; [
       coreutils
       gnugrep
+      kbd
       util-linux
     ];
     text = ''
+      if [ -f /run/hibernate-room/printk ]; then
+        cat /run/hibernate-room/printk > /proc/sys/kernel/printk
+        rm -f /run/hibernate-room/printk
+      fi
+      if [ -f /run/hibernate-room/vt ]; then
+        timeout 5 chvt "$(cat /run/hibernate-room/vt)" || echo "console switch back timed out" >&2
+        rm -f /run/hibernate-room/vt
+      fi
       if swapon --show=NAME --noheadings | grep -qxF ${swap}; then
         swapoff ${swap}
       fi
@@ -41,6 +50,9 @@ let
     runtimeInputs = [
       pkgs.coreutils
       pkgs.gawk
+      pkgs.libnotify
+      pkgs.systemd
+      config.services.power-profiles-daemon.package
       hibernateWithRoom
     ];
     text = builtins.readFile ./battery-guard.sh;
