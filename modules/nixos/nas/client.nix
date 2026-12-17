@@ -1,4 +1,4 @@
-# Automatic encrypted NAS mount through the shared LAN-first peer transport.
+# Automatic encrypted NAS mount over the tailnet.
 
 {
   config,
@@ -12,6 +12,11 @@
 let
   cfg = config.local.nas.client;
   waking = config.local.wake.peers ? ${cfg.peer};
+  address =
+    if config.networking.hostName == cfg.peer then
+      facts.${cfg.peer}.tailscale
+    else
+      facts.${cfg.peer}.serviceAddress or facts.${cfg.peer}.tailscale;
   setPassword = pkgs.writeShellApplication {
     name = "nas-set-password";
     runtimeInputs = [ pkgs.coreutils ];
@@ -34,7 +39,7 @@ let
 in
 {
   options.local.nas.client = {
-    enable = lib.mkEnableOption "automatic LAN-first NAS mount";
+    enable = lib.mkEnableOption "automatic NAS mount";
     peer = lib.mkOption {
       type = lib.types.str;
       default = "pi";
@@ -47,10 +52,6 @@ in
       type = lib.types.str;
       default = "/mnt/nas";
     };
-    proxyPort = lib.mkOption {
-      type = lib.types.port;
-      default = 1445;
-    };
     credentialsFile = lib.mkOption {
       type = lib.types.str;
       default = "/var/lib/nas-client/credentials";
@@ -59,13 +60,6 @@ in
   };
 
   config = lib.mkIf cfg.enable {
-    local.peerTransport.forwards.nas = {
-      inherit (cfg) peer;
-      listenPort = cfg.proxyPort;
-      targetPort = 445;
-      tailnetAddress = facts.${cfg.peer}.serviceAddress or null;
-    };
-
     environment.systemPackages = [
       pkgs.cifs-utils
       setPassword
@@ -73,16 +67,15 @@ in
     systemd.tmpfiles.rules = [ "d /var/lib/nas-client 0700 root root - -" ];
 
     fileSystems.${cfg.mountPoint} = {
-      device = "//127.0.0.1/${cfg.share}";
+      device = "//${address}/${cfg.share}";
       fsType = "cifs";
       options = [
         "credentials=${cfg.credentialsFile}"
-        "port=${toString cfg.proxyPort}"
         "vers=3.1.1"
         "seal"
         "cache=none"
-        "rsize=262144"
-        "wsize=262144"
+        "rsize=1048576"
+        "wsize=1048576"
         "uid=max"
         "gid=users"
         "file_mode=0600"
@@ -93,7 +86,6 @@ in
         "x-systemd.automount"
         "x-systemd.idle-timeout=10min"
         "x-systemd.mount-timeout=5min"
-        "x-systemd.requires=peer-forward-nas.service"
       ]
       ++ lib.optionals waking [
         "x-systemd.requires=nas-wake.service"
@@ -123,7 +115,7 @@ in
       script = ''
         wake-peer ${cfg.peer} || true
         for _ in $(seq 60); do
-          peer-connect ${cfg.peer} 445 --probe ${toString (facts.${cfg.peer}.serviceAddress or "")} >/dev/null && exit 0
+          peer-connect ${cfg.peer} 445 --probe ${address} >/dev/null && exit 0
           sleep 2
         done
         exit 1
