@@ -262,6 +262,11 @@ fn remove_files(task: &Task) -> Result<Option<u64>, String> {
             None => Err("unknown user".into()),
         };
     }
+    if reclaim::truthy(work.detail.get("worktree").unwrap_or(&Value::Null))
+        && reclaim::worktree_locked(&work.path)
+    {
+        return Err("locked worktree".into());
+    }
     if reclaim::truthy(work.detail.get("compress").unwrap_or(&Value::Null)) {
         return match reclaim::user_ids(&scope.user) {
             Some((uid, gid)) => {
@@ -275,13 +280,19 @@ fn remove_files(task: &Task) -> Result<Option<u64>, String> {
     }
     if reclaim::truthy(work.detail.get("worktree").unwrap_or(&Value::Null)) {
         if let Some(repo) = work.detail.get("repo").and_then(Value::as_str) {
-            reclaim::run_as(
+            let removed = reclaim::run_as(
                 &scope.user,
                 &[
-                    "git", "-C", repo, "worktree", "remove", "--force", &work.path,
+                    "git", "-C", repo, "worktree", "remove", "--force", "--force", &work.path,
                 ],
                 None,
             );
+            if !removed.status.success() {
+                return Err(format!(
+                    "git worktree remove failed: {}",
+                    String::from_utf8_lossy(&removed.stderr).trim()
+                ));
+            }
         }
     }
     let owner = work
