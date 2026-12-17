@@ -3873,17 +3873,6 @@ impl Ledger {
         }
         self.skipped.retain(|_, until| *until > now);
         while self.handed.len() < LOOKAHEAD {
-            let merged = self.model.merged.iter().copied().find(|index| {
-                let item = &self.model.items[*index];
-                self.by_path.contains_key(&item.path)
-                    && !self.handled(&item.path)
-                    && !self.skipped.contains_key(&item.path)
-                    && reclaim::is_dir(&item.path)
-            });
-            if let Some(index) = merged {
-                self.hand(index, 0.0);
-                continue;
-            }
             if deficit - self.handed_bytes() <= 0 {
                 break;
             }

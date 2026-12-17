@@ -781,6 +781,10 @@ fn linked_worktrees_remove_when_merged_and_shrink_when_not() {
     assert!(done.merged && done.dirty == 0 && done.tracked == 0);
     let wip = worktree_state(&repo, &open, &user).unwrap();
     assert!(!wip.merged && wip.dirty == 0 && wip.tracked > 0);
+    let items = Model::new(base, &user, None).agent_worktrees(&Walked, &[merged.clone(), open.clone()]);
+    assert_eq!(items.len(), 2);
+    assert!(!items[0].flag("compress") && items[1].flag("compress"));
+    assert_eq!(items[0].weight(), items[1].weight());
     std::thread::sleep(Duration::from_secs(3));
     let (uid, gid) = user_ids(&user).unwrap();
     assert!(shrink_worktree(&open, &user, uid, gid).unwrap() > 0);
@@ -816,6 +820,34 @@ fn linked_worktrees_remove_when_merged_and_shrink_when_not() {
         .output()
         .unwrap();
     assert_eq!(String::from_utf8_lossy(&status.stdout), "");
+}
+
+#[test]
+fn locked_worktrees_stay_while_their_claude_lives() {
+    let fixture = fixture("locked");
+    let base = &fixture.base;
+    let repo = format!("{base}/main");
+    let agent = format!("{base}/agent");
+    git(&["init", &repo]);
+    git(&["-C", &repo, "commit", "-q", "--allow-empty", "-m", "one"]);
+    git(&["-C", &repo, "worktree", "add", "-q", "-b", "agent", &agent]);
+    assert!(!worktree_locked(&agent));
+    let me = std::process::id().to_string();
+    let started = stat_fields(&me).unwrap().1[19].clone();
+    let lock = |reason: &str| {
+        git(&["-C", &repo, "worktree", "unlock", &agent]);
+        git(&["-C", &repo, "worktree", "lock", "--reason", reason, &agent]);
+    };
+    git(&["-C", &repo, "worktree", "lock", "--reason", "kept by hand", &agent]);
+    assert!(worktree_locked(&agent));
+    lock(&format!("claude agent a1 (pid {me} start {started})"));
+    assert!(worktree_locked(&agent));
+    lock(&format!("claude agent a1 (pid {me})"));
+    assert!(worktree_locked(&agent));
+    lock(&format!("claude agent a1 (pid {me} start 1)"));
+    assert!(!worktree_locked(&agent));
+    lock("claude agent a1 (pid 2147483646)");
+    assert!(!worktree_locked(&agent));
 }
 
 #[test]

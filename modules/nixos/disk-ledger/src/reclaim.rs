@@ -15,7 +15,7 @@ pub fn size_factor(bytes: u64) -> f64 {
     (SIZE_UNIT / (bytes as f64).max(SIZE_UNIT)).sqrt()
 }
 pub const UNKNOWN_TEMP_FACTOR: f64 = 1.0 / 4.0;
-pub const UNMERGED_AGENT_FACTOR: f64 = 1.0 / 4.0;
+pub const AGENT_FACTOR: f64 = 1.0 / 4.0;
 pub const DIRTY_CLONE_FACTOR: f64 = 1.0 / 4.0;
 pub const WEIGHT_RISE_SECONDS: f64 = 3.0 * 3600.0;
 pub const WEIGHT_FULL_SECONDS: f64 = 14.0 * 86400.0;
@@ -946,6 +946,27 @@ pub fn linked_worktrees(repo: &str) -> Vec<String> {
         .collect()
 }
 
+pub fn worktree_locked(worktree: &str) -> bool {
+    let Some(reason) = worktree_admin(worktree)
+        .and_then(|admin| std::fs::read_to_string(join(&admin, "locked")).ok())
+    else {
+        return false;
+    };
+    let Some(owner) = reason
+        .trim()
+        .strip_prefix("claude ")
+        .and_then(|rest| rest.rsplit_once("(pid "))
+        .and_then(|(_, tail)| tail.strip_suffix(')'))
+    else {
+        return true;
+    };
+    let (pid, started) = match owner.split_once(" start ") {
+        Some((pid, started)) => (pid, Some(started)),
+        None => (owner, None),
+    };
+    pid.parse().map_or(true, |pid| alive(pid, started))
+}
+
 pub fn worktree_shrunk(worktree: &str) -> bool {
     worktree_admin(worktree).is_some_and(|admin| lexists(&join(&admin, "ledger")))
 }
@@ -1209,6 +1230,9 @@ impl Scope {
                     if worktree_repo(path).as_deref() != Some(repo) || worktree_shrunk(path) {
                         return Some("not a worktree".into());
                     }
+                    if worktree_locked(path) {
+                        return Some("locked worktree".into());
+                    }
                     let compress = entry.detail.get("compress").map(truthy).unwrap_or(false);
                     match worktree_state(repo, path, &self.user) {
                         Some(state) if state.dirty == 0 && (compress || state.merged) => {}
@@ -1319,7 +1343,6 @@ pub struct Model {
     ignored: HashMap<String, ((f64, f64), Vec<String>)>,
     pub items: Vec<Item>,
     pub file_items: Vec<usize>,
-    pub merged: Vec<usize>,
     pub protected: HashMap<String, String>,
     pub claims: Vec<Claim>,
     pub live: Vec<bool>,
@@ -1343,7 +1366,6 @@ impl Model {
             ignored: HashMap::new(),
             items: Vec::new(),
             file_items: Vec::new(),
-            merged: Vec::new(),
             protected: HashMap::new(),
             claims: Vec::new(),
             live: Vec::new(),
@@ -1689,7 +1711,7 @@ impl Model {
                 let mut item = Item::new(Kind::Agent, session_dir.clone(), used)
                     .with_files(vec![session_dir])
                     .with_detail(json!({"owner": self.user, "session": name}));
-                item.factor = UNMERGED_AGENT_FACTOR;
+                item.factor = AGENT_FACTOR;
                 out.push(item);
             }
         }
@@ -1743,15 +1765,15 @@ impl Model {
                 self.protect(worktree, "uncommitted changes");
                 continue;
             }
+            if worktree_locked(worktree) {
+                self.protect(worktree, "locked worktree");
+                continue;
+            }
             let detail = json!({"owner": self.user, "repo": repo, "dirty": state.dirty, "merged": state.merged, "into": state.into, "worktree": true, "agent": worktree.contains("/.claude/worktrees/"), "compress": !state.merged, "tracked_bytes": state.tracked});
             let mut item = Item::new(Kind::Agent, worktree.clone(), files.used(worktree))
                 .with_files(vec![worktree.clone()])
                 .with_detail(detail);
-            item.factor = if state.merged {
-                1.0
-            } else {
-                UNMERGED_AGENT_FACTOR
-            };
+            item.factor = AGENT_FACTOR;
             out.push(item);
         }
         out
@@ -2196,15 +2218,6 @@ impl Model {
             .enumerate()
             .filter(|(_, item)| !item.files.is_empty())
             .map(|(index, _)| index)
-            .collect();
-        self.merged = self
-            .file_items
-            .iter()
-            .copied()
-            .filter(|index| {
-                let item = &self.items[*index];
-                item.flag("worktree") && item.flag("merged") && !item.flag("dirty")
-            })
             .collect();
         self.measure_files(files);
         lap("files");
