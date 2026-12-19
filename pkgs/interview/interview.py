@@ -4,6 +4,7 @@ import argparse
 import contextlib
 import datetime as dt
 import fcntl
+import fnmatch
 import hashlib
 import hmac
 import re
@@ -49,6 +50,7 @@ RULES = [
 
 BUILD_DIRS = {"_build", "target", "bin", "obj", "__pycache__", ".pytest_cache", "build", "improved"}
 REVIEW_FILES = {"review.org", "review.md", "SOLUTIONS.org", "SOLUTIONS.md", ".interview.json", "benchmarks.json"}
+EDITOR_ARTEFACTS = (".#*", "#*#", "*~", "[*]*[*]")
 EXTEND_CAP_MINUTES = 15
 LEGACY_MAIN = {"ocaml": "solution.ml", "rust": "src/lib.rs", "c": "solution.c", "csharp": "Solution.cs", "python": "solution.py"}
 
@@ -322,11 +324,33 @@ def write_envrc(repo: Path, lang: str, dest: Path) -> None:
     (dest / ".envrc").write_text(f"direnv_layout_dir={shlex.quote(str(layout))}\nuse flake {shlex.quote(f'{repo}#{lang}')}\n")
 
 
+def editor_artefact(name: str) -> bool:
+    return any(fnmatch.fnmatchcase(name, pattern) for pattern in EDITOR_ARTEFACTS)
+
+
+def session_ignore(directory: str, names: list[str]) -> set[str]:
+    ignored = BUILD_DIRS | REVIEW_FILES
+    return {name for name in names if name in ignored or editor_artefact(name) or not os.path.exists(os.path.join(directory, name))}
+
+
+def copy_session(src: Path, dest: Path) -> None:
+    shutil.copytree(src, dest, ignore=session_ignore)
+    for path in dest.rglob("*"):
+        path.chmod(path.stat().st_mode | stat.S_IWUSR)
+
+
+def commit_session(repo: Path, session: Path, message: str) -> None:
+    rel = os.path.relpath(session, repo)
+    excludes = [f":(exclude,glob){rel}/**/{pattern}" for pattern in EDITOR_ARTEFACTS]
+    git(repo, "add", "--", rel, *excludes)
+    git(repo, "commit", "-q", "-m", message, "--", rel)
+
+
 def solution_files(root: Path):
     for path in root.rglob("*"):
         if any(part in BUILD_DIRS for part in path.relative_to(root).parts):
             continue
-        if path.is_file() and path.name not in REVIEW_FILES:
+        if path.is_file() and path.name not in REVIEW_FILES and not editor_artefact(path.name):
             yield path
 
 
@@ -343,8 +367,7 @@ def freeze(cur: dict) -> None:
     for path in solution_files(session):
         mode = path.stat().st_mode
         path.chmod(mode & ~(stat.S_IWUSR | stat.S_IWGRP | stat.S_IWOTH))
-    git(repo, "add", "--", str(session))
-    git(repo, "commit", "-q", "-m", f"interview: submission {cur['id']}", "--", str(session))
+    commit_session(repo, session, f"interview: submission {cur['id']}")
     git(repo, "tag", "-f", f"sub/{cur['id']}")
     elisp = (
         "(dolist (b (buffer-list)) (with-current-buffer b"
@@ -779,8 +802,7 @@ def begin(at: float, lang: str | None, problem: str | None, minutes: int | None 
                                                  **clock | {"clock": clock["clock"].format(minutes=budget // 60)}))
     repo = Path(cfg["repo"])
     write_envrc(repo, lang, dest)
-    git(repo, "add", "--", str(dest))
-    git(repo, "commit", "-q", "-m", f"interview: start {sid}", "--", str(dest))
+    commit_session(repo, dest, f"interview: start {sid}")
     cur = {
         "id": sid,
         "track": track,
@@ -1055,8 +1077,7 @@ def cmd_abandon(args) -> int:
         with contextlib.suppress(OSError):
             (session / ".interview.json").write_text(json.dumps(meta, indent=2))
         repo = Path(config()["repo"])
-        git(repo, "add", "--", str(session))
-        git(repo, "commit", "-q", "-m", f"interview: abandon {cur['id']}", "--", str(session))
+        commit_session(repo, session, f"interview: abandon {cur['id']}")
         emit(cur, "ABANDONED", args.reason)
         save_current(None)
         return f"abandoned {cur['id']}; not counted, a new interview can start"
@@ -1308,9 +1329,7 @@ BENCH_SETUP_SECONDS = 60
 def test_copy(session: Path, extra: Path, name: str) -> Path:
     scratch = STATE / name
     shutil.rmtree(scratch, ignore_errors=True)
-    shutil.copytree(session, scratch, ignore=shutil.ignore_patterns(*BUILD_DIRS, *REVIEW_FILES))
-    for path in scratch.rglob("*"):
-        path.chmod(path.stat().st_mode | stat.S_IWUSR)
+    copy_session(session, scratch)
     if extra.is_dir():
         shutil.copytree(extra, scratch, dirs_exist_ok=True)
     return scratch
@@ -2218,9 +2237,7 @@ def revisit(session: Path) -> Path:
     if dest.exists():
         print(f"{dest} already exists")
         return dest
-    shutil.copytree(session, dest, ignore=shutil.ignore_patterns(*BUILD_DIRS, *REVIEW_FILES))
-    for path in dest.rglob("*"):
-        path.chmod(path.stat().st_mode | stat.S_IWUSR)
+    copy_session(session, dest)
     print(f"writable copy at {dest}")
     return dest
 

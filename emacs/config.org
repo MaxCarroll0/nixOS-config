@@ -8571,7 +8571,7 @@ Lean has no formatter for apheleia (the server offers none and Lean 4 ships none
 Neither nael nor lean4-mode indents, so a small indenter does: spaces only (Lean rejects tabs), one level deeper after =:= by do =>= and openers, calc steps aligned under the first step, and declarations back at column 0; it reindents on RET and when =_=, =:== or a command keyword opens a line.
 Flyspell checks only comments and strings, by syntax rather than by face.
 
-A goal panel at the right, like VS Code's infoview, follows point with the tactic state, the expected type and the line's messages; it opens when a Lean buffer connects in a wide frame and =C-c C-i= toggles it.
+A goal panel at the right, like VS Code's infoview, follows point with the tactic state, the expected type and the line's messages; it opens when a Lean buffer connects in a wide frame and =C-c C-i= toggles it. It refuses to be saved, since a saved panel visits a file in the session and leaves a lock symlink there.
 
 Unicode goes in as in VS Code: a Quail input method built from nael's abbreviation tables is on in every Lean buffer, converting =\a= or =\to= as typed (nael's own abbrevs wait for a space and ignore a closing bracket), placing point inside bracket pairs such as =\<>=, and =C-\= toggles it.
 #+begin_src emacs-lisp
@@ -9576,10 +9576,22 @@ Unicode goes in as in VS Code: a Quail input method built from nael's abbreviati
   "Window showing the Lean goal panel, if any."
   (get-buffer-window max/lean-goal-buffer))
 
+(defun max/lean-goal-not-a-file ()
+  "Refuse to give the goal panel a file."
+  (interactive)
+  (user-error "The Lean goal panel is a view, not a file"))
+
+(define-derived-mode max/lean-goal-mode special-mode "Lean Goal"
+  "The Lean goal panel, which never visits a file."
+  (setq-local create-lockfiles nil))
+
+(dolist (command '(save-buffer write-file set-visited-file-name))
+  (keymap-set max/lean-goal-mode-map (format "<remap> <%s>" command) #'max/lean-goal-not-a-file))
+
 (defun max/lean-goal-show ()
   "Show the Lean goal panel at the right of the frame."
   (with-current-buffer (get-buffer-create max/lean-goal-buffer)
-    (unless (derived-mode-p 'special-mode) (special-mode)))
+    (unless (derived-mode-p 'max/lean-goal-mode) (max/lean-goal-mode)))
   (display-buffer max/lean-goal-buffer
                   '(display-buffer-in-side-window
                     (side . right) (window-width . 0.35)
