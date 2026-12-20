@@ -70,7 +70,7 @@ EVENT_GUIDE = {
 
 PROGRESSIONS = ["rotate", "in order"]
 TRACK_CHOICES = ["balanced", "random", "fixed"]
-BALANCE_DAYS = 14
+BALANCE_HALF_LIFE_DAYS = 7
 TEXT_LIMIT = 4000
 
 
@@ -561,7 +561,7 @@ def schedule_slots(cfg: dict) -> dict[str, list[dict]]:
     return out
 
 
-def track_order(cfg: dict, tracks: list[dict], today: str, at: float) -> list[dict]:
+def track_order(cfg: dict, tracks: list[dict], today: str) -> list[dict]:
     choice = cfg.get("track_choice", "balanced")
     if choice == "fixed":
         return tracks
@@ -569,11 +569,20 @@ def track_order(cfg: dict, tracks: list[dict], today: str, at: float) -> list[di
     noise = {t["name"]: seed.random() for t in tracks}
     if choice == "random":
         return sorted(tracks, key=lambda t: noise[t["name"]])
-    since = day_of(at - BALANCE_DAYS * 86400)
-    history = [e for e in read_jsonl(LOG) if e["kind"] == "complete" and since <= e["date"] < today and worked(e)]
-    recent = {t["name"]: sum(1 for e in history if e["track"] == t["name"]) for t in tracks}
+    history = [e for e in read_jsonl(LOG) if e["kind"] == "complete" and e["date"] < today]
+    load = balance_load(history, today)
     last = {t["name"]: max((e["end"] for e in history if e["track"] == t["name"]), default="") for t in tracks}
-    return sorted(tracks, key=lambda t: (recent[t["name"]], last[t["name"]], noise[t["name"]]))
+    return sorted(tracks, key=lambda t: (load.get(t["name"], 0.0), last[t["name"]], noise[t["name"]]))
+
+
+def balance_load(history: list[dict], today: str) -> dict[str, float]:
+    midnight = dt.datetime.fromisoformat(today)
+    load: dict[str, float] = {}
+    for e in history:
+        age_days = max(0.0, (midnight - dt.datetime.fromisoformat(e["end"])).total_seconds() / 86400)
+        spent = e.get("coding", 0) + e.get("review", 0)
+        load[e["track"]] = load.get(e["track"], 0.0) + spent * 0.5 ** (age_days / BALANCE_HALF_LIFE_DAYS)
+    return load
 
 
 def plan_today(at: float) -> list[dict]:
@@ -587,7 +596,7 @@ def plan_today(at: float) -> list[dict]:
     slots = schedule_slots(cfg)
     cur = load_current()
     out = []
-    for entry in track_order(cfg, active_tracks(cfg), today, at):
+    for entry in track_order(cfg, active_tracks(cfg), today):
         track, langs = entry["name"], entry["langs"]
         open_slots = [s for s in slots[track] if not s["moved"] and (s["lang"], s["problem"]) not in finished]
         row = {"track": track, "progression": entry["progression"], "backlog": []}
