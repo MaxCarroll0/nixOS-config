@@ -618,7 +618,7 @@ Item {
                                 }
 
                                 Segmented {
-                                    options: root.difficulties
+                                    options: (card.track.progression ?? "rotate") === "rotate" ? root.difficulties : root.difficulties.filter(d => d !== "ramp")
                                     current: card.track.difficulty ?? "easy-medium"
                                     onPicked: value => root.setTrack(card.index, "difficulty", value)
                                 }

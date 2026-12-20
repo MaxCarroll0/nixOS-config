@@ -41,6 +41,15 @@ LOCKDOWN_PROFILES = Path(os.environ.get("LOCKDOWN_CONFIG") or env_dir("XDG_CONFI
 
 WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 DIFFICULTIES = ["easy", "easy-medium", "medium", "medium-hard", "hard"]
+RAMP = "ramp"
+RAMP_FLOOR_WINDOW = 4
+RAMP_STRETCH_WINDOW = 6
+RAMP_HALF_LIFE_ATTEMPTS = 3
+RAMP_EVIDENCE = 1.5
+RAMP_COMFORT = 0.7
+RAMP_MANY_HINTS = 3
+RAMP_MANY_QUESTIONS = 4
+OUTCOME_SCORES = {"comfortable": 1.0, "worked": 0.6, "stretch": 0.0}
 RULES = [
     "A short statement with examples and constraints, solvable within the coding time at the track's difficulty.",
     "Solved as one function or a small API in the track's language, checked by visible and hidden unit tests.",
@@ -583,6 +592,105 @@ def balance_load(history: list[dict], today: str) -> dict[str, float]:
         spent = e.get("coding", 0) + e.get("review", 0)
         load[e["track"]] = load.get(e["track"], 0.0) + spent * 0.5 ** (age_days / BALANCE_HALF_LIFE_DAYS)
     return load
+
+
+def ramp_outcome(attempt: dict) -> str:
+    if attempt.get("result") != "pass":
+        return "stretch"
+    hints, questions = attempt.get("hints"), attempt.get("problem_questions")
+    if (hints or 0) >= RAMP_MANY_HINTS or (questions or 0) >= RAMP_MANY_QUESTIONS:
+        return "stretch"
+    if (hints or 0) == 0 and (questions or 0) <= 1 and attempt.get("early"):
+        return "comfortable"
+    return "worked"
+
+
+def problem_difficulties(repo: str) -> dict[str, str]:
+    out = {}
+    for path in Path(repo, "problems").glob("*/meta.toml"):
+        with contextlib.suppress(OSError, tomllib.TOMLDecodeError):
+            out[path.parent.name] = tomllib.loads(path.read_text()).get("difficulty", "")
+    return out
+
+
+def track_attempts(cfg: dict, track: dict) -> list[dict]:
+    try:
+        attempts = tomllib.loads(Path(cfg["repo"], "progress/attempts.toml").read_text()).get("attempt", [])
+    except (FileNotFoundError, tomllib.TOMLDecodeError):
+        return []
+    return sorted((a for a in attempts if a.get("lang") in track["langs"]), key=lambda a: str(a.get("date", "")))
+
+
+def ramp_state(cfg: dict, track: dict) -> dict:
+    difficulty = problem_difficulties(cfg["repo"])
+    by_level: dict[int, list[str]] = {}
+    for a in track_attempts(cfg, track):
+        level = difficulty.get(a.get("problem", ""))
+        if level in DIFFICULTIES:
+            by_level.setdefault(DIFFICULTIES.index(level), []).append(ramp_outcome(a))
+    levels = []
+    for i, name in enumerate(DIFFICULTIES):
+        outcomes = list(reversed(by_level.get(i, [])))
+        weights = [0.5 ** (n / RAMP_HALF_LIFE_ATTEMPTS) for n in range(len(outcomes))]
+        evidence = sum(weights)
+        mean = sum(w * OUTCOME_SCORES[o] for w, o in zip(weights, outcomes)) / evidence if evidence else None
+        levels.append({"level": name, "attempts": len(outcomes), "evidence": round(evidence, 2),
+                       "score": None if mean is None else round(mean, 2), "recent": outcomes[:5]})
+    core = 1
+    while core + 1 < len(DIFFICULTIES) and levels[core + 1]["evidence"] >= RAMP_EVIDENCE and levels[core + 1]["score"] >= RAMP_COMFORT:
+        core += 1
+    stretch = core + 1 if core + 1 < len(DIFFICULTIES) else None
+    floor = 0 if core <= 1 else 1
+    history = [DIFFICULTIES.index(difficulty[s["problem"]]) for s in schedule_slots(cfg).get(track["name"], [])
+               if not s["moved"] and difficulty.get(s["problem"]) in DIFFICULTIES]
+    return {"track": track["name"], "core": DIFFICULTIES[core], "stretch": stretch and DIFFICULTIES[stretch],
+            "floor": DIFFICULTIES[floor], "levels": levels, "history": [DIFFICULTIES[i] for i in history[-RAMP_STRETCH_WINDOW:]],
+            "_core": core, "_stretch": stretch, "_floor": floor, "_history": history}
+
+
+def ramp_targets(state: dict, slots: int) -> list[dict]:
+    seq = list(state["_history"])
+    out = []
+    for _ in range(slots):
+        if not any(level <= 1 for level in seq[-(RAMP_FLOOR_WINDOW - 1):]):
+            kind, level = "floor", state["_floor"]
+        elif state["_stretch"] is not None and not any(level >= state["_stretch"] for level in seq[-(RAMP_STRETCH_WINDOW - 1):]):
+            kind, level = "stretch", state["_stretch"]
+        else:
+            kind, level = "core", state["_core"]
+        seq.append(level)
+        out.append({"kind": kind, "difficulty": DIFFICULTIES[level]})
+    return out
+
+
+def public_ramp(state: dict, slots: int) -> dict:
+    return {k: v for k, v in state.items() if not k.startswith("_")} | {"next": ramp_targets(state, slots)}
+
+
+def difficulty_text(cfg: dict, track: dict) -> str:
+    if track["difficulty"] != RAMP:
+        return track["difficulty"]
+    s = ramp_state(cfg, track)
+    return f"ramp: core {s['core']}, stretch {s['stretch'] or 'none'}, floor {s['floor']}"
+
+
+def cmd_ramp(args) -> int:
+    cfg = config()
+    tracks = [t for t in cfg["tracks"] if t["difficulty"] == RAMP and (not args.track or t["name"] == args.track)]
+    if not tracks:
+        print(f"no track{' ' + args.track if args.track else ''} with difficulty ramp", file=sys.stderr)
+        return 1
+    states = [public_ramp(ramp_state(cfg, t), args.slots) for t in tracks]
+    if args.json:
+        print(json.dumps(states if not args.track else states[0]))
+        return 0
+    for s in states:
+        print(f"{s['track']}: core {s['core']}, stretch {s['stretch'] or 'none'}, floor {s['floor']}; recent slots {', '.join(s['history']) or 'none'}")
+        for lv in s["levels"]:
+            if lv["attempts"]:
+                print(f"  {lv['level']:12} {lv['attempts']:2} attempts, score {lv['score']:.2f} over evidence {lv['evidence']:.2f}; latest {', '.join(lv['recent'])}")
+        print("  next slots: " + ", ".join(f"{t['difficulty']} ({t['kind']})" for t in s["next"]))
+    return 0
 
 
 def plan_today(at: float) -> list[dict]:
@@ -1922,7 +2030,7 @@ def brief_text(cfg: dict, track: dict | None) -> str:
     lines = ["# Interviewer brief", "", "## Every track", "", cfg.get("interviewer") or "(none)", "",
              "## Problem style", "", cfg.get("context") or "(none)"]
     if track:
-        lines += ["", f"## Track {track['name']} ({', '.join(track['langs'])}; {track['difficulty']}; {track['progression']})", "",
+        lines += ["", f"## Track {track['name']} ({', '.join(track['langs'])}; {difficulty_text(cfg, track)}; {track['progression']})", "",
                   "### Context", "", track["context"] or "(none)", "",
                   "### Memory", "", track["memory"] or "(none)", "",
                   "### Interviewer", "", track["interviewer"] or "(none)", "",
@@ -2115,7 +2223,9 @@ def check_settings(raw: dict, known: dict) -> tuple[dict, list[str]]:
                 if need(isinstance(value, str) and len(value) <= TEXT_LIMIT, f"{label}: {key} of at most {TEXT_LIMIT} characters"):
                     texts[key] = value.strip()
             need(t.get("progression", "rotate") in PROGRESSIONS, f"{label}: progression one of {', '.join(PROGRESSIONS)}")
-            need(t.get("difficulty", "easy-medium") in DIFFICULTIES, f"{label}: difficulty one of {', '.join(DIFFICULTIES)}")
+            difficulty = t.get("difficulty", "easy-medium")
+            need(difficulty in [*DIFFICULTIES, RAMP], f"{label}: difficulty one of {', '.join([*DIFFICULTIES, RAMP])}")
+            need(difficulty != RAMP or t.get("progression", "rotate") == "rotate", f"{label}: difficulty ramp needs progression rotate; in order tracks follow their curriculum")
             need(isinstance(t.get("enabled", True), bool), f"{label}: enabled true or false")
             track_sections = headings(t.get("review_sections"))
             need(t.get("review_sections") is None or track_sections is not None, f"{label}: review_sections empty for the default, or 1 to 12 headings of at most 60 characters")
@@ -2161,7 +2271,7 @@ def cmd_settings(args) -> int:
             "customised": bool(stored),
             "languages": sorted(languages(cfg["repo"]).values(), key=lambda m: m["name"].lower()),
             "weekdays": WEEKDAYS,
-            "difficulties": DIFFICULTIES,
+            "difficulties": [*DIFFICULTIES, RAMP],
             "rules": RULES,
         }
         if args.json:
@@ -2177,7 +2287,7 @@ def cmd_settings(args) -> int:
             print(f"review sections: {', '.join(s['review_sections'])}")
             for t in s["tracks"]:
                 lengths = "".join("; untimed" if t[k] == 0 else f"; {t[k]} min {k.split('_')[0]}" for k in ("coding_minutes",) if t[k] is not None)
-                print(f"track {t['name']}{'' if t['enabled'] else ' (off)'}: {', '.join(t['langs'])}; {t['difficulty']}{lengths}; {t['progression']}{'; review ' + ', '.join(t['review_sections']) if t['review_sections'] is not None else ''}; {t['context'] or '(no extra context)'}")
+                print(f"track {t['name']}{'' if t['enabled'] else ' (off)'}: {', '.join(t['langs'])}; {difficulty_text(cfg, t) if t['enabled'] else t['difficulty']}{lengths}; {t['progression']}{'; review ' + ', '.join(t['review_sections']) if t['review_sections'] is not None else ''}; {t['context'] or '(no extra context)'}")
                 print(f"  memory: {t['memory'] or '(none)'}")
                 print(f"  interviewer: {t['interviewer'] or '(none)'}")
             print("settings: " + ("customised in the desktop UI" if doc["customised"] else "NOT SET UP, the above is the reference example and nothing is in force"))
@@ -2346,6 +2456,12 @@ def main() -> int:
 
     p = sub.add_parser("check-day")
     p.set_defaults(fn=cmd_check_day)
+
+    p = sub.add_parser("ramp", help="per ramp track: the comfortable, stretch and floor difficulty from past attempts, and the targets for the next slots")
+    p.add_argument("track", nargs="?")
+    p.add_argument("--slots", type=int, default=5)
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(fn=cmd_ramp)
 
     p = sub.add_parser("problems")
     p.add_argument("--json", action="store_true")
