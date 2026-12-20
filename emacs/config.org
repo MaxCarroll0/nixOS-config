@@ -214,7 +214,7 @@ Highlight the current line globally.
 
 #+end_src
 
-Direnv loads asynchronously, streams reload output, refreshes recently opened project roots for garbage-collection retention, and raises a warning with direnv's own reason when an environment fails or is blocked.
+Direnv loads asynchronously and Eglot waits for it, including in the window before =envrc-global-mode= reaches a new buffer, which it does only from the next =post-command-hook= (never, for a file opened over emacsclient, until a key is pressed). It also streams reload output, refreshes recently opened project roots for garbage-collection retention, and raises a warning with direnv's own reason when an environment fails or is blocked.
 #+begin_src emacs-lisp
 
 (use-package envrc
@@ -231,11 +231,28 @@ Direnv loads asynchronously, streams reload output, refreshes recently opened pr
          (envrc--find-env-dir)
          (not (memq envrc--status '(on error denied)))))
 
+  (defun max/envrc-pending-p ()
+    "Return non-nil when `envrc-global-mode' has yet to turn on envrc in this buffer."
+    (and (bound-and-true-p envrc-global-mode)
+         (not (bound-and-true-p envrc-mode))))
+
+  (defun max/envrc-retry-deferred-eglot (buf &optional tries)
+    "Run BUF's deferred Eglot startup once envrc has claimed it, giving up the wait after TRIES."
+    (when (buffer-live-p buf)
+      (with-current-buffer buf
+        (cond
+         ((and (max/envrc-pending-p) (< (or tries 0) 50))
+          (run-at-time 0.1 nil #'max/envrc-retry-deferred-eglot buf (1+ (or tries 0))))
+         ((not (max/envrc-loading-p))
+          (max/envrc-run-deferred-eglot buf))))))
+
   (defun max/envrc-defer-eglot-ensure (orig &rest args)
     "Defer ORIG until envrc has applied the buffer environment."
-    (if (max/envrc-loading-p)
-        (setq max/envrc-deferred-eglot
-              (lambda () (apply orig args)))
+    (if (or (max/envrc-loading-p) (max/envrc-pending-p))
+        (progn
+          (setq max/envrc-deferred-eglot
+                (lambda () (apply orig args)))
+          (run-at-time 0 nil #'max/envrc-retry-deferred-eglot (current-buffer)))
       (apply orig args)))
 
   (defun max/envrc-run-deferred-eglot (buf &optional _result)
@@ -343,8 +360,7 @@ Direnv loads asynchronously, streams reload output, refreshes recently opened pr
                :error))
           (setq max/envrc-warned-dirs (delete env-dir max/envrc-warned-dirs))))))
 
-  (with-eval-after-load 'eglot
-    (advice-add 'eglot-ensure :around #'max/envrc-defer-eglot-ensure))
+  (advice-add 'eglot-ensure :around #'max/envrc-defer-eglot-ensure)
   (advice-add 'envrc-reload :override #'max/envrc-reload)
   (advice-add 'envrc--apply :after #'max/envrc-run-deferred-eglot)
   (advice-add 'envrc--apply :after #'max/envrc-refresh-gcroots)
@@ -455,77 +471,6 @@ Setup
   (add-to-list 'meow-mode-state-list '(eat-mode . insert))
   (add-hook 'ediff-mode-hook #'meow-motion-mode))
 
-#+end_src
-
-Once a keypad sequence has started, Meow reads every further key as a control
-key and reserves =SPC= for the unmodified one, so =SPC c h= means =C-c C-h=.
-That is backwards for a leader whose bindings are mostly plain letters, so the
-two are swapped: bare keys stay literal and =SPC= is what adds the control.
-An uppercase key still means itself, so the popup lists the case actually bound.
-
-#+begin_src emacs-lisp
-(defvar meow--use-control nil)
-
-(defun my/meow-keypad-handle-input-event (input-event)
-  "Handle INPUT-EVENT with literal keys by default and SPC for control."
-  (meow--keypad-clear-message)
-  (when-let* ((key (single-key-description input-event)))
-    (let ((has-sub-meta (meow--keypad-has-sub-meta-keymap-p)))
-      (cond
-       (meow--use-control
-        (push (cons 'control key) meow--keypad-keys)
-        (setq meow--use-control nil))
-       (meow--use-literal
-        (push (cons 'literal key) meow--keypad-keys)
-        (setq meow--use-literal nil))
-       (meow--use-both
-        (push (cons 'both key) meow--keypad-keys)
-        (setq meow--use-both nil))
-       (meow--use-meta
-        (push (cons 'meta key) meow--keypad-keys)
-        (setq meow--use-meta nil))
-       ((and (equal input-event meow-keypad-meta-prefix)
-             (not meow--use-meta)
-             has-sub-meta)
-        (setq meow--use-meta t))
-       ((and (equal input-event meow-keypad-ctrl-meta-prefix)
-             (not meow--use-both)
-             has-sub-meta)
-        (setq meow--use-both t))
-       ((and (equal input-event meow-keypad-literal-prefix)
-             (not meow--use-control)
-             meow--keypad-keys)
-        (setq meow--use-control t))
-       (meow--keypad-keys
-        (push (cons 'literal key) meow--keypad-keys))
-       ((alist-get input-event meow-keypad-start-keys)
-        (push (cons 'control (meow--parse-input-event
-                              (alist-get input-event meow-keypad-start-keys)))
-              meow--keypad-keys))
-       (t
-        (if-let* ((keymap (meow--get-leader-keymap)))
-            (setq meow--keypad-base-keymap keymap)
-          (setq meow--keypad-keys
-                (meow--parse-string-to-keypad-keys meow-keypad-leader-dispatch)))
-        (push (cons 'literal key) meow--keypad-keys))))
-    (if (or meow--use-literal
-            meow--use-meta
-            meow--use-both
-            meow--use-control)
-        (progn
-          (when meow-keypad-message (meow--keypad-show-message))
-          (meow--keypad-display-message)
-          nil)
-      (meow--keypad-try-execute))))
-
-(defun my/meow-keypad-reset-control (&rest _)
-  "Clear the pending control prefix when keypad state ends."
-  (setq meow--use-control nil))
-
-(with-eval-after-load 'meow
-  (advice-add 'meow--keypad-handle-input-event
-              :override #'my/meow-keypad-handle-input-event)
-  (advice-add 'meow--keypad-quit :after #'my/meow-keypad-reset-control))
 #+end_src
 * Window manager
 
@@ -778,7 +723,7 @@ versions, which reach other applications, come later with the bridge.
 
 ** Caps Lock leader
 
-Hyprland forwards Caps Lock to a focused Emacs as =s-<f12>=: insert state runs whatever =<escape>= is bound to, anything else hands the key back to the window manager's NORMAL state. Hyprland enters NORMAL itself if no answer comes within 150ms.
+Hyprland forwards Caps Lock to a focused Emacs as =s-<f12>= and Emacs escapes first: an =<escape>= binding (insert state, corfu), then an active selection, then a minibuffer. Only when nothing is left to escape does the key go back to the window manager's NORMAL state, so a second Caps Lock reaches it. Hyprland enters NORMAL itself if no answer comes within 150ms.
 
 #+begin_src emacs-lisp
 
@@ -787,14 +732,20 @@ Hyprland forwards Caps Lock to a focused Emacs as =s-<f12>=: insert state runs w
   (call-process "hyprctl" nil 0 nil "dispatch"
                 (format "wm_leader_ack(%s)" (if enter-normal "true" "false"))))
 
+(defun wm-leader-escape ()
+  "The command Caps Lock runs inside Emacs, or nil to hand it to the window manager."
+  (let ((escape (key-binding [escape])))
+    (cond
+     ((and (commandp escape) (not (eq escape 'ignore))) escape)
+     ((region-active-p) (if (bound-and-true-p meow-mode) #'meow-cancel-selection #'deactivate-mark))
+     ((active-minibuffer-window) #'abort-recursive-edit))))
+
 (defun wm-leader ()
-  "Leave insert state like ESC, otherwise enter the window manager's NORMAL state."
+  "Escape inside Emacs while anything is left to escape, otherwise enter the window manager's NORMAL state."
   (interactive)
-  (if (bound-and-true-p meow-insert-mode)
-      (progn
-        (wm-leader-ack nil)
-        (call-interactively (key-binding [escape])))
-    (wm-leader-ack t)))
+  (let ((escape (wm-leader-escape)))
+    (wm-leader-ack (not escape))
+    (when escape (call-interactively escape))))
 
 (keymap-global-set "s-<f12>" #'wm-leader)
 
@@ -8568,7 +8519,7 @@ Lean answers a one-letter prefix with every name in scope (17k without Mathlib),
 
 Lean has no formatter for apheleia (the server offers none and Lean 4 ships none), so a fill-column indicator marks Mathlib's 100-column line limit.
 
-Neither nael nor lean4-mode indents, so a small indenter does: spaces only (Lean rejects tabs), one level deeper after =:= by do =>= and openers, calc steps aligned under the first step, and declarations back at column 0; it reindents on RET and when =_=, =:== or a command keyword opens a line.
+Neither nael nor lean4-mode indents, so a small indenter does: spaces only (Lean rejects tabs), one level deeper after =:= by do =>= and openers, bullet bodies past the =·=, calc steps aligned under the first step, and declarations back at column 0; it reindents on RET and when a calc step =_=, =:== or a command keyword opens a line.
 Flyspell checks only comments and strings, by syntax rather than by face.
 
 A goal panel at the right, like VS Code's infoview, follows point with the tactic state, the expected type and the line's messages; it opens when a Lean buffer connects in a wide frame and =C-c C-i= toggles it. It refuses to be saved, since a saved panel visits a file in the session and leaves a lock symlink there.
@@ -9438,6 +9389,18 @@ Unicode goes in as in VS Code: a Quail input method built from nael's abbreviati
                          (and (zerop (current-indentation)) 0))))
       (and column (> column 0) column))))
 
+(defun max/lean-bullet-column ()
+  "Column of the tactic after a `·' or `.' bullet opening this line, or nil."
+  (save-excursion
+    (back-to-indentation)
+    (when (looking-at "[·.][ \t]+")
+      (goto-char (match-end 0))
+      (current-column))))
+
+(defun max/lean-line-base ()
+  "Column the lines under this one start from: its calc step, bullet body or indentation."
+  (or (max/lean-step-column) (max/lean-bullet-column) (current-indentation)))
+
 (defun max/lean-indentation ()
   "Indentation this Lean line should have, from calc steps and the line above."
   (save-excursion
@@ -9447,11 +9410,11 @@ Unicode goes in as in VS Code: a Quail input method built from nael's abbreviati
      ((and (looking-at-p "_\\_>") (max/lean-step-column-above)))
      ((looking-at-p ":=")
       (if (max/lean-previous-line)
-          (+ (or (max/lean-step-column) (current-indentation)) 2)
+          (+ (max/lean-line-base) 2)
         0))
      ((not (max/lean-previous-line)) 0)
      (t
-      (let ((base (or (max/lean-step-column) (current-indentation))))
+      (let ((base (max/lean-line-base)))
         (if (looking-at-p (concat ".*" max/lean-opener-regexp))
             (+ base 2)
           base))))))
@@ -9470,8 +9433,10 @@ Unicode goes in as in VS Code: a Quail input method built from nael's abbreviati
       (back-to-indentation))))
 
 (defun max/lean-reindent-line-start ()
-  "Reindent when `_', `:=' or a command keyword opens the line, snapping calc steps and declarations."
-  (when (or (looking-back "^[ \t]*\\(?:_\\|:=\\)" (line-beginning-position))
+  "Reindent when a calc step `_', `:=' or a command keyword opens the line, snapping calc steps and declarations."
+  (when (or (looking-back "^[ \t]*:=" (line-beginning-position))
+            (and (looking-back "^[ \t]*_" (line-beginning-position))
+                 (max/lean-step-column-above))
             (and (eq last-command-event ?\s)
                  (let ((space (1- (point))))
                    (save-excursion
