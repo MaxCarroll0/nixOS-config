@@ -460,16 +460,12 @@ Key Bindings (QWERTY)
 
 Setup
 
-SPC acts as C-c in the current buffer, major and minor mode bindings included, rather than
-only the global =mode-specific-map=.
-
 #+begin_src emacs-lisp
 
 (use-package meow
   :config
   (meow-setup)
   (meow-global-mode 1)
-  (setq meow-keypad-leader-dispatch "C-c")
   (setq meow-cheatsheet-layout meow-cheatsheet-layout-qwerty)
   (add-to-list 'meow-mode-state-list '(messages-buffer-mode . normal))
   (add-to-list 'meow-mode-state-list '(eat-mode . insert))
