@@ -1,6 +1,7 @@
 # Claude Code and its shared, encrypted account bootstrap.
 
 {
+  config,
   lib,
   pkgs,
   pkgs-unstable,
@@ -30,6 +31,11 @@ let
     ];
     doCheck = false;
   };
+
+  claude-emacs = pkgs.callPackage ../pkgs/claude-emacs {
+    emacs = config.programs.emacs.finalPackage;
+  };
+  claudeEmacs = lib.getExe claude-emacs;
 
   accountBootstrap = "/run/secrets/claude-swap-export";
 in
@@ -81,5 +87,20 @@ in
       "cleanupPeriodDays": 36500,
       "env": ((.env // {}) * { "CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION": "0" })
     }' "$_settings" > "$_settings.tmp" && mv "$_settings.tmp" "$_settings"
+
+    ${pkgs.jq}/bin/jq --arg bin ${claudeEmacs} '
+      def mine: any(.hooks[]?; (.command // "") | test("/bin/claude-emacs "));
+      def place($event; $entry): .hooks[$event] = ([.hooks[$event][]? | select(mine | not)] + [$entry]);
+      def run($sub; $timeout): [{ type: "command", command: "\($bin) \($sub)", timeout: $timeout }];
+      place("UserPromptSubmit"; { hooks: run("prompt-context"; 3) })
+      | place("PreToolUse"; { matcher: "Read|Edit|Write|MultiEdit|NotebookEdit", hooks: run("pre-tool"; 3) })
+      | place("PostToolUse"; { matcher: "Edit|Write|MultiEdit|NotebookEdit", hooks: run("post-tool"; 5) })
+    ' "$_settings" > "$_settings.tmp" && mv "$_settings.tmp" "$_settings"
+
+    _claude_json="$HOME/.claude.json"
+    if [ -f "$_claude_json" ] && [ "$(${pkgs.jq}/bin/jq -r '.mcpServers.emacs.command // empty' "$_claude_json")" != ${claudeEmacs} ]; then
+      run ${claude-code}/bin/claude mcp remove -s user emacs >/dev/null 2>&1 || true
+      run ${claude-code}/bin/claude mcp add -s user emacs -- ${claudeEmacs} mcp >/dev/null
+    fi
   '';
 }
