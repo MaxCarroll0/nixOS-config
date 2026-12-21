@@ -9820,6 +9820,28 @@ then both the visited files and Agda interaction process live on =desktopnew=.
 
 #+end_src
 
+Killing the last Agda buffer stops the Agda process, as =eglot-autoshutdown= does for language servers.
+
+#+begin_src emacs-lisp
+
+  (defun max/agda2-stop-after-last-buffer ()
+    "Stop the Agda process when the last Agda buffer is killed."
+    (unless (seq-some (lambda (buffer)
+                        (and (not (eq buffer (current-buffer)))
+                             (eq (buffer-local-value 'major-mode buffer) 'agda2-mode)))
+                      (buffer-list))
+      (when (buffer-live-p agda2-process-buffer)
+        (let ((kill-buffer-query-functions nil))
+          (kill-buffer agda2-process-buffer)))))
+
+  (defun max/agda2-watch-buffer-kill ()
+    "Stop Agda once this buffer is the last Agda buffer killed."
+    (add-hook 'kill-buffer-hook #'max/agda2-stop-after-last-buffer nil t))
+
+  (add-hook 'agda2-mode-hook #'max/agda2-watch-buffer-kill)
+
+#+end_src
+
 ** F*
 
 =fstar-mode= finds =fstar.exe= on the devshell PATH via direnv.
