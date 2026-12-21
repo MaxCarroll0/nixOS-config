@@ -263,9 +263,7 @@ let
         fi
 
         reason=""
-        if [ -n "$(git -C "$work" status --porcelain)" ]; then
-          reason="uncommitted changes"
-        elif ! git -C "$work" merge-base --is-ancestor HEAD origin/main; then
+        if ! git -C "$work" merge-base --is-ancestor HEAD origin/main; then
           reason="commits not on origin"
         fi
         if [ -n "$reason" ]; then
@@ -279,7 +277,12 @@ let
           return 0
         fi
 
-        git -C "$work" merge -q --ff-only origin/main
+        if ! git -C "$work" merge -q --ff-only origin/main; then
+          n=$(changed "$state/head.lock" "$state/origin.lock" | wc -l)
+          echo "lock behind origin by $n inputs; uncommitted changes to files main changed, not adopted" > "$state/lag"
+          echo "<4>lock behind origin by $n inputs; uncommitted changes to files main changed, not adopted"
+          return 0
+        fi
         rm -f "$state/lag"
         echo "fast-forwarded the working clone to $(git -C "$work" rev-parse --short HEAD)"
         upgrade_home
@@ -287,7 +290,7 @@ let
 
       upgrade_home() {
         nix build --no-write-lock-file -o "$state/home" "''${ovr[@]}" \
-          "git+file://$work#homeConfigurations.\"max@${hostName}\".activationPackage"
+          "git+file://$repo#homeConfigurations.\"max@${hostName}\".activationPackage"
         XDG_RUNTIME_DIR=/run/user/$(id -u) "$state/home/activate"
       }
 
@@ -325,6 +328,7 @@ in
         ExecStart = lib.getExe flakeSync;
         MemoryHigh = "3G";
         CPUWeight = "idle";
+        TimeoutStartSec = "3h";
       };
     };
 
