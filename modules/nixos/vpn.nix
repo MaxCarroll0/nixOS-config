@@ -79,7 +79,16 @@ let
 
   bootstrapConf = "/run/proton/${cfg.interface}.conf";
   serverFile = "/run/proton/${cfg.interface}.server";
+  exitFile = "/run/proton/${cfg.interface}.exit";
   statusFile = "/run/proton/status.json";
+  catalogueFile = "/run/proton/countries.json";
+
+  # Proton uses UK for GB and XK for Kosovo, which ISO 3166-1 does not assign.
+  countryNames = pkgs.runCommand "proton-country-names.json" { nativeBuildInputs = [ pkgs.jq ]; } ''
+    jq '[."3166-1"[] | {key: .alpha_2, value: (.common_name // .name)}] | from_entries
+        + {UK: "United Kingdom", XK: "Kosovo"}' \
+      ${pkgs.isocodes}/share/iso-codes/json/iso_3166-1.json > $out
+  '';
 
   selection = cfg.selection;
   selectionEnabled = selection.countries != [ ];
@@ -113,6 +122,7 @@ let
       gawk
       iputils
       nftables
+      jq
     ];
     text =
       builtins.replaceStrings
@@ -131,6 +141,9 @@ let
           "@healthProbe@"
           "@moderateNat@"
           "@serverFile@"
+          "@exitFile@"
+          "@catalogueFile@"
+          "@countryNames@"
           "@bootstrapConf@"
         ]
         [
@@ -148,6 +161,9 @@ let
           "${cfg.healthProbe}"
           "${lib.optionalString cfg.moderateNat "-moderate-nat "}"
           "${serverFile}"
+          "${exitFile}"
+          "${catalogueFile}"
+          "${countryNames}"
           "${bootstrapConf}"
         ]
         (builtins.readFile ./vpn-switch.sh);
@@ -178,9 +194,15 @@ let
         read -r rx tx < <(wg show "$iface" transfer | awk '{ r += $2; t += $3 } END { print r + 0, t + 0 }')
       fi
       server="$(cat ${serverFile} 2>/dev/null || true)"
+      country="" secureCore=false
+      if [ -r ${exitFile} ]; then
+        read -r country secureCore < ${exitFile} || true
+      fi
+      [ "$secureCore" = true ] || secureCore=false
       json="$(jq -cn \
         --argjson enabled "$enabled" --argjson up "$up" \
         --arg server "$server" --arg endpoint "$endpoint" \
+        --arg country "$country" --argjson secureCore "$secureCore" \
         --argjson handshake "''${handshake:-0}" --argjson rx "$rx" --argjson tx "$tx" \
         --arg busy "$busy" --arg failed "$failed" \
         --argjson countries '${builtins.toJSON selection.menuCountries}' \
@@ -202,18 +224,11 @@ let
       verb="$1"
       case "$verb" in
         status) exec vpn-status ;;
-        repick)
-          args=()
-          current="$(cat ${serverFile} 2>/dev/null || true)"
-          current="''${current%%#*}"
-          current="''${current##*-}"
-          if [[ "$current" =~ ^[A-Z]{2}$ ]]; then
-            args=(--country "$current")
-          fi
-          ;;
+        catalogue) exec vpn-switch --catalogue ;;
+        repick) args=() ;;
         enable) args=(--enable) ;;
         disable) args=(--disable) ;;
-        secure-core) args=(--secure-core) ;;
+        secure-core) args=(--toggle-secure-core) ;;
         country-*)
           country="''${verb#country-}"
           if ! [[ "$country" =~ ^[A-Z]{2}$ ]]; then
@@ -244,14 +259,16 @@ let
       prev="''${COMP_WORDS[COMP_CWORD-1]}"
       case "$prev" in
         --country)
-          COMPREPLY=($(compgen -W "${lib.concatStringsSep " " selection.countries}" -- "$cur"))
+          local codes
+          codes="$(${pkgs.jq}/bin/jq -r '.[].code' ${catalogueFile} 2>/dev/null || echo ${lib.concatStringsSep " " selection.countries})"
+          COMPREPLY=($(compgen -W "$codes" -- "$cur"))
           return
           ;;
         --server|--bootstrap)
           return
           ;;
       esac
-      COMPREPLY=($(compgen -W "--country --server --list --status --disable --enable --secure-core --no-secure-core --p2p --no-p2p --bootstrap --help" -- "$cur"))
+      COMPREPLY=($(compgen -W "--country --server --list --catalogue --status --disable --enable --secure-core --no-secure-core --toggle-secure-core --p2p --no-p2p --bootstrap --help" -- "$cur"))
     }
     complete -F _vpn_switch vpn-switch
   '';
@@ -399,14 +416,14 @@ in
           "US"
         ]
       );
-      description = "Countries offered by the desktop VPN controller.";
+      description = "Countries pinned above the full Proton list in the desktop VPN controller.";
     };
 
     rotateEvery = lib.mkOption {
       type = lib.types.nullOr lib.types.str;
       default = null;
       example = "6h";
-      description = "Systemd time span between automatic server re-picks; default null, meaning never.";
+      description = "Systemd time span between automatic re-picks of another server in the same country and mode; default null, meaning never.";
     };
 
     deferWhile = lib.mkOption {
@@ -549,7 +566,7 @@ in
     security.polkit.extraConfig = lib.mkIf selectionEnabled ''
       polkit.addRule(function (action, subject) {
         if (action.id == "org.freedesktop.systemd1.manage-units"
-            && /^vpn-ctl@(status|repick|enable|disable|secure-core|country-[A-Z]{2})\.service$/.test(action.lookup("unit"))
+            && /^vpn-ctl@(status|catalogue|repick|enable|disable|secure-core|country-[A-Z]{2})\.service$/.test(action.lookup("unit"))
             && action.lookup("verb") == "start"
             && subject.user == "max") {
           return polkit.Result.YES;

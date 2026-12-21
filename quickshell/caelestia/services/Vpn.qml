@@ -15,14 +15,34 @@ Singleton {
     readonly property bool enabled: status.enabled ?? true
     readonly property bool up: status.up ?? false
     readonly property string server: status.server ?? ""
-    readonly property string country: server.split("#")[0]
+    readonly property string country: status.country || server.split("#")[0]
+    readonly property bool secureCore: status.secureCore ?? false
     readonly property string endpoint: status.endpoint ?? ""
     readonly property real handshakeAge: (status.handshake ?? 0) > 0 ? Math.max(0, now - status.handshake) : -1
     readonly property real rx: status.rx ?? 0
     readonly property real tx: status.tx ?? 0
     readonly property string busy: pending || (status.busy ?? "")
     readonly property string failed: pending ? "" : status.failed ?? ""
-    readonly property var countries: status.countries ?? []
+    readonly property var pinned: {
+        const list = status.countries ?? [];
+        return country && !list.includes(country) ? list.concat([country]) : list;
+    }
+    property var catalogue: []
+    readonly property var byCode: {
+        const map = {};
+        for (const entry of catalogue)
+            map[entry.code] = entry;
+        return map;
+    }
+
+    function nameOf(code: string): string {
+        return byCode[code]?.name ?? code;
+    }
+
+    function offers(code: string): bool {
+        const entry = byCode[code];
+        return !entry || !secureCore || entry.secureCore;
+    }
 
     function run(verb: string): void {
         if (ctl.running)
@@ -36,6 +56,8 @@ Singleton {
         now = Date.now() / 1000;
         if (!ctl.running && present)
             poke.running = true;
+        if (catalogue.length === 0 && !fetch.running)
+            fetch.running = true;
     }
 
     function age(seconds: real): string {
@@ -71,6 +93,27 @@ Singleton {
         id: poke
 
         command: ["systemctl", "start", "--no-block", "vpn-ctl@status.service"]
+    }
+
+    Process {
+        id: fetch
+
+        command: ["systemctl", "start", "vpn-ctl@catalogue.service"]
+        onExited: catalogueFile.reload()
+    }
+
+    FileView {
+        id: catalogueFile
+
+        path: "/run/proton/countries.json"
+        watchChanges: true
+        printErrors: false
+        onFileChanged: reload()
+        onLoaded: {
+            try {
+                root.catalogue = JSON.parse(text());
+            } catch (e) {}
+        }
     }
 
     FileView {

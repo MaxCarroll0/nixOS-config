@@ -3,18 +3,24 @@ usage() {
     'vpn-switch - pick a Proton server and apply it to the live tunnel' \
     "" \
     'usage:' \
-    '  vpn-switch                    re-pick per the configured policy' \
-    '  vpn-switch --country XX[,YY]  override the country for this switch' \
-    '  vpn-switch --server NAME      use one exact server, e.g. UK#42' \
-    '  vpn-switch --secure-core      restrict to Secure Core servers' \
-    '  vpn-switch --no-secure-core   allow ordinary servers' \
-    '  vpn-switch --p2p|--no-p2p     require or ignore P2P support' \
-    '  vpn-switch --list             show candidate servers and exit' \
-    '  vpn-switch --status           show the current peer and handshake' \
-    '  vpn-switch --disable          route all traffic around the tunnel' \
-    '  vpn-switch --enable           restore tunnel routing' \
-    '  vpn-switch --bootstrap FILE   write a config for wg-quick, do not apply' \
-    '  vpn-switch --help             this text' \
+    '  vpn-switch                       another server, same country and mode' \
+    '  vpn-switch --country XX[,YY]     pick in these countries instead' \
+    '  vpn-switch --server NAME         use one exact server, e.g. UK#42' \
+    '  vpn-switch --secure-core         restrict to Secure Core servers' \
+    '  vpn-switch --no-secure-core      use ordinary servers only' \
+    '  vpn-switch --toggle-secure-core  flip Secure Core, keep the country' \
+    '  vpn-switch --p2p|--no-p2p        require or ignore P2P support' \
+    '  vpn-switch --list                show candidate servers and exit' \
+    '  vpn-switch --catalogue           refresh the country list and exit' \
+    '  vpn-switch --status              show the current peer and handshake' \
+    '  vpn-switch --disable             route all traffic around the tunnel' \
+    '  vpn-switch --enable              restore tunnel routing' \
+    '  vpn-switch --bootstrap FILE      write a config for wg-quick, do not apply' \
+    '  vpn-switch --help                this text' \
+    "" \
+    'Without --country or a Secure Core flag the current exit country and mode' \
+    'are kept, falling back to the configured policy. The server in use is' \
+    'never picked again.' \
     "" \
     'The peer is swapped on the running interface, so no unit is restarted.' \
     'On failure the previous peer is restored.' \
@@ -37,15 +43,17 @@ if [ "${VPN_SWITCH_NS:-}" != "1" ]; then
 fi
 mount --bind @bypassResolvConf@ /etc/resolv.conf
 
-countries="@countries@"
+countries=""
 pool="@pool@"
 server=""
 status=0
 bootstrap=""
 list=0
+catalogue=0
 disable=0
 enable=0
-secure=@secure@
+secure=""
+toggleSecure=0
 p2p=@p2p@
 
 while [ "$#" -gt 0 ]; do
@@ -55,20 +63,17 @@ while [ "$#" -gt 0 ]; do
     --bootstrap) bootstrap="$2"; shift 2 ;;
     --status) status=1; shift ;;
     --list) list=1; shift ;;
+    --catalogue) catalogue=1; shift ;;
     --disable) disable=1; shift ;;
     --enable) enable=1; shift ;;
     --secure-core) secure=true; shift ;;
     --no-secure-core) secure=false; shift ;;
+    --toggle-secure-core) toggleSecure=1; shift ;;
     --p2p) p2p=true; shift ;;
     --no-p2p) p2p=false; shift ;;
     *) usage >&2; exit 2 ;;
   esac
 done
-
-selectFlags=(-no-session "-p2p-only=$p2p")
-if [ "$secure" = true ]; then
-  selectFlags+=(-secure-core)
-fi
 
 vpnDisabled() {
   nft list table inet @disableTable@ >/dev/null 2>&1
@@ -100,7 +105,7 @@ if [ "$enable" -eq 1 ]; then
 fi
 
 iface=""
-if [ -z "$bootstrap" ] && [ "$list" -eq 0 ]; then
+if [ -z "$bootstrap" ] && [ "$list" -eq 0 ] && [ "$catalogue" -eq 0 ]; then
   for _ in $(seq 1 30); do
     for candidate in $(wg show interfaces); do
       case "$candidate" in @interface@) iface="$candidate"; break ;; esac
@@ -136,6 +141,66 @@ confgen() {
   setpriv --regid @novpnGid@ --clear-groups protonvpn-wg "$@"
 }
 
+listing="$rundir/servers"
+echo "listing servers" >&2
+confgen -list-servers -no-session -p2p-only=false \
+  | awk '
+      match($0, /[A-Z0-9-]+#[0-9]+/) {
+        name = substr($0, RSTART, RLENGTH)
+        if (match($0, / [0-9]+% /)) {
+          load = substr($0, RSTART + 1, RLENGTH - 3) + 0
+          print $1, name, load, (/SecureCore/ ? 1 : 0), (/P2P/ ? 1 : 0)
+        }
+      }' > "$listing"
+
+if [ ! -s "$listing" ]; then
+  echo "the server list is empty" >&2
+  exit 1
+fi
+
+jq -R -s --slurpfile names @countryNames@ '
+  split("\n") | map(select(length > 0) | split(" "))
+  | group_by(.[0])
+  | map({
+      code: .[0][0],
+      name: ($names[0][.[0][0]] // .[0][0]),
+      secureCore: any(.[3] == "1"),
+      p2p: any(.[4] == "1")
+    })
+  | sort_by(.name)' "$listing" > "$rundir/countries.json"
+install -d -m 755 "$(dirname @catalogueFile@)"
+cat "$rundir/countries.json" > @catalogueFile@
+
+if [ "$catalogue" -eq 1 ]; then
+  echo "$(jq length @catalogueFile@) countries in @catalogueFile@"
+  exit 0
+fi
+
+lookup() {
+  awk -v want="$1" '$2 == want { print $1, ($4 == 1 ? "true" : "false"); exit }' "$listing"
+}
+
+current="$(cat @serverFile@ 2>/dev/null || true)"
+currentCountry=""
+currentSecure=""
+if [ -r @exitFile@ ]; then
+  read -r currentCountry currentSecure < @exitFile@ || true
+fi
+if [ -z "$currentCountry" ] && [ -n "$current" ]; then
+  read -r currentCountry currentSecure <<< "$(lookup "$current")" || true
+fi
+
+countries="${countries:-${currentCountry:-@countries@}}"
+secure="${secure:-${currentSecure:-@secure@}}"
+if [ "$toggleSecure" -eq 1 ]; then
+  if [ "$secure" = true ]; then secure=false; else secure=true; fi
+fi
+
+record() {
+  printf '%s\n' "$1" > @serverFile@
+  printf '%s %s\n' "$2" "$3" > @exitFile@
+}
+
 backup="$rundir/backup.conf"
 if [ -z "$bootstrap" ] && [ "$list" -eq 0 ]; then
   wg showconf "$iface" > "$backup"
@@ -155,16 +220,26 @@ healthy() {
   return 1
 }
 
+entryOf() {
+  awk -F '[ =:]+' '/^Endpoint/ { print $2; exit }' "$1" 2>/dev/null || true
+}
+
 apply() {
   conf="$rundir/wg.conf"
   echo "generating config for $1" >&2
-  confgen -server "$1" -no-save @moderateNat@-output "$conf" >/dev/null
+  shift
+  if ! confgen "$@" -no-save @moderateNat@-output "$conf" >/dev/null; then
+    return 1
+  fi
+  picked="$(sed -n 's/^# - Name: //p' "$conf")"
+  pickedCountry="$(sed -n 's/^# - Country: //p' "$conf")"
+  pickedEntry="$(entryOf "$conf")"
   if [ -n "$bootstrap" ]; then
     install -D -m 600 "$conf" "$bootstrap"
     rm -f "$conf"
     return 0
   fi
-  echo "applying $1" >&2
+  echo "applying $picked" >&2
   started="$(date +%s)"
   wg syncconf "$iface" <(wg-quick strip "$conf")
   if [ "$fwmark" != "off" ]; then
@@ -178,55 +253,76 @@ apply() {
   rm -f "$conf"
 }
 
+
+restore() {
+  if [ -n "$bootstrap" ]; then
+    echo "$1; no config written" >&2
+  else
+    wg syncconf "$iface" "$backup"
+    echo "$1; restored previous peer" >&2
+  fi
+  exit 1
+}
+
 if [ -n "$server" ]; then
-  if apply "$server"; then
-    printf '%s\n' "$server" > @serverFile@
-    echo "${iface:-bootstrap} -> $server"
+  if [ -z "$(lookup "$server")" ]; then
+    echo "$server is not an online server" >&2
+    exit 1
+  fi
+  if apply "$server" -server "$server"; then
+    record "$picked" "$pickedCountry" "$(lookup "$server" | awk '{ print $2 }')"
+    echo "${iface:-bootstrap} -> $picked"
     exit 0
   fi
-  wg syncconf "$iface" "$backup"
-  echo "$server did not come up; restored previous peer" >&2
-  exit 1
+  restore "$server did not come up"
 fi
 
-echo "listing servers for $countries" >&2
-candidates="$(
-  confgen -list-servers -countries "$countries" "${selectFlags[@]}" \
-    | awk '
-        match($0, /[A-Z0-9-]+#[0-9]+/) {
-          name = substr($0, RSTART, RLENGTH)
-          if (match($0, /[0-9]+% +[0-9]+\.[0-9]+/)) {
-            split(substr($0, RSTART, RLENGTH), f, /[% ]+/)
-            print f[2], name
-          }
-        }' \
-    | sort -n | awk -v pool="$pool" 'NR <= pool { print $2 }' | shuf
-)"
+if [ "$secure" = true ]; then mode="Secure Core"; else mode="ordinary"; fi
+echo "picking among $mode servers in $countries, excluding ${current:-none}" >&2
+mapfile -t candidates < <(
+  awk -v countries="$countries" -v secure="$secure" -v p2p="$p2p" -v current="$current" '
+      BEGIN { n = split(countries, cs, ","); for (i = 1; i <= n; i++) want[cs[i]] = 1 }
+      !($1 in want) || $2 == current { next }
+      secure == "true" && $4 == 1 { print $3, $2, $1; next }
+      secure != "true" && $4 == 0 && (p2p != "true" || $5 == 1) { print $3, $2, $1 }' "$listing" \
+    | sort -n | awk -v pool="$pool" 'NR <= pool { print $2, $3 }' | shuf
+)
 
-if [ -z "$candidates" ]; then
-  echo "no servers matched countries=$countries" >&2
+if [ "${#candidates[@]}" -eq 0 ]; then
+  echo "no other $mode server in $countries" >&2
   exit 1
 fi
 
 if [ "$list" -eq 1 ]; then
-  echo "$candidates"
+  printf '%s\n' "${candidates[@]}"
   exit 0
 fi
 
-for name in $candidates; do
-  if apply "$name"; then
-    printf '%s\n' "$name" > @serverFile@
-    echo "${iface:-bootstrap} -> $name"
+# Proton renames Secure Core logicals between API responses, so they are chosen inside one confgen call.
+if [ "$secure" = true ]; then
+  exclude="$(entryOf @bootstrapConf@)"
+  for _ in "${candidates[@]}"; do
+    if apply "Secure Core in $countries" -countries "$countries" -secure-core -exclude-entry "$exclude"; then
+      record "$picked" "$pickedCountry" true
+      echo "${iface:-bootstrap} -> $picked"
+      exit 0
+    fi
+    [ -n "${pickedEntry:-}" ] || break
+    echo "${picked:-the pick} did not come up, trying another" >&2
+    exclude="$exclude${exclude:+,}$pickedEntry"
+    pickedEntry=""
+  done
+  restore "no $mode server came up"
+fi
+
+for candidate in "${candidates[@]}"; do
+  read -r name _ <<< "$candidate"
+  if apply "$name" -server "$name"; then
+    record "$picked" "$pickedCountry" false
+    echo "${iface:-bootstrap} -> $picked"
     exit 0
   fi
   echo "$name did not come up, trying next" >&2
 done
 
-if [ -n "$bootstrap" ]; then
-  echo "no candidate could be generated" >&2
-  exit 1
-fi
-
-wg syncconf "$iface" "$backup"
-echo "no candidate came up; restored previous peer" >&2
-exit 1
+restore "no candidate came up"

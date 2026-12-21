@@ -23,7 +23,10 @@ pkgs.buildGoModule {
     hash = "sha256-nCd8TdJn1NepZySP5MaFnWX7F+QTznbXhWIuGdQFJOw=";
   };
 
-  patches = [ ../../patches/protonvpn-wg-confgen-env-credentials.patch ];
+  patches = [
+    ../../patches/protonvpn-wg-confgen-env-credentials.patch
+    ../../patches/protonvpn-wg-confgen-exclude-entry.patch
+  ];
 
   vendorHash = "sha256-hm+t8Ys5G8MWxgFKaX/44+EDStfftNYSzTZdNYrHT9A=";
 

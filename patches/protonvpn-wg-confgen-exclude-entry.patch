@@ -1,0 +1,46 @@
+--- a/internal/config/flags.go
++++ b/internal/config/flags.go
+@@ -35,6 +35,8 @@
+ 	flag.BoolVar(&cfg.P2PServersOnly, "p2p-only", constants.DefaultP2POnly, "Use only P2P-enabled servers")
+ 	flag.BoolVar(&cfg.SecureCoreOnly, "secure-core", false, "Use only Secure Core servers (multi-hop through privacy-friendly countries)")
+ 	flag.BoolVar(&cfg.FreeOnly, "free-only", false, "Use only Free tier servers (tier 0)")
++	var excludeEntryFlag string
++	flag.StringVar(&excludeEntryFlag, "exclude-entry", "", "Comma-separated entry IPs whose servers are never selected")
+ 
+ 	// Output configuration
+ 	flag.StringVar(&cfg.OutputFile, "output", "protonvpn.conf", "Output WireGuard configuration file")
+@@ -75,6 +77,10 @@
+ 
+ 	flag.Parse()
+ 
++	if excludeEntryFlag != "" {
++		cfg.ExcludeEntry = parseCommaSeparatedList(excludeEntryFlag)
++	}
++
+ 	if cfg.Username == "" {
+ 		cfg.Username = os.Getenv("PROTONVPN_USERNAME")
+ 	}
+--- a/internal/config/types.go
++++ b/internal/config/types.go
+@@ -12,6 +12,7 @@
+ 	P2PServersOnly bool
+ 	SecureCoreOnly bool
+ 	FreeOnly       bool
++	ExcludeEntry   []string
+ 
+ 	// Output configuration
+ 	OutputFile       string
+--- a/internal/vpn/servers.go
++++ b/internal/vpn/servers.go
+@@ -43,6 +43,11 @@
+ 	if cfg.FreeOnly != (server.Tier == api.TierFree) {
+ 		return false
+ 	}
++	for j := range server.Servers {
++		if slices.Contains(cfg.ExcludeEntry, server.Servers[j].EntryIP) {
++			return false
++		}
++	}
+ 	if len(cfg.Countries) > 0 && !slices.Contains(cfg.Countries, server.ExitCountry) {
+ 		return false
+ 	}

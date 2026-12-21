@@ -1,9 +1,11 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import QtQuick.Controls
 import QtQuick.Layouts
 import Caelestia.Config
 import qs.components
+import qs.components.containers
 import qs.components.controls
 import qs.services
 
@@ -11,6 +13,7 @@ ColumnLayout {
     id: root
 
     readonly property bool locked: Vpn.busy !== ""
+    property bool showAll
 
     width: 280
     spacing: Tokens.spacing.small
@@ -49,6 +52,12 @@ ColumnLayout {
         rowSpacing: Tokens.spacing.extraSmall
 
         Field {
+            text: "Country"
+        }
+        Value {
+            text: Vpn.country ? `${Vpn.nameOf(Vpn.country)}${Vpn.secureCore ? " via Secure Core" : ""}` : "unknown"
+        }
+        Field {
             text: "Server"
         }
         Value {
@@ -86,18 +95,95 @@ ColumnLayout {
         spacing: Tokens.spacing.small
 
         Repeater {
-            model: Vpn.countries
+            model: Vpn.pinned
 
             TextButton {
+                id: chip
+
                 required property string modelData
 
                 type: TextButton.Tonal
-                isToggle: true
-                checked: Vpn.country === modelData
-                disabled: root.locked
+                internalChecked: Vpn.country === modelData
+                disabled: root.locked || !Vpn.offers(modelData)
                 text: modelData
                 font: Tokens.font.mono.small
                 onClicked: Vpn.run(`country-${modelData}`)
+
+                ToolTip.visible: chip.hovered
+                ToolTip.delay: 300
+                ToolTip.text: Vpn.nameOf(modelData)
+            }
+        }
+    }
+
+    IconTextButton {
+        Layout.fillWidth: true
+        type: TextButton.Text
+        icon: root.showAll ? "expand_less" : "expand_more"
+        text: Vpn.catalogue.length > 0 ? `All countries (${Vpn.catalogue.length})` : "All countries (loading)"
+        verticalPadding: Tokens.padding.extraSmall
+        onClicked: root.showAll = !root.showAll
+    }
+
+    StyledListView {
+        id: all
+
+        Layout.fillWidth: true
+        implicitHeight: Math.min(contentHeight, 240)
+        visible: root.showAll && Vpn.catalogue.length > 0
+        clip: true
+        spacing: Tokens.spacing.extraSmall
+        model: Vpn.catalogue
+
+        delegate: Item {
+            id: row
+
+            required property var modelData
+            readonly property bool current: Vpn.country === modelData.code
+            readonly property bool usable: !root.locked && Vpn.offers(modelData.code)
+
+            width: all.width
+            implicitHeight: rowLayout.implicitHeight + Tokens.padding.extraSmall * 2
+
+            StyledRect {
+                anchors.fill: parent
+                radius: Tokens.rounding.small
+                color: row.current ? Colours.palette.m3secondaryContainer : "transparent"
+            }
+
+            StateLayer {
+                radius: Tokens.rounding.small
+                disabled: !row.usable || row.current
+                onClicked: Vpn.run(`country-${row.modelData.code}`)
+            }
+
+            RowLayout {
+                id: rowLayout
+
+                anchors.fill: parent
+                anchors.leftMargin: Tokens.padding.small
+                anchors.rightMargin: Tokens.padding.small
+                spacing: Tokens.spacing.medium
+                opacity: row.usable || row.current ? 1 : 0.4
+
+                StyledText {
+                    text: row.modelData.code
+                    font: Tokens.font.mono.small
+                    color: Colours.palette.m3onSurfaceVariant
+                }
+
+                StyledText {
+                    Layout.fillWidth: true
+                    text: row.modelData.name
+                    elide: Text.ElideRight
+                    font: Tokens.font.body.small
+                }
+
+                MaterialIcon {
+                    visible: row.modelData.secureCore
+                    text: "shield"
+                    color: Colours.palette.m3onSurfaceVariant
+                }
             }
         }
     }
@@ -122,7 +208,8 @@ ColumnLayout {
             Layout.fillWidth: true
             icon: "shield"
             text: "Secure Core"
-            disabled: root.locked || !Vpn.enabled
+            internalChecked: Vpn.secureCore
+            disabled: root.locked || !Vpn.enabled || !(Vpn.secureCore || (Vpn.byCode[Vpn.country]?.secureCore ?? true))
             inactiveColour: Colours.palette.m3secondaryContainer
             inactiveOnColour: Colours.palette.m3onSecondaryContainer
             verticalPadding: Tokens.padding.extraSmall
