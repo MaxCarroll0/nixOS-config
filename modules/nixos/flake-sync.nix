@@ -10,6 +10,26 @@
 let
   flakePath = "/home/max/.config/nix";
   hostName = config.networking.hostName;
+  client = config.local.build.client or { enable = false; };
+  builders = if client.enable then lib.attrValues client.builders else [ ];
+  builderAnswers =
+    if builders == [ ] then
+      "true"
+    else
+      lib.concatMapStringsSep " || " (
+        b:
+        "${config.local.peerTransport.package}/bin/peer-connect ${lib.escapeShellArg b.peer} ${toString b.port} --probe >/dev/null 2>&1"
+      ) builders;
+
+  remoteOnlyFilter = pkgs.writeText "remote-only.jq" ''
+    .derivations | to_entries[]
+    | select(
+        ((.value.env.requiredSystemFeatures // "") | split(" ") | index("big-parallel"))
+        or ((.value.structuredAttrs.requiredSystemFeatures // []) | index("big-parallel"))
+        or ((.key[33:] | sub("\\.drv$"; "") | split("-(?=[0-9])"; null)[0]) as $n | $names | index($n))
+      )
+    | .key
+  '';
 
   buildTargets = pkgs.writeText "flake-sync-targets.nix" ''
     { repo, host }:
@@ -101,18 +121,39 @@ let
         done
       }
 
-      uncached_kernels() {
+      plan() {
         nix build --dry-run --no-write-lock-file --reference-lock-file "$1" \
-          "''${ovr[@]}" "''${targets[@]}" 2>&1 \
-          | grep -oE '/nix/store/[a-z0-9]{32}-linux(_[^/" ]*)?-[0-9][^/" ]*\.drv' \
+          "''${ovr[@]}" "''${targets[@]}" 2>&1
+      }
+
+      builder_answers() {
+        ${builderAnswers}
+      }
+
+      remote_only() {
+        local drvs
+        mapfile -t drvs < <(grep -oE '/nix/store/[a-z0-9]{32}-[^/" ]*\.drv' <<< "$1" | sort -u)
+        [ "''${#drvs[@]}" -gt 0 ] || return 0
+        nix derivation show "''${drvs[@]}" \
+          | jq -r --argjson names ${lib.escapeShellArg (builtins.toJSON (client.remoteOnly or [ ]))} \
+            -f ${remoteOnlyFilter}
+      }
+
+      uncached_kernels() {
+        grep -oE '/nix/store/[a-z0-9]{32}-linux(_[^/" ]*)?-[0-9][^/" ]*\.drv' \
           | grep -vE -- '-modules(-shrunk)?\.drv$'
       }
 
       build() {
         rm -f "$state"/result*
-        local kernels
-        if kernels=$(uncached_kernels "$1"); then
+        local planned kernels remote
+        planned=$(plan "$1")
+        if kernels=$(uncached_kernels <<< "$planned"); then
           echo "<4>not in any cache, so not compiled here: $kernels"
+          return 1
+        fi
+        if ! builder_answers && remote=$(remote_only "$planned") && [ -n "$remote" ]; then
+          echo "<4>no builder answers, and these build only on one: $remote"
           return 1
         fi
         nix build --no-write-lock-file --reference-lock-file "$1" -o "$state/result" \
