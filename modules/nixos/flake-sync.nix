@@ -21,12 +21,11 @@ let
         "${config.local.peerTransport.package}/bin/peer-connect ${lib.escapeShellArg b.peer} ${toString b.port} --probe >/dev/null 2>&1"
       ) builders;
 
-  remoteOnlyFilter = pkgs.writeText "remote-only.jq" ''
+  bigParallelFilter = pkgs.writeText "big-parallel.jq" ''
     .derivations | to_entries[]
     | select(
         ((.value.env.requiredSystemFeatures // "") | split(" ") | index("big-parallel"))
         or ((.value.structuredAttrs.requiredSystemFeatures // []) | index("big-parallel"))
-        or ((.key[33:] | sub("\\.drv$"; "") | split("-(?=[0-9])"; null)[0]) as $n | $names | index($n))
       )
     | .key
   '';
@@ -130,13 +129,12 @@ let
         ${builderAnswers}
       }
 
-      remote_only() {
+      big_parallel() {
         local drvs
         mapfile -t drvs < <(grep -oE '/nix/store/[a-z0-9]{32}-[^/" ]*\.drv' <<< "$1" | sort -u)
         [ "''${#drvs[@]}" -gt 0 ] || return 0
         nix derivation show "''${drvs[@]}" \
-          | jq -r --argjson names ${lib.escapeShellArg (builtins.toJSON (client.remoteOnly or [ ]))} \
-            -f ${remoteOnlyFilter}
+          | jq -r -f ${bigParallelFilter}
       }
 
       uncached_kernels() {
@@ -146,18 +144,22 @@ let
 
       build() {
         rm -f "$state"/result*
-        local planned kernels remote
+        local planned kernels big
+        local here=()
         planned=$(plan "$1")
         if kernels=$(uncached_kernels <<< "$planned"); then
           echo "<4>not in any cache, so not compiled here: $kernels"
           return 1
         fi
-        if ! builder_answers && remote=$(remote_only "$planned") && [ -n "$remote" ]; then
-          echo "<4>no builder answers, and these build only on one: $remote"
-          return 1
+        if ! builder_answers; then
+          if big=$(big_parallel "$planned") && [ -n "$big" ]; then
+            echo "<4>no builder answers, and these need one: $big"
+            return 1
+          fi
+          here=(--option builders "")
         fi
         nix build --no-write-lock-file --reference-lock-file "$1" -o "$state/result" \
-          "''${ovr[@]}" "''${targets[@]}"
+          "''${here[@]}" "''${ovr[@]}" "''${targets[@]}"
       }
 
       bump() {
