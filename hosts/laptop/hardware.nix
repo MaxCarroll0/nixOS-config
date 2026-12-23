@@ -73,4 +73,41 @@
       echo 0000:00:1f.3 > ${driver}/bind
     '';
   };
+
+  systemd.services.typec-enumeration-rescue = let
+    sleepTargets = [ "suspend.target" "hibernate.target" "hybrid-sleep.target" "suspend-then-hibernate.target" ];
+    driver = "/sys/bus/pci/drivers/xhci_hcd";
+  in {
+    description = "Reset the xHCI controller when a Type-C device the laptop powers fails to enumerate after resume";
+    wantedBy = sleepTargets;
+    after = sleepTargets;
+    serviceConfig.Type = "oneshot";
+    script = ''
+      stranded_controllers() {
+        for port in /sys/class/typec/port*; do
+          case "$port" in *-*) continue ;; esac
+          [ -e "$port-partner" ] || continue
+          grep -q '\[source\]' "$port/power_role" || continue
+          for usb in "$port"/usb*-port*; do
+            [ -e "$usb/device" ] && continue 2
+          done
+          for usb in "$port"/usb*-port*; do
+            basename "$(readlink -f "$usb/../../..")"
+          done
+        done | sort -u
+      }
+
+      for _ in $(seq 10); do
+        [ -z "$(stranded_controllers)" ] && exit 0
+        sleep 1
+      done
+
+      for pci in $(stranded_controllers); do
+        echo "$pci: Type-C partner attached with no USB device, rebinding"
+        echo "$pci" > ${driver}/unbind
+        sleep 1
+        echo "$pci" > ${driver}/bind
+      done
+    '';
+  };
 }
