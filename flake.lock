@@ -201,11 +201,11 @@
         "systems": "systems_3"
       },
       "locked": {
-        "lastModified": 1797966096,
-        "narHash": "sha256-tWLTH0fuY9nr9xt6kbqbJrxyyqAsRXT6e/xMRB7pBCs=",
+        "lastModified": 1797998509,
+        "narHash": "sha256-wI35Ogn2T+QDwIQ96Gx02GfbLqFeN/ZjeOp/JfpOsNw=",
         "owner": "sadjow",
         "repo": "claude-code-nix",
-        "rev": "a9a36353ae50b2dc443e995839cfa246fd927c29",
+        "rev": "d6b67cc7cf8899ff0a5ef344b2973f84d621cf40",
         "type": "github"
       },
       "original": {
@@ -265,11 +265,11 @@
         "utils": "utils"
       },
       "locked": {
-        "lastModified": 1797272072,
-        "narHash": "sha256-KFW8PbTm27l0LlIF98I5TprjrFcnWW5trr3DjbMG04U=",
+        "lastModified": 1798042246,
+        "narHash": "sha256-kGDkmMIvKt7Kiq3tzIa+iHVVG2SPH+6tNcbm57sp65U=",
         "owner": "serokell",
         "repo": "deploy-rs",
-        "rev": "0dda8bf218e333833cb7490fab343f86c5e26237",
+        "rev": "0ce0cab976b2b9fad4ebbe21d366300830f4a67a",
         "type": "github"
       },
       "original": {
@@ -286,11 +286,11 @@
         "nixpkgs-stable": "nixpkgs-stable"
       },
       "locked": {
-        "lastModified": 1797976198,
-        "narHash": "sha256-nLi+d2e9Qwkq9vXlsTxR5nT2mY3LDhcM7LD4U15YuQU=",
+        "lastModified": 1798061800,
+        "narHash": "sha256-jJYFfNv3pD393TwmkMWknp1vsRnvYJjqF84gEqyRIvQ=",
         "owner": "nix-community",
         "repo": "emacs-overlay",
-        "rev": "7f58c21abde494d52a3b6f6b49a12d9b65c297c2",
+        "rev": "38b482229d39b6a0915c9f693c8156c44a4506cb",
         "type": "github"
       },
       "original": {
@@ -517,11 +517,11 @@
         "xdph": "xdph"
       },
       "locked": {
-        "lastModified": 1797973850,
-        "narHash": "sha256-ThKjoLLr3E7IbYGyKkozuo7kNxYy/gy28Mc1DKt/7so=",
+        "lastModified": 1798051110,
+        "narHash": "sha256-mTpeAZkJKQvccCAInc6w6Yq0A8yG8e3Dc7/weXNfYn0=",
         "owner": "hyprwm",
         "repo": "Hyprland",
-        "rev": "34a022239b08a9b62b02cf1edba0ade660db2e10",
+        "rev": "350939a4466d684e1f437ecd3e18691e34b5bfb5",
         "type": "github"
       },
       "original": {
@@ -852,11 +852,11 @@
     "microlink": {
       "flake": false,
       "locked": {
-        "lastModified": 1797936267,
-        "narHash": "sha256-yF2KVpSyje1QBQwR8YiYDtoIV/HYzyxoZ+bAD7cEev4=",
+        "lastModified": 1798058491,
+        "narHash": "sha256-i7UVnd4TQrnyDM3p2HpAz3NdqjjsrnTG94oV+JtbmI0=",
         "owner": "Csontikka",
         "repo": "microlink",
-        "rev": "786404a1e0a8fa8f767572111baf5aa9dc04548d",
+        "rev": "f7cd4ed2346e257e38aad264a6bc05b4d3db0c1d",
         "type": "github"
       },
       "original": {
