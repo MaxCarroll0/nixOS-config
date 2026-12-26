@@ -434,6 +434,8 @@ in
     };
   };
 
+  systemd.services.virtchd.enable = false;
+
   virtualisation.libvirtd = {
     onBoot = "ignore";
     onShutdown = "shutdown";
