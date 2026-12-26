@@ -241,7 +241,11 @@ end
 local function poll()
     local source, active = read_active()
     if source == M.source and (active == nil) == (M.active == nil) then
-        if M.active then enforce() end
+        if M.active then
+            enforce()
+        elseif next(origins()) then
+            release()
+        end
         return
     end
     M.source = source
