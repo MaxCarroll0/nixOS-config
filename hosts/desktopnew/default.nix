@@ -124,11 +124,15 @@ in
   ];
 
   # RESET_RESUME: the Focusrite is reset on resume rather than restored; once off the bus it stays off.
-  # kswapd0 oopsed in __pgalloc_tag_sub on 7.4.0-rc2 (2026-11-17) and 7.3.4 (2026-11-24).
+  # BIOS F41 writes about 40 bytes at physical 0x7f00000 across S3 while E820 reports it as usable RAM.
   boot.kernelParams = [
     "usbcore.quirks=1235:8202:b"
     "sysctl.vm.mem_profiling=never"
+    "memmap=1M%0x7f00000-1+2"
   ];
+
+  boot.loader.timeout = 3;
+  boot.initrd.systemd.emergencyAccess = true;
 
   # serio0 and the Promontory root hubs latch an immediate S3 wake; a keypress cannot wake this board.
   local.power.idle.disableWakeSources = [
