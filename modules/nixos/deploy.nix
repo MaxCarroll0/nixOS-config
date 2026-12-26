@@ -13,6 +13,8 @@ let
   nodes = lib.attrNames (lib.filterAttrs (_: f: f ? tailscale && f ? systems) facts);
   wakePeers = lib.attrNames (config.local.wake.peers or { });
 
+  builder = import ./builder-waits.nix { inherit config pkgs lib; };
+
   runtimeEnv = {
     REBUILD_HOST = config.networking.hostName;
     REBUILD_DEFAULT_FLAKE = flakePath;
@@ -24,6 +26,8 @@ let
     name = "rebuild";
     inherit runtimeEnv;
     runtimeInputs = [
+      builder.answers
+      builder.waits
       pkgs.git
       pkgs.coreutils
       pkgs.getent

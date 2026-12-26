@@ -28,6 +28,9 @@ usage: rebuild [--local|--mixed] [--host NODE] [--profile system|home]
                [--note TEXT] [--supersede] [--log PATH] [--only PATH]... [--base REV]
                [ACTION] [nixos-rebuild args]
 
+--local builds everything here, on this host or for --host. Without it, a build that needs a
+remote builder wakes one, and stops with EXIT=69 naming what waits when none answers.
+
 ACTION defaults to switch. Local: switch boot test dry-activate build dry-build repl home.
 Remote (--host): switch boot test dry-activate.
 
@@ -66,6 +69,7 @@ done
 
 action="${1:-switch}"
 [ $# -gt 0 ] && shift
+extraArgs=("$@")
 
 export NIX_OBSERVER_KIND=rebuild
 export NIX_OBSERVER_TARGET="${target:-$host}"
@@ -249,6 +253,34 @@ publishDeploy() {
     || echo "warning: could not publish the deploy record to the pushgateway" >&2
 }
 
+buildsAllHere() {
+  local previous="" word
+  for word in "${opts[@]}" "$@"; do
+    [ "$previous" = builders ] && [ -z "$word" ] && return 0
+    previous=$word
+  done
+  return 1
+}
+
+stopIfBuilderNeeded() {
+  local planned waiting
+  buildsAllHere "${extraArgs[@]}" && return 0
+  builder-answers && return 0
+  echo "no builder answers: checking whether this build needs one"
+  planned=$(nix build --dry-run "${opts[@]}" "$@" 2>&1) || return 0
+  waiting=$(builder-waits <<< "$planned") || return 0
+  [ -n "$waiting" ] || return 0
+  echo "waking the builder for: $(paste -sd' ' <<< "$waiting")"
+  WAKE_REASON="rebuild $action" builder-answers --wake && return 0
+  {
+    echo "error: this build needs a remote builder and none answers. Waiting for one:"
+    printf '  %s\n' "${waiting//$'\n'/$'\n'  }"
+    [ "${#onlyPaths[@]}" -gt 0 ] || echo "  deploy only your change:  rebuild${target:+ --host $target} --only PATH"
+    echo "  build everything here:    rebuild --local${target:+ --host $target}${onlyPaths[*]:+ ${onlyPaths[*]/#/--only }}"
+  } >&2
+  exit 69
+}
+
 repo_git() { git -C "$flake" "$@"; }
 
 check_running() {
@@ -328,9 +360,11 @@ eval-cache = false"
   mkdir -p "$rootsDir"
   rootProfiles=(system home)
   [ -n "$profile" ] && rootProfiles=("$profile")
+  profilePaths=("${rootProfiles[@]/%/.path}")
+  stopIfBuilderNeeded "${profilePaths[@]/#/$source#deploy.nodes.$target.profiles.}"
   for rootProfile in "${rootProfiles[@]}"; do
     echo "building $target $rootProfile profile, rooted at $rootsDir/$target-$rootProfile"
-    nix build --out-link "$rootsDir/$target-$rootProfile" "${pinArgs[@]}" "$source#deploy.nodes.$target.profiles.$rootProfile.path"
+    nix build --out-link "$rootsDir/$target-$rootProfile" "${opts[@]}" "$source#deploy.nodes.$target.profiles.$rootProfile.path"
   done
 
   deployAuthOpts=()
@@ -339,7 +373,7 @@ eval-cache = false"
   fi
 
   deployBuildOpts=()
-  [ "${#pinArgs[@]}" -gt 0 ] && deployBuildOpts=(-- "${pinArgs[@]}")
+  [ "${#opts[@]}" -gt 0 ] && deployBuildOpts=(-- "${opts[@]}")
 
   printf -v deployCmd '%q ' nix run "$source#deploy-rs" -- \
     --skip-checks "${deployAuthOpts[@]}" "$deployTarget" "${deployOpts[@]}" "$@" "${deployBuildOpts[@]}"
@@ -379,6 +413,12 @@ case "$action" in
       echo "  from your workstation: rebuild --host $host $action" >&2
       exit 1
     fi ;;
+esac
+
+case "$action" in
+  home) stopIfBuilderNeeded "$source#homeConfigurations.\"max@$host\".activationPackage" ;;
+  build|switch|boot|test|dry-activate)
+    stopIfBuilderNeeded "$source#nixosConfigurations.$host.config.system.build.toplevel" ;;
 esac
 
 case "$action" in
