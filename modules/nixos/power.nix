@@ -58,6 +58,7 @@ let
   # PowerDevil keeps believing the output is on; this stamp keeps it blank.
   forcedOff = "/run/dpms-forced-off";
   parked = "/run/usb-idle-parked";
+  portsOff = "/run/usb-ports-off";
   lastInput = "/run/usb-last-input";
 
   softPowerCommand =
@@ -106,6 +107,33 @@ let
     ''
     + "exit 1\n"
   );
+
+  headlessPorts = pkgs.writeShellApplication {
+    name = "usb-headless-ports";
+    runtimeInputs = [ pkgs.coreutils ];
+    text = ''
+      if [ "$1" = on ]; then
+        [ -e ${portsOff} ] || exit 0
+        while read -r port; do
+          echo 0 > "$port/disable" || true
+        done < ${portsOff}
+        rm -f ${portsOff}
+        exit 0
+      fi
+
+      for device in /sys/bus/usb/devices/*; do
+        [ -w "$device/port/disable" ] || continue
+        id="$(cat "$device/idVendor"):$(cat "$device/idProduct")"
+        case " ${toString cfg.idle.usb.headlessPowerOff} " in
+          *" $id "*) ;;
+          *) continue ;;
+        esac
+        port=$(readlink -f "$device/port")
+        echo "$port" >> ${portsOff}
+        echo 1 > "$port/disable" || true
+      done
+    '';
+  };
 
   resetEmptyPorts = pkgs.writeShellApplication {
     name = "usb-reset-empty-ports";
@@ -225,7 +253,8 @@ let
         pgrep -f '/bin/Hyprland' > /dev/null || break
         sleep 0.5
       done
-      systemctl start suspend-soft-hardware.service
+      systemctl start suspend-soft-hardware.service || true
+      ${lib.getExe headlessPorts} off || true
       touch ${parked} ${forcedOff}
       for blank in /sys/class/graphics/fb*/blank; do
         echo 4 > "$blank" || true
@@ -591,8 +620,18 @@ in
 
     idle.usb.neverSuspendClasses = lib.mkOption {
       type = lib.types.listOf lib.types.str;
-      default = [ "01" ];
-      description = "USB interface class codes, in hex, that keep runtime power management off; default [ \"01\" ].";
+      default = [
+        "01"
+        "08"
+      ];
+      description = "USB interface class codes, in hex, that keep runtime power management off; default audio and storage.";
+    };
+
+    idle.usb.headlessPowerOff = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [ ];
+      example = [ "1235:8202" ];
+      description = "USB vendor:product ids whose port is switched off while headless and back on at wake; default none.";
     };
 
     idle.usb.suspendDelayMinutes = lib.mkOption {
@@ -784,6 +823,7 @@ in
           done
 
           for device in /sys/block/*; do
+            [ "$(cat "$device/removable" 2>/dev/null || true)" = 1 ] && continue
             if [ "$(cat "$device/queue/rotational" 2>/dev/null || true)" = 1 ]; then
               ${pkgs.hdparm}/bin/hdparm -y "/dev/$(basename "$device")" || echo "spin-down failed for $device" >&2
             fi
@@ -794,6 +834,7 @@ in
         description = "Restore peripheral power without changing the system power state";
         serviceConfig.Type = "oneshot";
         script = ''
+          ${lib.getExe headlessPorts} on
           ${peripherals} | while read -r device; do
             echo on > "$device/power/control"
             if ${neverSuspend} "$device"; then continue; fi
