@@ -398,14 +398,17 @@ diff --git a/modules/nexus/pages/audio/AppVolumes.qml b/modules/nexus/pages/audi
 index fb4bc9d..09ca45a 100644
 --- a/modules/nexus/pages/audio/AppVolumes.qml
 +++ b/modules/nexus/pages/audio/AppVolumes.qml
-@@ -61,10 +61,10 @@ PageBase {
+@@ -59,12 +59,12 @@
+                 first: index === 0
+                 last: index === streamList.list.count - 1
  
-                 icon: Icons.getVolumeIcon(stream.modelData?.audio?.volume ?? 0, stream.modelData?.audio?.muted ?? false)
+-                icon: Icons.getVolumeIcon(stream.modelData?.audio?.volume ?? 0, stream.modelData?.audio?.muted ?? false)
++                icon: Icons.getVolumeIcon(Audio.getStreamVolume(stream.modelData), stream.modelData?.audio?.muted ?? false)
                  label: Audio.getStreamName(stream.modelData)
 -                valueLabel: Strings.percentOne(value)
 -                value: stream.modelData?.audio?.volume ?? 0
-+                valueLabel: Strings.percentOne(stream.modelData?.audio?.volume ?? 0)
-+                value: SliderCurve.position(stream.modelData?.audio?.volume ?? 0, 1)
++                valueLabel: Strings.percentOne(Audio.getStreamVolume(stream.modelData))
++                value: SliderCurve.position(Audio.getStreamVolume(stream.modelData), 1)
                  enabled: !stream.modelData?.audio?.muted
 -                onMoved: v => Audio.setStreamVolume(stream.modelData, v)
 +                onMoved: v => Audio.setStreamVolume(stream.modelData, SliderCurve.level(v, 1))
@@ -476,7 +479,7 @@ diff --git a/services/Audio.qml b/services/Audio.qml
 index c83d80a..e733c9c 100644
 --- a/services/Audio.qml
 +++ b/services/Audio.qml
-@@ -8,6 +8,7 @@ import Caelestia
+@@ -8,6 +8,7 @@
  import Caelestia.Config
  import Caelestia.I18n
  import Caelestia.Services
@@ -484,7 +487,30 @@ index c83d80a..e733c9c 100644
  
  Singleton {
      id: root
-@@ -39,11 +40,11 @@ Singleton {
+@@ -23,42 +24,46 @@
+     readonly property PwNode source: Pipewire.defaultAudioSource
+ 
+     readonly property bool muted: !!sink?.audio?.muted
+-    readonly property real volume: sink?.audio?.volume ?? 0
++    readonly property real volume: amplitude(sink)
+ 
+     readonly property bool sourceMuted: !!source?.audio?.muted
+-    readonly property real sourceVolume: source?.audio?.volume ?? 0
++    readonly property real sourceVolume: amplitude(source)
+ 
+     readonly property alias cava: cava
+     readonly property alias beatTracker: beatTracker
+ 
++    function amplitude(node: PwNode): real {
++        return Math.pow(node?.audio?.volume ?? 0, 3);
++    }
++
+     function setVolume(newVolume: real): void {
+         if (sink?.ready && sink?.audio) {
+             sink.audio.muted = false;
+-            sink.audio.volume = Math.max(0, Math.min(GlobalConfig.services.maxVolume, newVolume));
++            sink.audio.volume = Math.cbrt(Math.max(0, Math.min(GlobalConfig.services.maxVolume, newVolume)));
+         }
      }
  
      function incrementVolume(amount: real): void {
@@ -498,7 +524,11 @@ index c83d80a..e733c9c 100644
      }
  
      function setSourceVolume(newVolume: real): void {
-@@ -54,11 +55,11 @@ Singleton {
+         if (source?.ready && source?.audio) {
+             source.audio.muted = false;
+-            source.audio.volume = Math.max(0, Math.min(GlobalConfig.services.maxVolume, newVolume));
++            source.audio.volume = Math.cbrt(Math.max(0, Math.min(GlobalConfig.services.maxVolume, newVolume)));
+         }
      }
  
      function incrementSourceVolume(amount: real): void {
@@ -512,7 +542,25 @@ index c83d80a..e733c9c 100644
      }
  
      function setAudioSink(newSink: PwNode): void {
-@@ -183,6 +184,22 @@ Singleton {
+@@ -81,7 +86,7 @@
+     function setStreamVolume(stream: PwNode, newVolume: real): void {
+         if (stream?.ready && stream?.audio) {
+             stream.audio.muted = false;
+-            stream.audio.volume = Math.max(0, Math.min(GlobalConfig.services.maxVolume, newVolume));
++            stream.audio.volume = Math.cbrt(Math.max(0, Math.min(GlobalConfig.services.maxVolume, newVolume)));
+         }
+     }
+ 
+@@ -92,7 +97,7 @@
+     }
+ 
+     function getStreamVolume(stream: PwNode): real {
+-        return stream?.audio?.volume ?? 0;
++        return amplitude(stream);
+     }
+ 
+     function getStreamMuted(stream: PwNode): bool {
+@@ -183,6 +188,22 @@
          id: beatTracker
      }
  
