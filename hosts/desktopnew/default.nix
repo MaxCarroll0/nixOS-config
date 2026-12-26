@@ -122,6 +122,7 @@ in
     "1235:8202"
     "046d:c08f"
   ];
+  local.power.idle.usb.headlessPowerOff = config.local.power.idle.usb.neverSuspend;
 
   # RESET_RESUME: the Focusrite is reset on resume rather than restored; once off the bus it stays off.
   # BIOS F41 writes about 40 bytes at physical 0x7f00000 across S3 while E820 reports it as usable RAM.
