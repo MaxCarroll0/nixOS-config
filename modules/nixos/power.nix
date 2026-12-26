@@ -121,10 +121,11 @@ let
         exit 0
       fi
 
+      chosen=" ${toString cfg.idle.usb.headlessPowerOff} "
       for device in /sys/bus/usb/devices/*; do
         [ -w "$device/port/disable" ] || continue
         id="$(cat "$device/idVendor"):$(cat "$device/idProduct")"
-        case " ${toString cfg.idle.usb.headlessPowerOff} " in
+        case "$chosen" in
           *" $id "*) ;;
           *) continue ;;
         esac
