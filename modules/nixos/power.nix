@@ -785,7 +785,7 @@ in
 
           for device in /sys/block/*; do
             if [ "$(cat "$device/queue/rotational" 2>/dev/null || true)" = 1 ]; then
-              ${pkgs.hdparm}/bin/hdparm -y "/dev/$(basename "$device")"
+              ${pkgs.hdparm}/bin/hdparm -y "/dev/$(basename "$device")" || echo "spin-down failed for $device" >&2
             fi
           done
         '';
