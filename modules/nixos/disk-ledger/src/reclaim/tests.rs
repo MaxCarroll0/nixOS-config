@@ -474,12 +474,16 @@ fn clone_with_submodule_shrinks_and_restores() {
     fs::write(format!("{sub}/lib.txt"), "lib2\n").unwrap();
     git(&["-C", &sub, "commit", "-qam", "lib2"]);
     git(&["-C", &sub, "push", "origin", "main"]);
+    fs::write(format!("{sub}/lib.txt"), "lib3\n").unwrap();
+    git(&["-C", &sub, "commit", "-qam", "lib3"]);
     fs::write(format!("{sub}/notes.txt"), "untracked\n").unwrap();
+    fs::create_dir_all(format!("{repo}/.git/ledger")).unwrap();
+    fs::write(format!("{repo}/.git/ledger/refs"), "half written").unwrap();
     let state = clone_state(&repo, &user).expect("clone state");
     assert_eq!(state.submodules.len(), 1);
     assert_eq!(state.submodules[0].0, sub);
     assert_eq!(state.submodules[0].1.clean, vec!["lib.txt".to_string()]);
-    assert_eq!(state.unpushed, 0);
+    assert_eq!((state.unpushed, state.unpushed_everywhere()), (0, 1));
     std::thread::sleep(Duration::from_secs(3));
     let mut work = Work {
         kind: Kind::Repo,
@@ -516,6 +520,23 @@ fn clone_with_submodule_shrinks_and_restores() {
         assert_eq!(refusal(&work).as_deref(), Some("not a shrinkable clone"));
     }
     let (uid, gid) = user_ids(&user).unwrap();
+    let blocker = format!("{repo}/.git/modules/lib/refs/heads/broken");
+    fs::write(&blocker, format!("{}\n", "1".repeat(40))).unwrap();
+    let failed = shrink_clone(&repo, &user, uid, gid).err().unwrap();
+    assert!(failed.starts_with("submodule lib: "), "{failed}");
+    assert_eq!(read(&format!("{repo}/top.txt")), "top\n");
+    assert_eq!(read(&format!("{sub}/lib.txt")), "lib3\n");
+    fs::remove_file(&blocker).unwrap();
+    let mut unwritable = clone_state(&repo, &user).unwrap();
+    unwritable.submodules[0].1.bundle = "refs/heads/missing\n".into();
+    let failed = shrink_state(&repo, &unwritable, &user, uid, gid, sys::now());
+    assert_eq!(
+        failed.err().as_deref(),
+        Some("submodule lib: could not write the restore state")
+    );
+    assert_eq!(read(&format!("{repo}/top.txt")), "top\n");
+    assert!(!lexists(&format!("{repo}/.git/ledger")));
+    assert!(!lexists(&format!("{repo}/.git/modules/lib/ledger")));
     shrink_clone(&repo, &user, uid, gid).unwrap();
     assert!(!lexists(&format!("{repo}/top.txt")));
     assert!(!lexists(&format!("{sub}/lib.txt")));
@@ -534,7 +555,7 @@ fn clone_with_submodule_shrinks_and_restores() {
         String::from_utf8_lossy(&restored.stderr)
     );
     assert_eq!(read(&format!("{repo}/top.txt")), "top\n");
-    assert_eq!(read(&format!("{sub}/lib.txt")), "lib2\n");
+    assert_eq!(read(&format!("{sub}/lib.txt")), "lib3\n");
     let status = |dir: &str| {
         let output = Command::new("git")
             .args(["-C", dir, "status", "--porcelain"])
@@ -1103,4 +1124,14 @@ fn a_held_link_leaves_the_rest_of_its_project_reclaimable() {
     assert!(matches!(free, Some(Owner::Project(0))));
     assert_eq!(projects.len(), 1);
     assert_eq!(projects[0].links, ["/home/me/src/app/result-old"]);
+}
+
+#[test]
+#[ignore]
+fn a_real_clone_shrinks() {
+    let repo = std::env::var("LEDGER_TEST_CLONE").unwrap();
+    let user = me();
+    let (uid, gid) = user_ids(&user).unwrap();
+    let freed = shrink_clone(&repo, &user, uid, gid).unwrap();
+    assert!(freed > 0);
 }

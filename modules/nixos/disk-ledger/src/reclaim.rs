@@ -1847,7 +1847,7 @@ impl Model {
                         .partial
                         .as_ref()
                         .map(|partial| partial.worktrees.clone());
-                    let detail = json!({"owner": self.user, "clone": true, "dirty": state.dirty, "head": state.head, "remote": state.remote, "tracked_bytes": state.bytes, "clean_files": state.clean.len(), "unpushed": state.unpushed, "partial": state.partial.is_some(), "worktrees": worktrees.unwrap_or_default(), "submodules": state.submodules.len()});
+                    let detail = json!({"owner": self.user, "clone": true, "dirty": state.dirty, "head": state.head, "remote": state.remote, "tracked_bytes": state.bytes, "clean_files": state.clean.len(), "unpushed": state.unpushed_everywhere(), "partial": state.partial.is_some(), "worktrees": worktrees.unwrap_or_default(), "submodules": state.submodules.len()});
                     let mut item = Item::new(Kind::Repo, repo.clone(), used)
                         .with_files(state.object_stores())
                         .with_detail(detail);
@@ -2396,7 +2396,7 @@ impl Work {
 #[cfg(test)]
 mod tests;
 
-pub const SHRUNK: &str = ".git/ledger";
+pub const SHRUNK: &str = ".git/ledger/restore";
 const IN_PROGRESS: [&str; 7] = [
     "MERGE_HEAD",
     "CHERRY_PICK_HEAD",
@@ -2424,6 +2424,15 @@ pub struct CloneState {
 }
 
 impl CloneState {
+    pub fn unpushed_everywhere(&self) -> usize {
+        self.unpushed
+            + self
+                .submodules
+                .iter()
+                .map(|(_, sub)| sub.unpushed)
+                .sum::<usize>()
+    }
+
     pub fn object_stores(&self) -> Vec<String> {
         std::iter::once(&self.git_dir)
             .chain(self.submodules.iter().map(|(_, sub)| &sub.git_dir))
@@ -2557,7 +2566,7 @@ pub fn clone_state(repo: &str, user: &str) -> Result<CloneState, String> {
         if !clone_objects(repo, &join(&sub_dot, "objects")) {
             return Err(format!("submodule {name}: git dir outside the clone"));
         }
-        if lexists(&join(&sub_dot, "ledger")) {
+        if lexists(&join(&sub_dot, "ledger/restore")) {
             continue;
         }
         let found = repo_state(&path, &sub_dot, user)
@@ -2566,7 +2575,6 @@ pub fn clone_state(repo: &str, user: &str) -> Result<CloneState, String> {
             return Err(format!("submodule {name}: stash or linked worktrees"));
         }
         state.bytes += found.bytes;
-        state.unpushed += found.unpushed;
         state.submodules.push((path, found));
     }
     Ok(state)
@@ -2861,24 +2869,41 @@ else
 fi
 cd "$top"
 state="$gitdir/ledger"
+reachable=()
 for remote in $(git remote); do
-  git fetch --tags "$remote" || true
+  if git fetch --tags --no-recurse-submodules "$remote"; then
+    reachable+=("$remote")
+  fi
 done
-if [ -s "$state/unpushed.bundle" ]; then
-  sed -n '2,/^$/p' "$state/unpushed.bundle" | sed -n 's/^-\([0-9a-f]*\).*/\1/p' | while read -r sha; do
-    git cat-file -e "$sha" 2>/dev/null && continue
-    for remote in $(git remote); do
-      git fetch "$remote" "$sha" && break || true
-    done
+if [ "${#reachable[@]}" -eq 0 ]; then
+  echo "no remote answers: nothing restored in $top" >&2
+  exit 1
+fi
+fetch_commits() {
+  local remote=$1 half
+  shift
+  [ $# -gt 0 ] || return 0
+  if [ $# -le 1000 ]; then
+    git fetch --quiet --no-tags --no-recurse-submodules "$remote" "$@" && return 0
+    [ $# -gt 1 ] || return 0
+  fi
+  half=$(($# / 2))
+  fetch_commits "$remote" "${@:1:half}"
+  fetch_commits "$remote" "${@:half+1}"
+}
+fetch_missing() {
+  local wanted missing remote
+  wanted=$(cut -d' ' -f1 | sort -u)
+  for remote in "${reachable[@]}"; do
+    mapfile -t missing < <(git cat-file --batch-check <<< "$wanted" | sed -n 's/ missing$//p')
+    fetch_commits "$remote" "${missing[@]}"
   done
+}
+if [ -s "$state/unpushed.bundle" ]; then
+  sed -n '2,/^$/p' "$state/unpushed.bundle" | sed -n 's/^-\([0-9a-f]*\).*/\1/p' | fetch_missing
   git bundle unbundle "$state/unpushed.bundle" > /dev/null
 fi
-while read -r sha ref; do
-  git cat-file -e "$sha" 2>/dev/null && continue
-  for remote in $(git remote); do
-    git fetch "$remote" "$sha" && break || true
-  done
-done < "$state/refs"
+fetch_missing < "$state/refs"
 while read -r sha ref; do
   case "$ref" in
     refs/remotes/*) git update-ref "$ref" "$sha" 2>/dev/null || true ;;
@@ -2889,9 +2914,12 @@ cp "$state/HEAD" "$gitdir/HEAD"
 git read-tree HEAD
 while IFS= read -r -d '' path; do
   if [ ! -e "$path" ] && [ ! -L "$path" ]; then
-    git checkout HEAD -- "$path"
+    printf '%s\0' "$path"
   fi
-done < "$state/deleted"
+done < "$state/deleted" > "$state/missing"
+if [ -s "$state/missing" ]; then
+  git --literal-pathspecs checkout HEAD --pathspec-from-file="$state/missing" --pathspec-file-nul
+fi
 if [ -s "$state/staged.patch" ]; then
   git apply --cached "$state/staged.patch"
 fi
@@ -3016,32 +3044,68 @@ pub fn direnv_deny(user: &str, home: &str, checkouts: &[String]) {
 pub fn shrink_clone(repo: &str, user: &str, uid: u32, gid: u32) -> Result<u64, String> {
     let started = sys::now();
     let state = clone_state(repo, user)?;
-    shrink_repo(repo, &state, user, uid, gid, started)?;
-    for (path, sub) in &state.submodules {
-        let name = path
-            .strip_prefix(repo)
-            .unwrap_or(path)
-            .trim_start_matches('/');
-        shrink_repo(path, sub, user, uid, gid, started)
-            .map_err(|reason| format!("submodule {name}: {reason}"))?;
-    }
-    Ok(state.bytes)
+    shrink_state(repo, &state, user, uid, gid, started)
 }
 
-fn shrink_repo(
+fn shrink_state(
     repo: &str,
     state: &CloneState,
     user: &str,
     uid: u32,
     gid: u32,
     started: f64,
-) -> Result<(), String> {
-    use std::os::unix::fs::MetadataExt;
-    if let Some(partial) = &state.partial {
-        return partial_shrink(repo, user, uid, gid, partial);
+) -> Result<u64, String> {
+    let repos: Vec<(&str, &CloneState)> = std::iter::once((repo, state))
+        .chain(state.submodules.iter().map(|(path, sub)| (path.as_str(), sub)))
+        .collect();
+    let labelled = |path: &str, reason: String| match path.strip_prefix(&format!("{repo}/")) {
+        Some(name) => format!("submodule {name}: {reason}"),
+        None => reason,
+    };
+    let mut plans: Vec<(&str, ShrinkPlan)> = Vec::new();
+    for (path, state) in repos.iter().filter(|(_, state)| state.partial.is_none()) {
+        match prepare_shrink(path, state, user, uid, gid, started) {
+            Ok(plan) => plans.push((path, plan)),
+            Err(reason) => {
+                let keeps = repos
+                    .iter()
+                    .map(|(_, state)| join(&state.git_dir, "ledger"))
+                    .filter(|keep| lexists(keep))
+                    .collect();
+                crate::remove::remove_as(uid, gid, keeps);
+                return Err(labelled(path, reason));
+            }
+        }
     }
+    if let Some(partial) = &state.partial {
+        partial_shrink(repo, user, uid, gid, partial)?;
+    }
+    for (path, plan) in plans {
+        apply_shrink(path, plan, user, uid, gid).map_err(|reason| labelled(path, reason))?;
+    }
+    Ok(state.bytes)
+}
+
+struct ShrinkPlan {
+    dot: String,
+    branch: String,
+    fresh: Vec<String>,
+}
+
+fn prepare_shrink(
+    repo: &str,
+    state: &CloneState,
+    user: &str,
+    uid: u32,
+    gid: u32,
+    started: f64,
+) -> Result<ShrinkPlan, String> {
+    use std::os::unix::fs::MetadataExt;
     let dot = state.git_dir.clone();
     let keep = join(&dot, "ledger");
+    if lexists(&keep) {
+        crate::remove::remove_as(uid, gid, vec![keep.clone()]);
+    }
     let staged = join(&keep, "staged.patch");
     let uncommitted = join(&keep, "uncommitted.patch");
     let refs = git(
@@ -3056,13 +3120,14 @@ fn shrink_repo(
         .strip_prefix("ref: ")
         .map(|name| name.trim().to_string())
         .unwrap_or_else(|| "refs/heads/main".into());
-    let fresh: Vec<&String> = state
+    let fresh: Vec<String> = state
         .clean
         .iter()
         .filter(|path| {
             std::fs::symlink_metadata(join(repo, path))
                 .is_ok_and(|meta| (meta.ctime() as f64) < started - 2.0)
         })
+        .cloned()
         .collect();
     let deleted: String = fresh.iter().map(|path| format!("{path}\0")).collect();
     let mut ok = run_as(user, &["mkdir", "-p", &keep], None).status.success();
@@ -3096,6 +3161,17 @@ fn shrink_repo(
     if !ok {
         return Err("could not write the restore state".into());
     }
+    Ok(ShrinkPlan { dot, branch, fresh })
+}
+
+fn apply_shrink(
+    repo: &str,
+    plan: ShrinkPlan,
+    user: &str,
+    uid: u32,
+    gid: u32,
+) -> Result<(), String> {
+    let ShrinkPlan { dot, branch, fresh } = plan;
     if !run_as(
         user,
         &["git", "-C", repo, "symbolic-ref", "HEAD", &branch],
