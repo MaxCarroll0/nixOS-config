@@ -99,6 +99,9 @@ let
     })
 
     hl.env("QT_QPA_PLATFORMTHEME", "gtk3")
+    for _, leaf in ipairs({ "border", "fadeSwitch", "fadeShadow", "fadeDim" }) do
+      hl.animation({ leaf = leaf, enabled = false })
+    end
     hl.animation({ leaf = "workspaces", enabled = true, speed = 5, bezier = "standard", style = "slidevert" })
     hl.window_rule({ match = { class = "org.kde.ksshaskpass" }, float = true, center = true, pin = true, stay_focused = true })
     hl.window_rule({ match = { class = "^(emacs)$", title = "^(liana-note)$" }, float = true, center = true, size = "(monitor_w*0.5) (monitor_h*0.45)" })
