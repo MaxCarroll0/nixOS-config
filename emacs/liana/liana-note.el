@@ -52,8 +52,10 @@
   (format-time-string "[%Y-%m-%d %a %H:%M]" time))
 
 (defun liana-note-file-p (&optional file)
+  "Whether FILE, or the current buffer's file, is in the store."
   (when-let* ((file (or file buffer-file-name)))
-    (file-in-directory-p file liana-directory)))
+    (string-prefix-p (file-name-as-directory (file-truename liana-directory))
+                     (file-truename file))))
 
 (defun liana--open-directory-p (directory)
   "Whether DIRECTORY is not in a hidden one of the store, such as .git."
