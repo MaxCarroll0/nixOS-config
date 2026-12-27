@@ -37,6 +37,7 @@ static const char *TAG = "waker";
 #define WITHDRAW_AFTER_ONLINE_MS 15000
 #define DISCONNECTED_RESTART_MS (10 * 60 * 1000)
 #define MAX_DRILL_S 600
+#define ALIVE_LOW_OVERRIDES_MS 30000
 #define SAFE_HOLD_MAX_MS (15 * 60 * 1000)
 #define LOST_BEFORE_SAFE_MS (10 * 60 * 1000)
 #define AUTO_SAFE_GAP_MS (60 * 60 * 1000)
@@ -82,6 +83,7 @@ static int force_hold_ms;
 static uint32_t forced_offs;
 static int64_t force_drop_ms = -1;
 static int64_t quiet_until_ms;
+static int64_t alive_low_since_ms = -1;
 
 static int64_t now_ms(void) { return esp_timer_get_time() / 1000; }
 
@@ -99,6 +101,15 @@ static bool wake_line(void) { return gpio_get_level(WAKE_PIN) == 1; }
 static bool safe_asserted(void) { return gpio_get_level(SAFE_PIN) == 1; }
 
 static bool pi_up(void) { return !drilling() && pi_alive(); }
+
+static bool alive_long_low(void) {
+    if (pi_alive()) {
+        alive_low_since_ms = -1;
+        return false;
+    }
+    if (alive_low_since_ms < 0) alive_low_since_ms = now_ms();
+    return now_ms() - alive_low_since_ms >= ALIVE_LOW_OVERRIDES_MS;
+}
 
 static void press(int ms) {
     gpio_set_level(WAKE_PIN, 0);
@@ -244,7 +255,7 @@ static void refresh_pi_state(void) {
     for (int i = 0; i < n; i++) {
         microlink_peer_info_t info;
         if (microlink_get_peer_info(ml, i, &info) != ESP_OK || info.vpn_ip != pi_ip) continue;
-        bool online = info.online && !drilling();
+        bool online = info.online && !drilling() && !alive_long_low();
         if (!pi_known || online != pi_online) {
             ESP_LOGI(TAG, "pi %s", online ? "online" : "offline");
             pi_online = online;
