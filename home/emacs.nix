@@ -65,7 +65,9 @@ in
         exec /home/max/.nix-profile/bin/emacs
       '')
     ]
-    ++ lib.optional pkgs.stdenv.hostPlatform.isx86_64 (pkgs-unstable.callPackage ../pkgs/org-semantic { });
+    ++ lib.optional pkgs.stdenv.hostPlatform.isx86_64 (
+      pkgs-unstable.callPackage ../pkgs/org-semantic { }
+    );
 
     # config.org documents the daemon as systemd-managed and restarts it with
     # `systemctl --user restart emacs.service`, which needs this unit to exist.

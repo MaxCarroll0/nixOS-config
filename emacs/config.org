@@ -214,12 +214,17 @@ Highlight the current line globally.
 
 #+end_src
 
-Direnv loads asynchronously and Eglot waits for it, including in the window before =envrc-global-mode= reaches a new buffer, which it does only from the next =post-command-hook= (never, for a file opened over emacsclient, until a key is pressed). It also streams reload output, refreshes recently opened project roots for garbage-collection retention, and raises a warning with direnv's own reason when an environment fails or is blocked.
+Direnv loads asynchronously and Eglot waits for it, including in the window before =envrc-global-mode= reaches a new buffer, which it does only from the next =post-command-hook= (never, for a file opened over emacsclient, until a key is pressed). It never asks before discarding a finished run's output. It also streams reload output, refreshes recently opened project roots for garbage-collection retention, and raises a warning with direnv's own reason when an environment fails or is blocked.
 #+begin_src emacs-lisp
 
 (use-package envrc
   :config
   (setq envrc-async-processing t)
+
+  (define-advice envrc--start-process-with-global-env
+      (:after (_sentinel _out err-buf &rest _) quiet-stderr)
+    (when-let* ((process (get-buffer-process err-buf)))
+      (set-process-query-on-exit-flag process nil)))
 
   (defvar-local max/envrc-deferred-eglot nil
     "Deferred `eglot-ensure' call waiting for envrc.")

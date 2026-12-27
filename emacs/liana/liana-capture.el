@@ -179,14 +179,13 @@
     (save-current-buffer
       (liana-scratch-heading)
       (setq base (current-buffer)
-            beg (point)
-            end (save-excursion (org-end-of-subtree t t) (point))))
+            end (save-excursion (org-end-of-subtree t t) (point))
+            beg (save-excursion (org-end-of-meta-data t) (min (point) end))))
     (let ((name "*Liana Scratch*"))
       (when-let* ((old (get-buffer name))) (kill-buffer old))
       (switch-to-buffer (make-indirect-buffer base name t))
       (narrow-to-region beg end)
       (org-fold-show-all)
-      (org-fold-hide-drawer-all)
       (goto-char (point-max))
       (unless (bolp) (insert "\n"))
       (liana-scratch-mode 1)
@@ -246,6 +245,42 @@
 
 (defconst liana-frame-title "liana-note")
 
+(defun liana--desktop-colours ()
+  "Frame parameters matching the desktop's colour scheme, or nil."
+  (ignore-errors
+    (let* ((scheme (with-temp-buffer
+                     (insert-file-contents
+                      (expand-file-name "caelestia/scheme.json"
+                                        (or (getenv "XDG_STATE_HOME") "~/.local/state")))
+                     (json-parse-buffer :object-type 'plist)))
+           (colours (plist-get scheme :colours))
+           (hex (lambda (key) (concat "#" (plist-get colours key)))))
+      `((background-color . ,(funcall hex :surface))
+        (foreground-color . ,(funcall hex :onSurface))
+        (cursor-color . ,(funcall hex :primary))
+        (background-mode . ,(intern (plist-get scheme :mode)))))))
+
+(define-minor-mode liana-window-mode
+  "Show only the note and one line of help."
+  :lighter nil
+  (when liana-window-mode
+    (display-line-numbers-mode -1)
+    (visual-line-mode 1)
+    (setq mode-line-format nil
+          header-line-format
+          (propertize (if liana-scratch-mode
+                          "Scratchpad for today.  C-c C-c saves and closes"
+                        "Fleeting note.  C-c C-c saves, C-c C-k discards")
+                      'face '(:inherit shadow :height 0.9)))))
+
+(defun liana--dress-window ()
+  (when (frame-parameter nil 'liana)
+    (message nil)
+    (liana-window-mode 1)
+    (set-face-attribute 'header-line (selected-frame)
+                        :background (face-background 'default nil t)
+                        :foreground (face-foreground 'default nil t) :box nil)))
+
 (defun liana--close-frame (&rest _)
   "Close the selected frame when it was opened for one note."
   (when (and (frame-parameter nil 'liana) (cdr (frame-list)))
@@ -273,7 +308,11 @@
          (frame (make-frame-on-display
                  (liana--display)
                  `((title . ,liana-frame-title) (liana . t)
-                   (width . 90) (height . 18) (minibuffer . t)))))
+                   (width . 90) (height . 18) (minibuffer . t)
+                   (menu-bar-lines . 0) (tool-bar-lines . 0)
+                   (vertical-scroll-bars) (internal-border-width . 14)
+                   (left-fringe . 0) (right-fringe . 0)
+                   ,@(liana--desktop-colours)))))
     (select-frame-set-input-focus frame)
     (condition-case err
         (progn
@@ -283,6 +322,7 @@
                (org-capture nil "f")))
             ("scratch" (liana-scratch))
             (_ (error "Unknown note window: %s" kind)))
+          (liana--dress-window)
           (liana-sync)
           t)
       (error (delete-frame frame)

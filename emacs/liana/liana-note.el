@@ -444,6 +444,16 @@ Machine-written notes form their own group, last."
     (add-hook 'after-save-hook #'liana-atomicity-lint nil t)
     (add-hook 'after-save-hook #'liana-literature-nudge nil t)))
 
+;; fswatch reports a whole directory as "Removed" when a file inside it is renamed.
+(defun liana--really-removed-p (path)
+  "Whether PATH is gone from disk; a file that is not is indexed again."
+  (or (not (file-exists-p path))
+      (progn (when (and (string-suffix-p ".org" path) (file-regular-p path))
+               (vulpea-db-sync--enqueue path))
+             nil)))
+
+(declare-function vulpea-db-sync--enqueue "vulpea-db-sync")
+
 (defun liana-note-setup ()
   "Index the store and start watching it."
   (liana-ensure-store)
@@ -454,6 +464,8 @@ Machine-written notes form their own group, last."
         vulpea-insert-default-filter #'liana-visible-p)
   (liana-register-links)
   (advice-add 'vulpea-visit :after #'liana--record-visit)
+  (advice-add 'vulpea-db-sync--handle-removed-file :before-while
+              #'liana--really-removed-p)
   (add-hook 'org-mode-hook #'liana--note-buffer-setup)
   (vulpea-db-autosync-mode 1))
 
