@@ -16,18 +16,29 @@
   (cons (liana-tasks-file)
         (directory-files (liana-daily-directory) t "\\.org\\'")))
 
+(defconst liana--inbox-query
+  '(and (or (tags "fleeting") (tags "literature") (tags "task"))
+        (not (property "LIANA_PROCESSED"))
+        (not (done))))
+
 (defun liana-inbox ()
   "Everything unfiled, grouped by class."
   (interactive)
   (require 'org-ql-search)
   (org-ql-search (liana--inbox-files)
-    '(and (or (tags "fleeting") (tags "literature") (tags "task"))
-          (not (property "LIANA_PROCESSED"))
-          (not (done)))
+    liana--inbox-query
+    :title "Inbox"
     :sort '(date)
     :super-groups '((:name "Fleeting"   :tag "fleeting")
                     (:name "Literature" :tag "literature")
                     (:name "Tasks"      :tag "task"))))
+
+(declare-function org-ql-view-refresh "org-ql-view")
+
+(defun liana--refresh-inbox ()
+  "Bring a visible inbox up to date."
+  (when-let* ((window (get-buffer-window "*Org QL View: Inbox*")))
+    (with-selected-window window (org-ql-view-refresh))))
 
 ;;; Acting on one entry
 
@@ -120,6 +131,8 @@
       (when (and (member (liana-note-class) classes)
                  (not (org-entry-get (point) "LIANA_PROCESSED")))
         (org-fold-show-subtree)
+        (org-fold-hide-drawer-all)
+        (when (equal "scratch" (liana-note-class)) (org-end-of-meta-data t))
         (throw 'found t)))))
 
 (defun liana--review-goto-next ()
@@ -130,14 +143,22 @@
 
 (defun liana-review-next () (interactive) (org-next-visible-heading 1))
 (defun liana-review-prev () (interactive) (org-previous-visible-heading 1))
-(defun liana-review-line-down () (interactive) (forward-line 1))
-(defun liana-review-line-up () (interactive) (forward-line -1))
+
+(defun liana--review-line (step)
+  "Go STEP lines at a time to the next written line of the scratchpad."
+  (let ((start (point)))
+    (while (and (zerop (forward-line step)) (looking-at-p "\\s-*$") (not (eobp))))
+    (unless (liana-scratch-line-p) (goto-char start))))
+
+(defun liana-review-line-down () (interactive) (liana--review-line 1))
+(defun liana-review-line-up () (interactive) (liana--review-line -1))
 
 (defmacro liana--define-review-step (name &rest body)
   (declare (indent 1))
   `(defun ,name ()
      (interactive)
      (save-window-excursion ,@body)
+     (liana--refresh-inbox)
      (liana--review-goto-next)))
 
 (liana--define-review-step liana-review-promote (liana-promote))
@@ -148,7 +169,8 @@
 (defun liana-review-from-scratch ()
   (interactive)
   (save-excursion (call-interactively #'liana-new-from-scratch))
-  (forward-line 1))
+  (liana--refresh-inbox)
+  (liana--review-line 1))
 
 (defun liana-review-finish ()
   "Finish the review and archive the day's scratchpad."

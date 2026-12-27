@@ -10108,7 +10108,8 @@ Citations run on the built-in =org-cite= with =citar= for completion; =citar-vul
     ("I" "index-new"     liana-index-new)
     ("k" "route-to-task" liana-route-to-task)
     ("g" "agenda"        liana-agenda-open)
-    ("y" "sync"          liana-sync)]
+    ("y" "sync"          liana-sync)
+    ("Y" "combine"       liana-sync-resolve)]
    ["Claude"
     ("C" "brainstorm"    liana-chat)
     ("T" "text by skill" liana-insert-skill)

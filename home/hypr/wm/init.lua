@@ -964,22 +964,24 @@ end)
 
 local function refocus_after_close(window)
     if not window or not window.address or closing[window.address] then return end
-    local was_active = recent[1] == window.address or recent[2] == window.address
-    closing[window.address] = true
+    local closed = window.address
+    local workspace = window.workspace and model.ref(window.workspace)
+    local was_active = recent[1] == closed or recent[2] == closed
+    closing[closed] = true
     local after = {}
     local seen = false
     for _, address in ipairs(recent) do
         if seen then table.insert(after, address) end
-        if address == window.address then seen = true end
+        if address == closed then seen = true end
     end
-    forget(window.address)
-    if not was_active then return end
+    forget(closed)
     hl.timer(function()
-        closing[window.address] = nil
+        closing[closed] = nil
+        if not was_active then return end
         for _, address in ipairs(after) do
             local candidate = hl.get_window("address:" .. address)
-            if candidate and candidate.workspace and window.workspace
-                and model.ref(candidate.workspace) == model.ref(window.workspace) then
+            if candidate and candidate.workspace and workspace
+                and model.ref(candidate.workspace) == workspace then
                 focus(candidate)
                 return
             end

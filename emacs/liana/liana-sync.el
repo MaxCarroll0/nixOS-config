@@ -4,7 +4,7 @@
 
 (declare-function dbus-register-signal "dbus")
 (declare-function notifications-notify "notifications")
-(declare-function magit-status-setup-buffer "magit-status")
+(declare-function smerge-next "smerge-mode")
 
 (defcustom liana-sync-settle-seconds 20
   "Seconds without a change before changes are committed and pushed."
@@ -26,7 +26,12 @@
 
 (defconst liana-sync--script "
 in_rebase() { [ -d \"$(git rev-parse --git-path rebase-merge)\" ] || [ -d \"$(git rev-parse --git-path rebase-apply)\" ]; }
-in_rebase && exit 4
+undecided() { git diff --name-only --diff-filter=U | grep . >/dev/null && git diff -z --name-only --diff-filter=U | xargs -0 grep -lsE '^(<<<<<<<|>>>>>>>) ' >/dev/null; }
+if in_rebase; then
+  undecided && exit 4
+  git add -A || exit 1
+  git rebase --continue || exit 4
+fi
 git add -A || exit 1
 git diff --cached --quiet || git commit -q -m \"notes: $LIANA_HOST\" || exit 1
 git rev-parse -q --verify '@{upstream}' >/dev/null || exit 0
@@ -95,11 +100,12 @@ fi
       (pcase liana-sync-status
         ('offline (liana-sync-soon liana-sync-retry-seconds))
         ('behind (liana-sync-soon))
+        ('ok (when (eq previous 'conflict) (message "Liana: both versions combined and synced")))
         ('conflict
          (unless (eq previous 'conflict)
            (liana-sync-notify
-            "Notes changed on both computers"
-            "Both versions are kept. Run M-x liana-sync-resolve in Emacs to combine them.")))
+            "Two versions of a note"
+            "C-c n Y in Emacs combines them.")))
         ('failed
          (unless (eq previous 'failed) (liana-sync-notify "Notes did not sync" output))))
       (run-hook-with-args 'liana-sync-finished-functions liana-sync-status)
@@ -136,16 +142,45 @@ fi
     (setq liana-sync--timer
           (run-with-timer (or seconds liana-sync-settle-seconds) nil #'liana-sync))))
 
+(defun liana-sync--undecided ()
+  "Notes holding two versions of a passage."
+  (let ((default-directory liana-directory))
+    (mapcar #'expand-file-name
+            (seq-filter
+             (lambda (file)
+               (and (file-exists-p file)
+                    (with-temp-buffer
+                      (insert-file-contents file)
+                      (re-search-forward "^<<<<<<< " nil t))))
+             (process-lines-ignore-status "git" "-c" "core.quotePath=false"
+                                          "diff" "--name-only" "--diff-filter=U")))))
+
 (defun liana-sync-resolve ()
-  "Combine the two versions by hand in Magit."
+  "Show the two versions of a note, to be combined and saved."
   (interactive)
-  (let ((process (liana-sync 'keep-conflict)))
-    (while (process-live-p process) (accept-process-output process 0.1))
-    (require 'magit)
-    (magit-status-setup-buffer liana-directory)))
+  (unless (liana-sync--undecided)
+    (while (process-live-p liana-sync--process)
+      (accept-process-output liana-sync--process 0.1))
+    (let ((process (liana-sync 'keep-conflict)))
+      (while (process-live-p process) (accept-process-output process 0.1))))
+  (if-let* ((file (car (liana-sync--undecided))))
+      (progn
+        (liana-sync-refresh-buffers)
+        (find-file file)
+        (goto-char (point-min))
+        (smerge-mode 1)
+        (smerge-next)
+        (setq header-line-format
+              (substitute-command-keys
+               "Two versions. \\<smerge-mode-map>\\[smerge-keep-upper] keeps the other computer's, \\[smerge-keep-lower] this one's, \\[smerge-keep-all] both. Save when done.")))
+    (message "Liana: nothing to combine")))
 
 (defun liana-sync--after-save ()
-  (when (liana-note-file-p) (liana-sync-soon)))
+  (cond ((not (liana-note-file-p)))
+        ((not (eq 'conflict liana-sync-status)) (liana-sync-soon))
+        ((save-excursion (goto-char (point-min)) (re-search-forward "^<<<<<<< " nil t)))
+        (t (kill-local-variable 'header-line-format)
+           (liana-sync-soon 1))))
 
 (defun liana-sync--after-index (_path _count)
   (unless (or (timerp liana-sync--timer) (process-live-p liana-sync--process))

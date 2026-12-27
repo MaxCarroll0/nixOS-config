@@ -97,11 +97,20 @@
   (liana-agenda--edit id file title
     (org-todo (if (org-entry-is-done-p) "TODO" 'done))))
 
+(defun liana-agenda--time-of-day ()
+  "The time or time range the task at point is scheduled for, if any."
+  (let ((scheduled (or (org-entry-get (point) "SCHEDULED") "")))
+    (and (string-match "[0-9]+:[0-9]+\\(?:-[0-9]+:[0-9]+\\)?" scheduled)
+         (match-string 0 scheduled))))
+
 (defun liana-agenda-defer (id file title &optional date)
-  "Move a task to DATE, tomorrow by default."
+  "Move a task to DATE, tomorrow by default, at the same time of day."
   (liana-agenda--edit id file title
-    (org-schedule nil (or date (format-time-string
-                                "%Y-%m-%d" (time-add nil (days-to-time 1)))))))
+    (org-schedule nil (string-join
+                       (delq nil (list (or date (format-time-string
+                                                 "%Y-%m-%d" (time-add nil (days-to-time 1))))
+                                       (liana-agenda--time-of-day)))
+                       " "))))
 
 (defun liana-agenda-open ()
   (interactive)

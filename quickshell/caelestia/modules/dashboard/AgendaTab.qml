@@ -425,13 +425,13 @@ Item {
 
         Link {
             visible: hover.hovered && task.modelData.todo !== ""
-            text: task.modelData.done ? "reopen" : "done"
+            text: task.modelData.done ? "[reopen]" : "[done]"
             onClicked: Agenda.tick(task.modelData)
         }
 
         Link {
             visible: hover.hovered && task.modelData.todo !== "" && !task.modelData.done
-            text: "tomorrow"
+            text: "[tomorrow]"
             onClicked: Agenda.defer(task.modelData)
         }
 

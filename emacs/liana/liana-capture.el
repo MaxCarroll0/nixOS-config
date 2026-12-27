@@ -200,11 +200,21 @@
     (when base (with-current-buffer base (save-buffer)))
     (liana--close-frame)))
 
+(defun liana-scratch-line-p ()
+  "Whether point is on text written in a scratch entry."
+  (unless (org-before-first-heading-p)
+    (let ((line (pos-bol)))
+      (save-excursion
+        (org-back-to-heading t)
+        (and (equal "scratch" (liana-note-class))
+             (progn (org-end-of-meta-data t) (<= (point) line))
+             (not (save-excursion (goto-char line) (looking-at-p "\\s-*$"))))))))
+
 (defun liana-new-from-scratch (class)
   "Make a new note of CLASS from the region or line of a scratch entry."
   (interactive (list (completing-read "class: " '("fleeting" "task" "final") nil t nil nil "fleeting")))
-  (unless (save-excursion (org-back-to-heading t) (equal "scratch" (liana-note-class)))
-    (user-error "Not in a scratch entry"))
+  (unless (liana-scratch-line-p)
+    (user-error "Move to a line of the scratchpad first"))
   (let* ((text (string-trim
                 (if (use-region-p)
                     (buffer-substring-no-properties (region-beginning) (region-end))

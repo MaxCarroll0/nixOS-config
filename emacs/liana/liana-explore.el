@@ -52,9 +52,16 @@
               places)))
     (liana--keep (liana--notes-at (nreverse places)) all)))
 
+(defun liana-explore--indexed-p ()
+  "Whether search by meaning has been set up on this machine."
+  (file-directory-p (expand-file-name ".org-semantic/semantic" liana-directory)))
+
 (defun liana-explore-meaning (query &optional all)
   "Notes whose text means something close to QUERY."
   (require 'org-semantic)
+  (unless (liana-explore--indexed-p)
+    (liana-explore-index)
+    (user-error "Liana: setting up search by meaning, try again in a minute"))
   (liana--keep
    (liana--notes-at
     (mapcar (lambda (hit)
@@ -78,7 +85,7 @@
 (defun liana-explore-setup ()
   "Index the notes the first time, once Emacs is idle."
   (when (and (executable-find "org-semantic")
-             (not (file-directory-p (expand-file-name ".org-semantic" liana-directory))))
+             (not (liana-explore--indexed-p)))
     (run-with-idle-timer 30 nil #'liana-explore-index)))
 
 (defun liana-explore-links (id &optional all)
@@ -90,7 +97,8 @@
 
 (defun liana--visit-one-of (notes prompt)
   (unless notes (user-error "Liana: no notes found"))
-  (liana-visit (vulpea-note-id (vulpea-select-from prompt notes :require-match t))))
+  (let ((completion-ignore-case t))
+    (liana-visit (vulpea-note-id (vulpea-select-from prompt notes :require-match t)))))
 
 (defun liana-search-words ()
   "Search the text of every note as I type."
@@ -105,12 +113,12 @@
                           (not (org-before-first-heading-p))
                           (org-get-heading t t t t))))
            (read-string "about: " nil nil line))))
-  (liana--visit-one-of (liana-explore-meaning query) "close in meaning: "))
+  (liana--visit-one-of (liana-explore-meaning query) "close in meaning"))
 
 (defun liana-explore ()
   "Open a note beside its neighbourhood."
   (interactive)
-  (liana-visit (vulpea-note-id (liana-read-note "explore: ")))
+  (liana-visit (vulpea-note-id (liana-read-note "explore")))
   (save-selected-window (liana-backlinks)))
 
 (defun liana-graph ()

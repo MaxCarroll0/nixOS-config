@@ -117,13 +117,14 @@
 (cl-defun liana-read-note (prompt &key filter (require-match t) all)
   "Read a note with PROMPT, among those FILTER accepts.
 Machine-written and archived notes are offered only when ALL is non-nil."
-  (let ((note (vulpea-select
-               prompt
-               :require-match require-match
-               :expand-aliases t
-               :filter-fn (lambda (note)
-                            (and (or all (liana-visible-p note))
-                                 (or (null filter) (funcall filter note)))))))
+  (let* ((completion-ignore-case t)
+         (note (vulpea-select
+                prompt
+                :require-match require-match
+                :expand-aliases t
+                :filter-fn (lambda (note)
+                             (and (or all (liana-visible-p note))
+                                  (or (null filter) (funcall filter note)))))))
     (if (vulpea-note-id note) note
       (and (not require-match) note))))
 
@@ -167,17 +168,24 @@ Machine-written and archived notes are offered only when ALL is non-nil."
   (vulpea-visit id)
   (current-buffer))
 
+(declare-function meow-insert "meow-command")
+
+(defun liana-write (id)
+  "Visit the new note ID, ready to type its text."
+  (liana-visit id)
+  (goto-char (point-max))
+  (when (bound-and-true-p meow-mode) (meow-insert)))
+
 (defun liana-find (&optional all)
   "Find a note by title; with ALL, machine-written and archived ones too."
   (interactive "P")
-  (when-let* ((note (liana-read-note "note: " :all all)))
+  (when-let* ((note (liana-read-note "note" :all all)))
     (let ((current-prefix-arg nil))
       (liana-visit (vulpea-note-id note)))))
 
 (defun liana-new-final (title)
   (interactive "sFinal note (claim title): ")
-  (liana-visit (liana-create title "final"))
-  (goto-char (point-max)))
+  (liana-write (liana-create title "final")))
 
 (defun liana-note-at-point ()
   "The innermost note containing point."
@@ -207,7 +215,7 @@ Machine-written and archived notes are offered only when ALL is non-nil."
 
 (defun liana-link (&optional kind)
   (interactive)
-  (let ((note (liana-read-note "link to: "))
+  (let ((note (liana-read-note "link to"))
         (kind (or kind (completing-read "kind: " liana-link-kinds nil t nil nil "relates"))))
     (insert (liana-link-string kind note))))
 
@@ -222,10 +230,10 @@ Machine-written and archived notes are offered only when ALL is non-nil."
 
 (defun liana-relation (a b claim)
   "Create a relation note saying CLAIM about notes A and B."
-  (interactive (list (liana-read-note "endpoint A: ")
-                     (liana-read-note "endpoint B: ")
+  (interactive (list (liana-read-note "endpoint A")
+                     (liana-read-note "endpoint B")
                      (read-string "relation claim: ")))
-  (liana-visit
+  (liana-write
    (liana-create claim "relation"
                  :body (format "%s and %s." (liana-link-string "relates" a)
                                (liana-link-string "relates" b)))))
@@ -264,17 +272,17 @@ Machine-written notes form their own group, last."
 
 (defun liana-tag-note (tag)
   (interactive "sTag: ")
-  (liana-visit (liana-create tag "tag" :body (format "Notes about =%s=." tag))))
+  (liana-write (liana-create tag "tag" :body (format "Notes about =%s=." tag))))
 
 (defun liana-index-new (title)
   (interactive "sIndex title: ")
-  (liana-visit (liana-create (concat title " (index)") "index"
+  (liana-write (liana-create (concat title " (index)") "index"
                              :body "Start here to explore:\n")))
 
 (defun liana-index-add (index why)
   "Add the note at point to INDEX, saying WHY."
   (interactive
-   (list (liana-read-note "add to index: "
+   (list (liana-read-note "add to index"
                           :filter (lambda (n) (equal "index" (liana-class-of n))))
          (read-string "why (optional): ")))
   (let ((note (liana-note-at-point)))
@@ -289,7 +297,7 @@ Machine-written notes form their own group, last."
 (defun liana-embed ()
   (interactive)
   (insert (format "#+transclude: %s :only-contents\n"
-                  (liana-link-string "id" (liana-read-note "embed: ")))))
+                  (liana-link-string "id" (liana-read-note "embed")))))
 
 (declare-function org-transclusion-mode "org-transclusion")
 (declare-function org-transclusion-add-all "org-transclusion")
@@ -320,7 +328,7 @@ Machine-written notes form their own group, last."
       (insert (format "\n@misc{%s,\n  title = {%s},\n  author = {%s},\n  year = {%s}\n}\n"
                       key title author year))
       (save-buffer))
-    (liana-visit
+    (liana-write
      (liana-create title "content"
                    :tags '("bib")
                    :properties `(("REFERENCES" . ,(concat "@" key))
@@ -344,7 +352,7 @@ Machine-written notes form their own group, last."
          (or (liana--reading-source) (read-string "source (@key): "))
          (or (liana--reading-page) (read-string "page: "))
          (read-string "section: ")))
-  (liana-visit
+  (liana-write
    (liana-create title "literature"
                  :tags '("literature")
                  :properties `(("SOURCE" . ,source) ("PAGE" . ,page)
@@ -447,16 +455,35 @@ Machine-written notes form their own group, last."
 
 (defun liana--note-buffer-setup ()
   (when (liana-note-file-p)
+    (visual-line-mode 1)
     (add-hook 'after-save-hook #'liana-atomicity-lint nil t)
     (add-hook 'after-save-hook #'liana-literature-nudge nil t)))
 
-;; fswatch reports a whole directory as "Removed" when a file inside it is renamed.
+;; fswatch names the directory, first "Removed" then "Created", when a file in it is renamed.
 (defun liana--really-removed-p (path)
-  "Whether PATH is gone from disk; a file that is not is indexed again."
-  (or (not (file-exists-p path))
-      (progn (when (and (string-suffix-p ".org" path) (file-regular-p path))
-               (vulpea-db-sync--enqueue path))
-             nil)))
+  "Whether PATH is gone from disk; what is still there is checked for changes."
+  (cond ((not (file-exists-p path)) t)
+        ((file-directory-p path) (liana--recheck-directory path) nil)
+        ((string-suffix-p ".org" path) (vulpea-db-sync--enqueue path) nil)))
+
+(defun liana--recheck-directory (directory)
+  "Index the notes in DIRECTORY that were changed, added or taken away."
+  (when (liana--open-directory-p directory)
+    (let ((prefix (file-name-as-directory directory))
+          (known (make-hash-table :test #'equal)))
+      (pcase-dolist (`(,path ,mtime) (emacsql (vulpea-db) [:select [path mtime] :from files]))
+        (when (string-prefix-p prefix path) (puthash path mtime known)))
+      (maphash (lambda (path _)
+                 (unless (file-exists-p path) (vulpea-db-sync--handle-removed-file path)))
+               known)
+      (dolist (path (vulpea-db-sync--list-org-files directory))
+        (unless (equal (gethash path known)
+                       (float-time (file-attribute-modification-time (file-attributes path))))
+          (vulpea-db-sync--enqueue path))))))
+
+(defun liana--store-p (path)
+  "Whether PATH is the store itself, which Vulpea does not count as watched."
+  (equal path (directory-file-name liana-directory)))
 
 (defun liana--skip-hidden-directories (list-files directory)
   "Call LIST-FILES on DIRECTORY without entering hidden directories."
@@ -468,6 +495,8 @@ Machine-written notes form their own group, last."
         (funcall list-files directory)))))
 
 (declare-function vulpea-db-sync--enqueue "vulpea-db-sync")
+(declare-function vulpea-db-sync--handle-removed-file "vulpea-db-sync")
+(declare-function vulpea-db-sync--list-org-files "vulpea-db-sync")
 
 (defun liana-note-setup ()
   "Index the store and start watching it."
@@ -481,6 +510,7 @@ Machine-written notes form their own group, last."
   (advice-add 'vulpea-visit :after #'liana--record-visit)
   (advice-add 'vulpea-db-sync--handle-removed-file :before-while
               #'liana--really-removed-p)
+  (advice-add 'vulpea-db-sync--fswatch-path-valid-p :before-until #'liana--store-p)
   (dolist (list-files '(vulpea-db-sync--list-org-files
                         vulpea-db-sync--list-dir-locals-files))
     (advice-add list-files :around #'liana--skip-hidden-directories))

@@ -72,8 +72,9 @@ Return nil when the same entry changed on both sides."
         (let ((coding-system-for-write 'utf-8-unix))
           (write-region merged nil ours nil 'silent)
           (kill-emacs 0))
-      (kill-emacs (min 127 (call-process "git" nil nil nil
-                                         "merge-file" ours base theirs))))))
+      (kill-emacs (min 127 (call-process "git" nil nil nil "merge-file"
+                                         "-L" "other computer" "-L" "before"
+                                         "-L" "this computer" ours base theirs))))))
 
 (provide 'liana-merge)
 ;;; liana-merge.el ends here
