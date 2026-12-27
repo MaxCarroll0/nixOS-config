@@ -481,6 +481,40 @@ fn clone_with_submodule_shrinks_and_restores() {
     assert_eq!(state.submodules[0].1.clean, vec!["lib.txt".to_string()]);
     assert_eq!(state.unpushed, 0);
     std::thread::sleep(Duration::from_secs(3));
+    let mut work = Work {
+        kind: Kind::Repo,
+        path: repo.clone(),
+        links: Vec::new(),
+        files: state.object_stores(),
+        freed: 1,
+        last_used: 0,
+        detail: Map::new(),
+        store: Vec::new(),
+    };
+    assert_eq!(
+        work.files,
+        vec![
+            format!("{repo}/.git/objects"),
+            format!("{repo}/.git/modules/lib/objects")
+        ]
+    );
+    let scope = Model::new(base, &user, None).scope();
+    let refusal = |work: &Work| {
+        Scope {
+            measured: i64::MAX,
+            ..scope.clone()
+        }
+        .refusal(work, &HashSet::new(), &[], &HashMap::new())
+    };
+    assert_eq!(refusal(&work), None);
+    for wrong in [
+        format!("{source}/.git/objects"),
+        format!("{repo}/.git/../../lib-src/.git/objects"),
+        format!("{repo}/lib"),
+    ] {
+        work.files = vec![wrong];
+        assert_eq!(refusal(&work).as_deref(), Some("not a shrinkable clone"));
+    }
     let (uid, gid) = user_ids(&user).unwrap();
     shrink_clone(&repo, &user, uid, gid).unwrap();
     assert!(!lexists(&format!("{repo}/top.txt")));

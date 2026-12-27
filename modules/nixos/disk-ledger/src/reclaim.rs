@@ -1281,7 +1281,7 @@ impl Scope {
                 }
                 Kind::Repo => {
                     if !clone_candidate(&self.home, &entry.path)
-                        || path != &join(&entry.path, ".git/objects")
+                        || !clone_objects(&entry.path, path)
                         || busy.contains(&entry.path)
                     {
                         return Some("not a shrinkable clone".into());
@@ -1848,16 +1848,8 @@ impl Model {
                         .as_ref()
                         .map(|partial| partial.worktrees.clone());
                     let detail = json!({"owner": self.user, "clone": true, "dirty": state.dirty, "head": state.head, "remote": state.remote, "tracked_bytes": state.bytes, "clean_files": state.clean.len(), "unpushed": state.unpushed, "partial": state.partial.is_some(), "worktrees": worktrees.unwrap_or_default(), "submodules": state.submodules.len()});
-                    let files = std::iter::once(join(&repo, ".git/objects"))
-                        .chain(
-                            state
-                                .submodules
-                                .iter()
-                                .map(|(_, sub)| join(&sub.git_dir, "objects")),
-                        )
-                        .collect();
                     let mut item = Item::new(Kind::Repo, repo.clone(), used)
-                        .with_files(files)
+                        .with_files(state.object_stores())
                         .with_detail(detail);
                     item.factor = if state.dirty == 0 {
                         1.0
@@ -2432,6 +2424,13 @@ pub struct CloneState {
 }
 
 impl CloneState {
+    pub fn object_stores(&self) -> Vec<String> {
+        std::iter::once(&self.git_dir)
+            .chain(self.submodules.iter().map(|(_, sub)| &sub.git_dir))
+            .map(|git_dir| join(git_dir, "objects"))
+            .collect()
+    }
+
     pub fn shrunk_paths(&self, repo: &str) -> Vec<String> {
         let mut out = vec![join(&self.git_dir, "objects")];
         out.extend(self.clean.iter().map(|path| join(repo, path)));
@@ -2526,6 +2525,16 @@ pub fn clone_candidate(home: &str, repo: &str) -> bool {
         })
 }
 
+fn clone_objects(repo: &str, path: &str) -> bool {
+    let Some(inside) = path.strip_prefix(&format!("{repo}/")) else {
+        return false;
+    };
+    let parts: Vec<&str> = inside.split('/').collect();
+    parts.last() == Some(&"objects")
+        && parts[..parts.len() - 1].contains(&".git")
+        && !parts.iter().any(|part| matches!(*part, "" | "." | ".."))
+}
+
 pub fn clone_state(repo: &str, user: &str) -> Result<CloneState, String> {
     let dot = join(repo, ".git");
     if lexists(&join(repo, SHRUNK)) {
@@ -2545,6 +2554,9 @@ pub fn clone_state(repo: &str, user: &str) -> Result<CloneState, String> {
             .trim_start_matches('/')
             .to_string();
         let sub_dot = submodule_git_dir(&path).ok_or(format!("submodule {name}: no git dir"))?;
+        if !clone_objects(repo, &join(&sub_dot, "objects")) {
+            return Err(format!("submodule {name}: git dir outside the clone"));
+        }
         if lexists(&join(&sub_dot, "ledger")) {
             continue;
         }
@@ -2599,7 +2611,10 @@ fn submodule_git_dir(path: &str) -> Option<String> {
     } else {
         join(path, target)
     };
-    is_dir(&resolved).then_some(resolved)
+    let resolved = std::fs::canonicalize(resolved).ok()?;
+    resolved
+        .is_dir()
+        .then(|| resolved.to_string_lossy().into_owned())
 }
 
 fn repo_state(repo: &str, dot: &str, user: &str) -> Result<CloneState, String> {
