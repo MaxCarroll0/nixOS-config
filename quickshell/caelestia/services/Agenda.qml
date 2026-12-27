@@ -74,7 +74,7 @@ Singleton {
         onExited: code => {
             root.reachable = code === 0 || problem.text.includes("*ERROR*");
             if (code !== 0) {
-                root.message = problem.text.replace("*ERROR*: ", "").trim() || "Emacs is not answering";
+                root.message = root.reachable ? problem.text.replace("*ERROR*: ", "").trim() : "";
                 return;
             }
             try {

@@ -13,6 +13,8 @@ window=$(hyprctl -j activewindow 2>/dev/null |
 elisp() { timeout "$1" emacsclient --eval "$2" 2>&1; }
 
 need_emacs() {
+  elisp 3 "(featurep 'liana)" | grep -qx t && return
+  notify-send --expire-time=8000 "Liana" "Waiting for Emacs. The note window opens in a moment."
   systemctl --user start emacs.service || true
   for _ in $(seq 20); do
     elisp 3 "(featurep 'liana)" | grep -qx t && return

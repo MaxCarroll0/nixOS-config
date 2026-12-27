@@ -261,7 +261,7 @@ Machine-written notes form their own group, last."
         (insert (format "#+title: Backlinks: %s\n\n" (vulpea-note-title note)))
         (unless groups (insert "No backlinks.\n"))
         (pcase-dolist (`(,kind . ,notes) groups)
-          (insert (format "* %s\n" kind))
+          (insert (format "* %s\n" (if (equal "id" kind) "mentions" kind)))
           (dolist (source notes)
             (insert "- " (liana-link-string "id" source) "\n"))
           (insert "\n")))
