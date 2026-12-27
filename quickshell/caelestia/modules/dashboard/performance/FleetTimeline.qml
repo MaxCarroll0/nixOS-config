@@ -103,8 +103,11 @@ Item {
         function onSmoothingChanged(): void {
             canvas.requestPaint();
         }
+        function onRangeChanged(): void {
+            canvas.follow();
+        }
         function onNowChanged(): void {
-            canvas.requestPaint();
+            canvas.follow();
         }
     }
 
@@ -118,17 +121,31 @@ Item {
         property real selectTo: -1
         onSelectToChanged: requestPaint()
 
-        function stateColour(online: real, direct: real): var {
+        property var paintedSpan: [0, 0, 0]
+
+        function follow(): void {
+            const [from, to] = root.span;
+            const pixel = (to - from) / Math.max(1, root.plotWidth);
+            const painted = canvas.paintedSpan;
+            if ([from, to, root.fleet.now].some((at, index) => Math.abs(at - painted[index]) >= pixel / 2))
+                canvas.requestPaint();
+        }
+
+        function stateColour(online: real, relayed: bool): var {
             const colours = root.fleet.colours;
             if (online < 0.05)
                 return colours.offline;
-            return Qt.alpha(isFinite(direct) && direct < 0.5 ? colours.relayed : colours.direct, 0.45 + 0.55 * online);
+            return Qt.alpha(relayed ? colours.relayed : colours.direct, 0.45 + 0.55 * online);
         }
 
         onPaint: {
             const ctx = getContext("2d");
             ctx.reset();
             const rows = root.fleet.rows;
+            const [from, to] = root.span;
+            const scale = root.plotWidth / Math.max(1, to - from);
+            const origin = root.plotLeft - from * scale;
+            canvas.paintedSpan = [from, to, root.fleet.now];
             ctx.font = "11px sans-serif";
             ctx.textBaseline = "middle";
             rows.forEach((row, index) => {
@@ -140,16 +157,19 @@ Item {
                     name = name.slice(0, -2) + "…";
                 ctx.fillText(name.replace(/…+/, "…"), root.labelWidth - 8, top + root.rowHeight / 2);
                 const count = row.online.length;
-                for (let i = 0; i < count; i++) {
+                const edge = i => Math.max(root.plotLeft, Math.min(root.plotLeft + root.plotWidth, Math.round(origin + (row.from + (i - 0.5) * row.step) * scale)));
+                for (let i = 0; i < count; ) {
                     const online = row.online[i];
-                    if (!isFinite(online))
+                    const relayed = row.direct[i] < 0.5;
+                    let next = i + 1;
+                    while (next < count && row.online[next] === online && row.direct[next] < 0.5 === relayed)
+                        next++;
+                    const left = edge(i);
+                    const right = edge(next);
+                    i = next;
+                    if (!isFinite(online) || right <= left)
                         continue;
-                    ctx.fillStyle = canvas.stateColour(online, row.direct[i]);
-                    const at = row.from + i * row.step;
-                    const left = Math.max(root.plotLeft, Math.round(root.xOf(at - row.step / 2)));
-                    const right = Math.min(root.plotLeft + root.plotWidth, Math.round(root.xOf(at + row.step / 2)));
-                    if (right <= left)
-                        continue;
+                    ctx.fillStyle = canvas.stateColour(online, relayed);
                     if (online < 0.05)
                         ctx.fillRect(left, top + root.rowHeight / 2 - 2, right - left, 4);
                     else
@@ -164,7 +184,7 @@ Item {
                         open = false;
                         return;
                     }
-                    const x = root.xOf(row.from + i * row.step);
+                    const x = origin + (row.from + i * row.step) * scale;
                     const y = top + root.rowHeight - 3 - (root.rowHeight - 6) * value / peak;
                     if (open)
                         ctx.lineTo(x, y);
@@ -181,7 +201,6 @@ Item {
                 ctx.stroke();
             });
 
-            const [from, to] = root.span;
             const axisTop = rows.length * root.rowHeight;
             ctx.fillStyle = Colours.palette.m3onSurfaceVariant;
             ctx.textAlign = "center";

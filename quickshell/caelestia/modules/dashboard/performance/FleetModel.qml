@@ -116,14 +116,22 @@ Item {
 
     property bool ticking: false
 
-    readonly property real snapshotLifetime: 600
+    property bool settled: true
+    property var arrivals: []
+    property real updatedAt: 0
+    readonly property bool stale: updatedAt < now - 30
+    readonly property real drainBudget: 6
+    readonly property int raceGrace: 300
 
     Component.onCompleted: {
-        const saved = FleetSnapshot.model ? JSON.parse(FleetSnapshot.model, (key, value) => value === "\u0000NaN" ? NaN : value) : null;
-        const age = Date.now() / 1000 - (saved?.at ?? 0);
-        if (!saved || age > snapshotLifetime)
+        const saved = FleetSnapshot.model;
+        if (!saved)
             return;
-        reach = saved.reach;
+        const age = Date.now() / 1000 - saved.at;
+        const down = {};
+        for (const url of Object.keys(saved.reach).filter(url => saved.reach[url] === false))
+            down[url] = false;
+        reach = down;
         probeMisses = saved.probeMisses;
         slowUntil = saved.slowUntil;
         backfilledAt = saved.backfilledAt;
@@ -132,11 +140,15 @@ Item {
         current = saved.current;
         graphs = saved.graphs;
         rows = saved.rows;
+        rowsFetchedAt = rowsLoadedAt = saved.rowsLoadedAt;
+        updatedAt = saved.updatedAt;
         scrub = saved.scrub;
         slice = saved.slice;
+        ticking = true;
         range = [saved.range[0] + age, saved.range[1] + age];
+        ticking = false;
     }
-    Component.onDestruction: FleetSnapshot.model = following && range[1] >= now - 30 ? JSON.stringify({
+    Component.onDestruction: FleetSnapshot.model = following && range[1] >= now - 30 ? {
         at: Date.now() / 1000,
         reach: reach,
         probeMisses: probeMisses,
@@ -147,10 +159,47 @@ Item {
         current: current,
         graphs: graphs,
         rows: rows,
+        rowsLoadedAt: rowsLoadedAt,
+        updatedAt: updatedAt,
         scrub: scrub,
         slice: slice,
         range: range
-    }, (key, value) => typeof value === "number" && isNaN(value) ? "\u0000NaN" : value) : null
+    } : null
+
+    function enqueue(handle: var): void {
+        root.arrivals.push(handle);
+        if (root.settled)
+            drain.start();
+    }
+
+    onSettledChanged: if (settled)
+        drain.start()
+
+    Timer {
+        id: drain
+
+        interval: 1
+        onTriggered: {
+            const started = Date.now();
+            while (root.arrivals.length && Date.now() - started < root.drainBudget)
+                root.arrivals.shift()();
+            if (root.arrivals.length)
+                drain.restart();
+        }
+    }
+
+    Timer {
+        interval: root.raceGrace
+        running: root.active
+        onTriggered: {
+            if (!root.sources.some(url => root.reach[url] === true))
+                return;
+            for (const url of root.sources.filter(url => root.reach[url] === undefined)) {
+                root.probeMisses[url] = root.probeTolerance;
+                root.judge(url);
+            }
+        }
+    }
 
     function track(xhr: var): void {
         root.inflight = root.inflight.concat([{
@@ -203,11 +252,13 @@ Item {
         xhr.onreadystatechange = () => {
             if (xhr.readyState !== XMLHttpRequest.DONE || !root)
                 return;
-            let body = null;
-            try {
-                body = xhr.status === 200 ? JSON.parse(xhr.responseText) : null;
-            } catch (e) {}
-            done(body);
+            root.enqueue(() => {
+                let body = null;
+                try {
+                    body = xhr.status === 200 ? JSON.parse(xhr.responseText) : null;
+                } catch (e) {}
+                done(body);
+            });
         };
         xhr.open("GET", url);
         xhr.send();
@@ -405,6 +456,7 @@ Item {
         root.track(xhr);
     }
     property real rowsFetchedAt: 0
+    property real rowsLoadedAt: 0
 
     Timer {
         interval: 5000
@@ -475,8 +527,10 @@ Item {
         sliceDebounce.restart();
     }
     onSmoothingChanged: sliceDebounce.restart()
-    onRangeChanged: if (!ticking)
-        rowsDebounce.restart()
+    onRangeChanged: if (!ticking) {
+        rowsLoadedAt = 0;
+        rowsDebounce.restart();
+    }
 
     function archived(from: real): bool {
         return from < root.now - root.liveRetention;
@@ -518,6 +572,10 @@ Item {
             if (xhr.readyState !== XMLHttpRequest.DONE || !root)
                 return;
             root.pending--;
+            if (base !== root.live && base !== root.history) {
+                done([], true);
+                return;
+            }
             if (xhr.status === 0 && base === root.live && root.sources.includes(base)) {
                 root.slowUntil[base] = Date.now() / 1000 + root.slowPenalty;
                 root.judge(base);
@@ -530,11 +588,13 @@ Item {
             }
             root.reachable = true;
             root.error = "";
-            try {
-                done(JSON.parse(xhr.responseText).data.result);
-            } catch (e) {
-                done([], true);
-            }
+            root.enqueue(() => {
+                try {
+                    done(JSON.parse(xhr.responseText).data.result);
+                } catch (e) {
+                    done([], true);
+                }
+            });
         };
         xhr.open("GET", `${base}/api/v1/${path}?${query}`);
         xhr.send();
@@ -593,6 +653,7 @@ Item {
             if (generation !== root.rowsGeneration)
                 return;
             root.rows = root.shapeRows(results, from, to, step);
+            root.rowsLoadedAt = root.rowsFetchedAt;
             root.scrub = {
                 from: from,
                 step: step,
@@ -604,10 +665,13 @@ Item {
 
     function valuesOf(result: var, from: real, step: real, count: int): var {
         const out = new Array(count).fill(NaN);
-        for (const [at, value] of result.values ?? []) {
-            const index = Math.round((at - from) / step);
+        const samples = result.values ?? [];
+        const total = samples.length;
+        for (let i = 0; i < total; i++) {
+            const sample = samples[i];
+            const index = Math.round((sample[0] - from) / step);
             if (index >= 0 && index < count)
-                out[index] = parseFloat(value);
+                out[index] = +sample[1];
         }
         return out;
     }
@@ -623,7 +687,14 @@ Item {
     }
 
     function merge(into: var, values: var, combine: var): var {
-        return into.map((value, index) => !isFinite(value) ? values[index] : !isFinite(values[index]) ? value : combine(value, values[index]));
+        const count = into.length;
+        const out = new Array(count);
+        for (let i = 0; i < count; i++) {
+            const a = into[i];
+            const b = values[i];
+            out[i] = a !== a ? b : b !== b ? a : combine(a, b);
+        }
+        return out;
     }
 
     function shapeRows(results: var, from: real, to: real, step: real): var {
@@ -944,6 +1015,7 @@ Item {
             if (generation !== root.sliceGeneration)
                 return;
             root.slice = root.shapeSlice(results, at - smoothing, at);
+            root.updatedAt = Date.now() / 1000;
             root.previewFromScrub();
         });
         root.fetchGraphs(at, smoothing, archive, generation);

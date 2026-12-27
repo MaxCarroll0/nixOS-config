@@ -21,6 +21,13 @@ Item {
         id: fleetData
 
         active: root.visible
+        settled: false
+    }
+
+    Timer {
+        interval: Tokens.anim.durations.expressiveDefaultSpatial
+        running: true
+        onTriggered: fleetData.settled = true
     }
 
     Keys.onLeftPressed: fleetData.anchor = fleetData.committed - fleetData.smoothing / 2
@@ -137,7 +144,7 @@ Item {
             }
 
             StyledText {
-                text: fleetData.following ? "live" : `at ${fleetData.stamp(fleetData.at)}`
+                text: fleetData.following ? fleetData.stale && fleetData.updatedAt > 0 ? `updating, last seen ${fleetData.stamp(fleetData.updatedAt)}` : "live" : `at ${fleetData.stamp(fleetData.at)}`
                 font: Tokens.font.body.small
                 color: fleetData.following ? Colours.palette.m3tertiary : Colours.palette.m3onSurface
             }

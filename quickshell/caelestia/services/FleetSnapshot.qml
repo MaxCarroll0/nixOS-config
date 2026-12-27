@@ -3,5 +3,5 @@ pragma Singleton
 import Quickshell
 
 Singleton {
-    property string model: ""
+    property var model: null
 }

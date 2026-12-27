@@ -71,6 +71,7 @@ Item {
     property var levels: ({})
     property var dragging: null
     property var emitted: ({})
+    property bool primed: false
     readonly property real rowSpacing: 64
     readonly property real rowCeiling: 12
 
@@ -707,7 +708,9 @@ Item {
     function tick(dt: real): void {
         const scrubbing = root.fleet.preview !== null;
         const blend = 1 - Math.exp(-dt / (scrubbing ? 0.02 : 0.3));
-        root.easeScene(1 - Math.exp(-dt / (scrubbing ? 0.05 : 0.35)));
+        const primed = root.primed || !root.slice.nodes.length;
+        root.easeScene(primed ? 1 - Math.exp(-dt / (scrubbing ? 0.05 : 0.35)) : 1);
+        root.primed = root.slice.nodes.length > 0;
         const live = {};
         for (const lane of root.lanes)
             live[lane.key] = lane;
@@ -1184,7 +1187,8 @@ Item {
 
         interval: 33
         repeat: true
-        running: root.visible && root.fleet.active
+        triggeredOnStart: true
+        running: root.visible && root.width > 0 && root.fleet.active && (root.fleet.settled || !root.primed)
         onRunningChanged: last = Date.now()
         onTriggered: {
             const now = Date.now();
