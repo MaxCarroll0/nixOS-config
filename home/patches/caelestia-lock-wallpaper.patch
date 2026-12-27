@@ -1,0 +1,23 @@
+--- a/modules/lock/Lock.qml
++++ b/modules/lock/Lock.qml
+@@ -25,7 +25,6 @@
+                 Quickshell.execDetached(["sh", "-c", `echo 1 > "${root.heldFlag}"`]);
+             } else {
+                 Quickshell.execDetached(["rm", "-f", root.heldFlag]);
+-                Quickshell.execDetached(["wallpaper-theme", "next"]);
+             }
+         }
+ 
+@@ -35,6 +34,12 @@
+         }
+     }
+ 
++    Timer {
++        interval: 5000
++        running: lock.locked
++        onTriggered: Quickshell.execDetached(["wallpaper-theme", "next"])
++    }
++
+     Pam {
+         id: pam
+ 

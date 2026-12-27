@@ -96,6 +96,7 @@ let
               ./patches/caelestia-agenda.patch
               ./patches/caelestia-retro.patch
               ./patches/caelestia-dashboard-tab-spacing.patch
+              ./patches/caelestia-lock-wallpaper.patch
             ]
             ++ cfg.caelestia.patches;
           postPatch = (old.postPatch or "") + ''
@@ -104,6 +105,7 @@ let
             sed -i 's/^        Weather.reload();/&\n        WallpaperClasses.refresh();\n        DiskSnapshot.prepare();/' shell.qml
             sed -i 's/flickableDirection: Flickable.HorizontalFlick/&\n            interactive: false/' modules/dashboard/Content.qml
             sed -i 's/screenState.launcher || screenState.session ? WlrKeyboardFocus.OnDemand/screenState.launcher || screenState.session || screenState.dashboard ? WlrKeyboardFocus.OnDemand/' modules/drawers/ContentWindow.qml
+            . ${./caelestia-lock-palette.sh}
           '';
         }
       );
@@ -144,10 +146,15 @@ let
 
   fallbackLockConfig = pkgs.writeText "hyprlock-fallback.conf" ''
     background {
-      color = rgb(131317)
+      color = rgb(1e1e2e)
     }
     input-field {
       size = 320, 56
+      outer_color = rgb(cba6f7)
+      inner_color = rgb(181825)
+      font_color = rgb(cdd6f4)
+      check_color = rgb(f9e2af)
+      fail_color = rgb(f38ba8)
       halign = center
       valign = center
     }
