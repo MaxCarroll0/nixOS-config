@@ -386,10 +386,14 @@ Item {
         onNodesChanged: root.repaint()
         onHistoryChanged: root.repaint()
         onEventsChanged: root.repaint()
-        onOverviewChanged: root.repaint()
+        onSwatchesChanged: root.repaint()
+        onDiskTotalChanged: history.requestPaint()
         onTargetChanged: history.requestPaint()
     }
 
+    readonly property string bandOrder: ledger.segments.map(segment => segment.key).join(" ")
+
+    onBandOrderChanged: history.requestPaint()
     onTrailChanged: {
         bar.hovered = "";
         slices.hovered = null;

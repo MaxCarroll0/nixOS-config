@@ -30,9 +30,16 @@ Item {
     property bool summary: false
     property bool settled: false
     property bool seeded: false
+    property bool restored: false
     property var arrivals: []
 
     Component.onCompleted: {
+        restore();
+        restored = true;
+        socket.connected = true;
+    }
+
+    function restore(): void {
         const saved = keepsSnapshot ? DiskSnapshot.model : null;
         if (!saved) {
             seed(DiskSnapshot.recent);
@@ -92,17 +99,13 @@ Item {
         interval: 1
         onTriggered: {
             if (root.arrivals.length)
-                root.receive(root.arrivals.shift());
+                root.receive(root.arrivals.shift(), root.arrivals.length > 0);
             if (root.arrivals.length)
                 drain.restart();
         }
     }
 
     function enqueue(text: string): void {
-        if (settled && !arrivals.length) {
-            receive(text);
-            return;
-        }
         arrivals.push(text);
         if (settled)
             drain.start();
@@ -376,13 +379,16 @@ Item {
     function subscribe(): void {
         if (!socket.connected)
             return;
-        socket.write(JSON.stringify({
+        const request = {
             watch: watches
-        }) + "\n");
+        };
+        if (!summary && nextSeq > 0)
+            request.events_after = nextSeq - 1;
+        socket.write(JSON.stringify(request) + "\n");
         socket.flush();
     }
 
-    function receive(text: string): void {
+    function receive(text: string, superseded: bool): void {
         let message;
         try {
             message = JSON.parse(text);
@@ -391,6 +397,8 @@ Item {
         }
         const fresh = [];
         for (const one of message.messages ?? [message]) {
+            if (superseded && one.id === "overview")
+                continue;
             if (paused && (!drillIds.includes(one.id) || one.id in nodes)) {
                 const before = held[one.id];
                 held[one.id] = one.append && before ? {
@@ -401,7 +409,8 @@ Item {
             } else
                 fresh.push(one);
         }
-        apply(fresh);
+        if (fresh.length)
+            apply(fresh);
         if (message.frame !== undefined)
             frame = message.frame;
     }
@@ -558,7 +567,6 @@ Item {
         id: socket
 
         path: `${root.runtimeDir}/disk-tree.sock`
-        connected: true
         parser: SplitParser {
             onRead: data => root.enqueue(data)
         }
@@ -583,7 +591,7 @@ Item {
     }
 
     FileView {
-        path: root.streamed || root.paused || root.seeded ? "" : `${root.runtimeDir}/disk-ledger.json`
+        path: !root.restored || root.streamed || root.paused || root.seeded ? "" : `${root.runtimeDir}/disk-ledger.json`
         watchChanges: true
         printErrors: false
         onFileChanged: reload()

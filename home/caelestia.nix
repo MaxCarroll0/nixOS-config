@@ -95,12 +95,13 @@ let
               ./patches/caelestia-dashboard-still-tabs.patch
               ./patches/caelestia-agenda.patch
               ./patches/caelestia-retro.patch
+              ./patches/caelestia-dashboard-tab-spacing.patch
             ]
             ++ cfg.caelestia.patches;
           postPatch = (old.postPatch or "") + ''
             cp -r --no-preserve=mode ${../quickshell/caelestia}/. .
             cp --no-preserve=mode ${fleetFacts} modules/dashboard/performance/FleetFacts.qml
-            sed -i 's/^        Weather.reload();/&\n        WallpaperClasses.refresh();/' shell.qml
+            sed -i 's/^        Weather.reload();/&\n        WallpaperClasses.refresh();\n        DiskSnapshot.prepare();/' shell.qml
             sed -i 's/flickableDirection: Flickable.HorizontalFlick/&\n            interactive: false/' modules/dashboard/Content.qml
             sed -i 's/screenState.launcher || screenState.session ? WlrKeyboardFocus.OnDemand/screenState.launcher || screenState.session || screenState.dashboard ? WlrKeyboardFocus.OnDemand/' modules/drawers/ContentWindow.qml
           '';

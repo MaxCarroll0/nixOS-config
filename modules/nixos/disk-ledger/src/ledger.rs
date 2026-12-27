@@ -3388,6 +3388,11 @@ impl Ledger {
                 client.sent.retain(|key, _| keys.contains(key));
                 if !keys.contains("events") {
                     client.events_upto = None;
+                } else if client.events_upto.is_none() {
+                    client.events_upto = request
+                        .get("events_after")
+                        .and_then(Value::as_u64)
+                        .map(|seq| seq + 1);
                 }
                 subscribed = true;
             }
@@ -3529,7 +3534,7 @@ impl Ledger {
         let upto = self.clients.get(&fd)?.events_upto;
         let line = match upto {
             Some(upto) if upto == self.next_seq => return None,
-            Some(upto) if upto >= first => {
+            Some(upto) if (first..self.next_seq).contains(&upto) => {
                 let start = self.events.partition_point(|event| seq_of(event) < upto);
                 json!({"id": "events", "append": &self.events[start..]}).to_string()
             }
