@@ -1,0 +1,79 @@
+--- a/modules/dashboard/Tabs.qml
++++ b/modules/dashboard/Tabs.qml
+@@ -17,14 +17,23 @@
+     required property var tabs
+ 
+     readonly property alias count: bar.count
++    readonly property real stripWidth: Math.min(width, Math.max(800, bar.contentItem.implicitWidth))
++    readonly property real stripLeft: (width - stripWidth) / 2
++    property bool placed: false
++
++    Timer {
++        interval: 100
++        running: true
++        onTriggered: root.placed = true
++    }
+ 
+     implicitHeight: bar.implicitHeight + bar.anchors.topMargin + indicator.implicitHeight + indicator.anchors.topMargin + separator.implicitHeight
+ 
+     TabBar {
+         id: bar
+ 
+-        anchors.left: parent.left
+-        anchors.right: parent.right
++        x: root.stripLeft
++        width: root.stripWidth
+         anchors.top: parent.top
+         anchors.topMargin: Tokens.sizes.dashboard.tabIndicatorSpacing
+ 
+@@ -58,21 +67,22 @@
+     Item {
+         id: indicator
+ 
+-        anchors.top: bar.bottom
++        parent: bar
++        anchors.top: parent.bottom
+         anchors.topMargin: 5
+ 
+         implicitWidth: {
+             const tab = bar.currentItem;
+             if (tab)
+                 return tab.implicitWidth;
+-            const width = (root.nonAnimWidth - bar.spacing * (bar.count - 1)) / bar.count;
++            const width = (root.stripWidth - bar.spacing * (bar.count - 1)) / bar.count;
+             return width;
+         }
+         implicitHeight: 3
+ 
+         x: {
+             const tab = bar.currentItem;
+-            const width = (root.nonAnimWidth - bar.spacing * (bar.count - 1)) / bar.count;
++            const width = (root.stripWidth - bar.spacing * (bar.count - 1)) / bar.count;
+             const tabWidth = tab?.implicitWidth ?? width;
+             return tab ? tab.x + (tab.width - tabWidth) / 2 : width * bar.currentIndex;
+         }
+@@ -90,10 +100,14 @@
+         }
+ 
+         Behavior on x {
++            enabled: root.placed
++
+             Anim {}
+         }
+ 
+         Behavior on implicitWidth {
++            enabled: root.placed
++
+             Anim {}
+         }
+     }
+@@ -101,7 +115,8 @@
+     StyledRect {
+         id: separator
+ 
+-        anchors.top: indicator.bottom
++        anchors.top: bar.bottom
++        anchors.topMargin: indicator.anchors.topMargin + indicator.implicitHeight
+         anchors.left: parent.left
+         anchors.right: parent.right
+ 

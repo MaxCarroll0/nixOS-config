@@ -79,6 +79,7 @@ let
             ./patches/caelestia-vpn.patch
             ./patches/caelestia-click-popouts.patch
             ./patches/caelestia-dashboard-current-tab.patch
+            ./patches/caelestia-dashboard-still-tabs.patch
             ./patches/caelestia-agenda.patch
           ]
           ++ cfg.caelestia.patches;
