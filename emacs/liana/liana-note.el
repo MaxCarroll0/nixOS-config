@@ -55,9 +55,15 @@
   (when-let* ((file (or file buffer-file-name)))
     (file-in-directory-p file liana-directory)))
 
+(defun liana--open-directory-p (directory)
+  "Whether DIRECTORY is not in a hidden one of the store, such as .git."
+  (not (string-match-p "\\(?:\\`\\|/\\)\\.[^./]"
+                       (file-relative-name directory liana-directory))))
+
 (defun liana--refile-files ()
   (when (file-directory-p liana-directory)
-    (directory-files-recursively liana-directory "\\.org\\'")))
+    (directory-files-recursively liana-directory "\\.org\\'" nil
+                                 #'liana--open-directory-p)))
 
 (defun liana-write-new-file (file text)
   "Write TEXT to FILE, refusing to replace an existing one."
@@ -452,13 +458,22 @@ Machine-written notes form their own group, last."
                (vulpea-db-sync--enqueue path))
              nil)))
 
+(defun liana--skip-hidden-directories (list-files directory)
+  "Call LIST-FILES on DIRECTORY without entering hidden directories."
+  (when (liana--open-directory-p directory)
+    (let ((walk (symbol-function 'directory-files-recursively)))
+      (cl-letf (((symbol-function 'directory-files-recursively)
+                 (lambda (dir regexp &rest _)
+                   (funcall walk dir regexp nil #'liana--open-directory-p))))
+        (funcall list-files directory)))))
+
 (declare-function vulpea-db-sync--enqueue "vulpea-db-sync")
 
 (defun liana-note-setup ()
   "Index the store and start watching it."
   (liana-ensure-store)
   (setq vulpea-default-notes-directory liana-directory
-        vulpea-db-sync-directories (list liana-directory)
+        vulpea-db-sync-directories (list (directory-file-name liana-directory))
         vulpea-db-exclude-archived nil
         vulpea-find-default-filter #'liana-visible-p
         vulpea-insert-default-filter #'liana-visible-p)
@@ -466,6 +481,9 @@ Machine-written notes form their own group, last."
   (advice-add 'vulpea-visit :after #'liana--record-visit)
   (advice-add 'vulpea-db-sync--handle-removed-file :before-while
               #'liana--really-removed-p)
+  (dolist (list-files '(vulpea-db-sync--list-org-files
+                        vulpea-db-sync--list-dir-locals-files))
+    (advice-add list-files :around #'liana--skip-hidden-directories))
   (add-hook 'org-mode-hook #'liana--note-buffer-setup)
   (vulpea-db-autosync-mode 1))
 
