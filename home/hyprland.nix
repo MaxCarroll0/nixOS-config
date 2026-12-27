@@ -91,6 +91,7 @@ let
     hl.config({
       ["general.border_size"] = 2,
       ["general.col.active_border"] = "rgb(" .. scheme.primary .. ")",
+      ["general.col.inactive_border"] = "rgb(" .. scheme.outline .. ")",
       ["decoration.shadow.color"] = "rgba(" .. scheme.primary .. "55)",
       ["decoration.shadow.color_inactive"] = "rgba(00000030)",
       ["decoration.dim_inactive"] = true,
