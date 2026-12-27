@@ -1238,17 +1238,34 @@ Item {
                         color: Colours.tPalette.m3surfaceContainerHigh
                     }
 
-                    Repeater {
-                        model: ledger.events.filter(event => event.freed > 0)
+                    Canvas {
+                        id: collections
 
-                        delegate: Rectangle {
-                            required property var modelData
+                        readonly property var events: ledger.events
+                        readonly property var span: root.fullSpan
+                        readonly property color ink: Colours.palette.m3tertiary
 
-                            x: brush.xOf(modelData.at)
-                            width: 1
-                            height: 6
-                            anchors.verticalCenter: parent.verticalCenter
-                            color: Colours.palette.m3tertiary
+                        x: history.plotLeft
+                        width: history.plotWidth + 1
+                        height: 6
+                        anchors.verticalCenter: parent.verticalCenter
+                        onEventsChanged: requestPaint()
+                        onSpanChanged: requestPaint()
+                        onInkChanged: requestPaint()
+                        onPaint: {
+                            const ctx = getContext("2d");
+                            ctx.reset();
+                            ctx.fillStyle = collections.ink;
+                            const [first, last] = collections.span;
+                            const scale = history.plotWidth / Math.max(1, last - first);
+                            let drawn = -1;
+                            for (const event of collections.events) {
+                                const at = Math.round((event.at - first) * scale);
+                                if (!(event.freed > 0) || at === drawn)
+                                    continue;
+                                ctx.fillRect(at, 0, 1, height);
+                                drawn = at;
+                            }
                         }
                     }
 

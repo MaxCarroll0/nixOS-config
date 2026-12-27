@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import Caelestia.Config
 import qs.services
 
 Item {
@@ -26,11 +27,17 @@ Item {
     property bool streamed: false
     property var held: ({})
     property bool keepsSnapshot: false
+    property bool summary: false
+    property bool settled: false
+    property bool seeded: false
+    property var arrivals: []
 
     Component.onCompleted: {
         const saved = keepsSnapshot ? DiskSnapshot.model : null;
-        if (!saved)
+        if (!saved) {
+            seed(DiskSnapshot.recent);
             return;
+        }
         overview = saved.overview;
         historyData = saved.historyData;
         events = saved.events;
@@ -40,6 +47,13 @@ Item {
         paused = true;
     }
     Component.onDestruction: {
+        if (loaded)
+            DiskSnapshot.recent = {
+                overview: overview,
+                historyData: summary ? DiskSnapshot.recent?.historyData ?? ({}) : historyData,
+                events: summary ? DiskSnapshot.recent?.events ?? [] : events,
+                receivedAt: receivedAt
+            };
         if (keepsSnapshot)
             DiskSnapshot.model = paused ? {
                 overview: overview,
@@ -51,11 +65,54 @@ Item {
             } : null;
     }
 
+    function seed(recent: var): void {
+        if (!recent)
+            return;
+        seeded = true;
+        overview = recent.overview;
+        receivedAt = recent.receivedAt;
+        if (summary)
+            return;
+        historyData = recent.historyData;
+        events = recent.events;
+    }
+
+    Timer {
+        interval: Tokens.anim.durations.expressiveDefaultSpatial
+        running: true
+        onTriggered: {
+            root.settled = true;
+            drain.start();
+        }
+    }
+
+    Timer {
+        id: drain
+
+        interval: 1
+        onTriggered: {
+            if (root.arrivals.length)
+                root.receive(root.arrivals.shift());
+            if (root.arrivals.length)
+                drain.restart();
+        }
+    }
+
+    function enqueue(text: string): void {
+        if (settled && !arrivals.length) {
+            receive(text);
+            return;
+        }
+        arrivals.push(text);
+        if (settled)
+            drain.start();
+    }
+
     readonly property string home: Quickshell.env("HOME") || "/home/max"
     readonly property string runtimeDir: Quickshell.env("XDG_RUNTIME_DIR") || "/run/user/1000"
     readonly property string targetPath: `${home}/.config/caelestia/disk-target`
     readonly property bool live: socket.connected
-    readonly property var watches: ["overview", "history", "events"].concat(diagnostics ? ["tracker"] : []).concat(drill).concat(extra)
+    readonly property var watches: (summary ? ["overview"] : ["overview", "history", "events"]).concat(diagnostics ? ["tracker"] : []).concat(drill).concat(extra)
     readonly property var drillIds: drill.map(entry => typeof entry === "string" ? entry : entry.id).concat(extra)
     readonly property int eventLimit: 10000
     readonly property int nextSeq: events.length ? events[events.length - 1].seq + 1 : 0
@@ -503,7 +560,7 @@ Item {
         path: `${root.runtimeDir}/disk-tree.sock`
         connected: true
         parser: SplitParser {
-            onRead: data => root.receive(data)
+            onRead: data => root.enqueue(data)
         }
         onConnectionStateChanged: {
             if (connected) {
@@ -519,13 +576,14 @@ Item {
         repeat: true
         running: !socket.connected
         onTriggered: {
+            root.seeded = false;
             socket.connected = false;
             socket.connected = true;
         }
     }
 
     FileView {
-        path: root.streamed || root.paused ? "" : `${root.runtimeDir}/disk-ledger.json`
+        path: root.streamed || root.paused || root.seeded ? "" : `${root.runtimeDir}/disk-ledger.json`
         watchChanges: true
         printErrors: false
         onFileChanged: reload()
@@ -533,11 +591,13 @@ Item {
             try {
                 const data = JSON.parse(text());
                 root.overview = data;
+                root.receivedAt = data.at ?? 0;
+                if (root.summary)
+                    return;
                 root.historyData = {
                     points: data.history ?? []
                 };
                 root.events = data.events ?? [];
-                root.receivedAt = data.at ?? 0;
             } catch (e) {}
         }
     }

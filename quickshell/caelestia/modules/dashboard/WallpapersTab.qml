@@ -3,11 +3,9 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import Quickshell
-import Quickshell.Io
 import Caelestia.Config
 import qs.components
 import qs.components.controls
-import qs.components.images
 import qs.services
 
 Item {
@@ -31,15 +29,11 @@ Item {
         }
     ]
     readonly property int perRow: 5
-    readonly property real thumbWidth: 168
-    readonly property real thumbHeight: thumbWidth / 16 * 9
+    readonly property real thumbWidth: WallpaperClasses.thumbSize.width
+    readonly property real thumbHeight: WallpaperClasses.thumbSize.height
 
-    property string mode
-    property var wallpapers: []
-
-    function refresh(): void {
-        classes.running = true;
-    }
+    readonly property string mode: WallpaperClasses.mode
+    readonly property var wallpapers: WallpaperClasses.wallpapers
 
     function choose(path: string): void {
         Quickshell.execDetached(["wallpaper-theme", "set", path]);
@@ -48,21 +42,10 @@ Item {
     implicitWidth: layout.implicitWidth
     implicitHeight: layout.implicitHeight
 
-    Component.onCompleted: refresh()
-    onVisibleChanged: if (visible)
-        refresh()
-
-    Process {
-        id: classes
-
-        command: ["wallpaper-theme", "classes"]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                const parsed = JSON.parse(text);
-                root.mode = parsed.mode;
-                root.wallpapers = parsed.wallpapers;
-            }
-        }
+    Timer {
+        interval: root.wallpapers.length ? Tokens.anim.durations.expressiveDefaultSpatial : 0
+        running: root.visible
+        onTriggered: WallpaperClasses.refresh()
     }
 
     ColumnLayout {
@@ -161,9 +144,26 @@ Item {
                                     radius: Tokens.rounding.medium
                                     color: Colours.tPalette.m3surfaceContainerHigh
 
-                                    FadeImage {
+                                    Image {
+                                        id: picture
+
+                                        property bool late: false
+
                                         anchors.fill: parent
-                                        source: thumb.modelData.path
+                                        asynchronous: true
+                                        fillMode: Image.PreserveAspectCrop
+                                        sourceSize: WallpaperClasses.thumbSize
+                                        source: `file://${thumb.modelData.path}`
+                                        opacity: status === Image.Ready ? 1 : 0
+                                        Component.onCompleted: late = status !== Image.Ready
+
+                                        Behavior on opacity {
+                                            enabled: picture.late
+
+                                            Anim {
+                                                type: Anim.DefaultEffects
+                                            }
+                                        }
                                     }
                                 }
 

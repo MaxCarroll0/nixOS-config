@@ -21,6 +21,8 @@ StyledRect {
 
     DiskLedgerModel {
         id: ledger
+
+        summary: true
     }
 
     ColumnLayout {
