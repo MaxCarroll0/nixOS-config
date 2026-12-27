@@ -494,18 +494,18 @@ rather than whichever was selected last.
 
 ** Directional focus
 
-Move to the neighbouring Emacs window, returning nil at the frame edge so Hyprland moves to the
-next tiled window instead. The four named commands are what the keybinds call.
+Move to the neighbouring Emacs window, returning nil at the frame edge, or when no frame holds input
+focus, so Hyprland moves to the next tiled window instead. The four named commands are what the
+keybinds call.
 
 #+begin_src emacs-lisp
 
 (defun wm-focus-move (direction)
   "Select the window DIRECTION of the focused frame's; non-nil when one existed."
-  (let* ((origin (frame-selected-window (wm-focused-frame)))
-         (target (window-in-direction direction origin)))
-    (when target
-      (select-window target)
-      t)))
+  (when-let* ((frame (seq-find #'frame-focus-state (frame-list)))
+              (target (window-in-direction direction (frame-selected-window frame))))
+    (select-window target)
+    t))
 
 (defun wm-focus-l ()
   "Focus the window to the left."
