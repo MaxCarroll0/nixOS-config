@@ -34,6 +34,18 @@ in
     home.sessionVariables.EDITOR = "emacs";
 
     home.packages = [
+      pkgs.fd
+      pkgs.fswatch
+      (pkgs.writeShellApplication {
+        name = "liana-window";
+        runtimeInputs = with pkgs; [
+          coreutils
+          gnugrep
+          jq
+          libnotify
+        ];
+        text = builtins.readFile ../pkgs/liana-window.sh;
+      })
       (pkgs.aspellWithDicts (d: [
         d.en
         d.en-computers
@@ -52,7 +64,8 @@ in
         ${pkgs.coreutils}/bin/tail --pid="$1" -f /dev/null
         exec /home/max/.nix-profile/bin/emacs
       '')
-    ];
+    ]
+    ++ lib.optional pkgs.stdenv.hostPlatform.isx86_64 (pkgs-unstable.callPackage ../pkgs/org-semantic { });
 
     # config.org documents the daemon as systemd-managed and restarts it with
     # `systemctl --user restart emacs.service`, which needs this unit to exist.
@@ -100,6 +113,41 @@ in
                   neocaml
                   epkgs.meow
                   epkgs.yasnippet
+                ];
+              };
+              vulpea-graph-ui = epkgs.trivialBuild {
+                pname = "vulpea-graph-ui";
+                version = "0-unstable-2026-07-16";
+                src = pkgs.fetchFromGitHub {
+                  owner = "Arenile";
+                  repo = "vulpea-graph-ui";
+                  rev = "3fc3fcb2e74839267ea87502db064721769de9bf";
+                  hash = "sha256-pyRFX61pwnPcRsK8iVssxlLE5oZtT9cESkqMXuUxmDM=";
+                };
+                patches = [ ../patches/vulpea-graph-liana.patch ];
+                packageRequires = with epkgs; [
+                  simple-httpd
+                  vulpea
+                  websocket
+                ];
+                postInstall = ''
+                  cp -r assets $out/share/emacs/site-lisp/
+                '';
+              };
+              liana = epkgs.trivialBuild {
+                pname = "liana";
+                version = "1";
+                src = ../emacs/liana;
+                packageRequires = with epkgs; [
+                  consult-vulpea
+                  org-ql
+                  org-semantic
+                  org-super-agenda
+                  org-transclusion
+                  org-wc
+                  transient
+                  vulpea
+                  vulpea-graph-ui
                 ];
               };
               codeium = epkgs.trivialBuild {
@@ -202,19 +250,20 @@ in
               wgrep
               company-auctex
               reason-mode
-              org-roam
-              consult-org-roam
+              vulpea
+              consult-vulpea
+              vulpea-graph-ui
+              org-semantic
+              liana
               org-ql
               org-super-agenda
-              git-auto-commit-mode
               org-wc
               org-transclusion
               citar
-              citar-org-roam
+              citar-vulpea
               org-noter
               pdf-tools
               org-remark
-              org-roam-ui
             ];
         }
       );

@@ -1,0 +1,239 @@
+;;; liana-review.el --- Inbox, evening review and note health -*- lexical-binding: t; -*-
+
+(require 'liana-note)
+(require 'liana-capture)
+(require 'transient)
+
+(declare-function org-ql-search "org-ql-search")
+(declare-function org-ql-select "org-ql")
+(declare-function org-read-date "org")
+(declare-function liana-sync "liana-sync")
+(declare-function liana-search-meaning "liana-explore")
+
+;;; Inbox
+
+(defun liana--inbox-files ()
+  (cons (liana-tasks-file)
+        (directory-files (liana-daily-directory) t "\\.org\\'")))
+
+(defun liana-inbox ()
+  "Everything unfiled, grouped by class."
+  (interactive)
+  (require 'org-ql-search)
+  (org-ql-search (liana--inbox-files)
+    '(and (or (tags "fleeting") (tags "literature") (tags "task"))
+          (not (property "LIANA_PROCESSED"))
+          (not (done)))
+    :sort '(date)
+    :super-groups '((:name "Fleeting"   :tag "fleeting")
+                    (:name "Literature" :tag "literature")
+                    (:name "Tasks"      :tag "task"))))
+
+;;; Acting on one entry
+
+(defun liana--heading-body ()
+  (save-excursion
+    (org-back-to-heading t)
+    (let ((end (save-excursion (org-end-of-subtree t t) (point))))
+      (org-end-of-meta-data)
+      (string-trim (buffer-substring-no-properties (min (point) end) end)))))
+
+(defun liana--remove-subtree ()
+  (org-back-to-heading t)
+  (delete-region (point) (save-excursion (org-end-of-subtree t t) (point)))
+  (save-buffer))
+
+(defun liana--check-promotable ()
+  (org-back-to-heading t)
+  (when (member (liana-note-class) liana-unpromotable-classes)
+    (user-error "A %s entry stays where it is; make a new note from it instead"
+                (liana-note-class))))
+
+(defun liana-promote ()
+  "Move the entry at point into its own final note, keeping its ID."
+  (interactive)
+  (liana--check-promotable)
+  (let* ((title (org-get-heading t t t t))
+         (source buffer-file-name)
+         (id (or (org-id-get) (org-id-new)))
+         (created (org-entry-get (point) "CREATED"))
+         (tags (seq-difference (org-get-tags nil t) liana-tagged-classes))
+         (body (liana--heading-body))
+         (file (liana--file-for title)))
+    (liana-write-new-file
+     file (liana-note-text id "final" title :created created :tags tags :body body))
+    (liana--remove-subtree)
+    (vulpea-db-update-file source)
+    (org-id-add-location id file)
+    (vulpea-db-update-file file)
+    (liana-visit id)))
+
+(defun liana-route-to-task ()
+  "Move the entry at point to the task list."
+  (interactive)
+  (liana--check-promotable)
+  (liana-set-class "task")
+  (org-todo "TODO")
+  (org-id-get-create)
+  (let ((text (buffer-substring-no-properties
+               (point) (save-excursion (org-end-of-subtree t t) (point))))
+        (source buffer-file-name))
+    (with-current-buffer (find-file-noselect (liana-tasks-file))
+      (save-excursion
+        (goto-char (point-max))
+        (unless (bolp) (insert "\n"))
+        (org-paste-subtree 1 text)
+        (save-buffer)))
+    (liana--remove-subtree)
+    (vulpea-db-update-file source)
+    (vulpea-db-update-file (liana-tasks-file))))
+
+(defun liana-mark-processed ()
+  "Keep the entry at point as history and drop it from the inbox."
+  (interactive)
+  (org-back-to-heading t)
+  (org-entry-put (point) "LIANA_PROCESSED" "t")
+  (save-buffer))
+
+(defun liana-discard ()
+  (interactive)
+  (when (yes-or-no-p "discard subtree? ")
+    (liana--remove-subtree)))
+
+(defun liana-archive-scratch ()
+  "Archive every scratch entry in the current daily note."
+  (save-excursion
+    (goto-char (point-min))
+    (while (outline-next-heading)
+      (when (and (equal "scratch" (liana-note-class))
+                 (not (member org-archive-tag (org-get-tags nil t))))
+        (org-toggle-tag org-archive-tag 'on)
+        (org-entry-put (point) "LIANA_PROCESSED" "t")))
+    (when (buffer-modified-p) (save-buffer))))
+
+;;; The walk
+
+(defun liana--review-goto (classes)
+  (goto-char (point-min))
+  (catch 'found
+    (while (outline-next-heading)
+      (when (and (member (liana-note-class) classes)
+                 (not (org-entry-get (point) "LIANA_PROCESSED")))
+        (org-fold-show-subtree)
+        (throw 'found t)))))
+
+(defun liana--review-goto-next ()
+  "Go to the next unsorted entry, ending on the scratchpad."
+  (or (liana--review-goto '("fleeting" "literature"))
+      (liana--review-goto '("scratch"))
+      (progn (message "Liana: nothing left to review") nil)))
+
+(defun liana-review-next () (interactive) (org-next-visible-heading 1))
+(defun liana-review-prev () (interactive) (org-previous-visible-heading 1))
+(defun liana-review-line-down () (interactive) (forward-line 1))
+(defun liana-review-line-up () (interactive) (forward-line -1))
+
+(defmacro liana--define-review-step (name &rest body)
+  (declare (indent 1))
+  `(defun ,name ()
+     (interactive)
+     (save-window-excursion ,@body)
+     (liana--review-goto-next)))
+
+(liana--define-review-step liana-review-promote (liana-promote))
+(liana--define-review-step liana-review-route (liana-route-to-task))
+(liana--define-review-step liana-review-archive (liana-mark-processed))
+(liana--define-review-step liana-review-discard (liana-discard))
+
+(defun liana-review-from-scratch ()
+  (interactive)
+  (save-excursion (call-interactively #'liana-new-from-scratch))
+  (forward-line 1))
+
+(defun liana-review-finish ()
+  "Finish the review and archive the day's scratchpad."
+  (interactive)
+  (liana-archive-scratch)
+  (message "Liana: review finished"))
+
+(transient-define-prefix liana-review-menu ()
+  "Liana daily review."
+  [["Move"
+    ("n" "next" liana-review-next :transient t)
+    ("N" "prev" liana-review-prev :transient t)
+    ("j" "line down" liana-review-line-down :transient t)
+    ("J" "line up" liana-review-line-up :transient t)]
+   ["Act"
+    ("p" "promote -> final" liana-review-promote :transient t)
+    ("r" "route -> task"    liana-review-route :transient t)
+    ("a" "keep (archive)"   liana-review-archive :transient t)
+    ("k" "discard"          liana-review-discard :transient t)]
+   ["Scratch"
+    ("c" "new note from line" liana-review-from-scratch :transient t)]
+   ["Surface"
+    ("s" "surface related" liana-search-meaning :transient t)]]
+  [("q" "finish, archive scratch" liana-review-finish)
+   ("Q" "leave unfinished" transient-quit-one)])
+
+(defun liana-review (&optional time)
+  "Review today's notes; with a prefix argument, choose the day."
+  (interactive (list (and current-prefix-arg (org-read-date nil t))))
+  (liana-sync)
+  (delete-other-windows)
+  (find-file (liana-daily-file time))
+  (widen)
+  (liana--review-goto-next)
+  (save-selected-window (liana-inbox))
+  (liana-review-menu))
+
+;;; Dashboard
+
+(defvar liana-fleeting-stale-days 3)
+
+(defun liana--days-since (timestamp)
+  (when timestamp
+    (/ (float-time (time-subtract nil (org-time-string-to-time timestamp))) 86400.0)))
+
+(defun liana--stale-fleeting ()
+  (delq nil
+        (org-ql-select (liana--inbox-files)
+          '(and (tags "fleeting") (not (property "LIANA_PROCESSED")) (property "CREATED"))
+          :action (lambda ()
+                    (let ((days (liana--days-since (org-entry-get (point) "CREATED"))))
+                      (when (> days liana-fleeting-stale-days)
+                        (format "%s (%dd)" (org-get-heading t t t t) (floor days))))))))
+
+(defun liana-linkless-finals ()
+  "Final notes that link to no other note."
+  (vulpea-db-query
+   (lambda (note)
+     (and (equal "final" (liana-class-of note))
+          (not (seq-some (lambda (link)
+                           (member (plist-get link :type) (cons "id" liana-link-kinds)))
+                         (vulpea-note-links note)))))))
+
+(defun liana-dashboard ()
+  (interactive)
+  (require 'org-ql)
+  (cl-flet ((count (query) (length (org-ql-select (liana--inbox-files) query))))
+    (let ((lines
+           (append
+            (list "#+title: Liana Dashboard\n" "* Inbox"
+                  (format "- Fleeting: %d" (count '(and (tags "fleeting") (not (property "LIANA_PROCESSED")))))
+                  (format "- Literature: %d" (count '(and (tags "literature") (not (property "LIANA_PROCESSED")))))
+                  (format "- Tasks: %d" (count '(and (tags "task") (not (done)))))
+                  "\n* Stale fleeting")
+            (mapcar (lambda (line) (concat "- " line)) (liana--stale-fleeting))
+            (list "\n* Smells (final, no links)")
+            (mapcar (lambda (note) (concat "- " (liana-link-string "id" note)))
+                    (liana-linkless-finals)))))
+      (with-current-buffer (get-buffer-create "*Liana Dashboard*")
+        (let ((inhibit-read-only t))
+          (erase-buffer)
+          (org-mode)
+          (insert (string-join lines "\n") "\n"))
+        (goto-char (point-min))
+        (pop-to-buffer (current-buffer))))))
+
+(provide 'liana-review)
+;;; liana-review.el ends here

@@ -55,7 +55,7 @@ index 8cc64ca..c5c747c 100644
 +            screenState.dashboard = true;
 +
 +        if (inBottomPanel(panels.utilities, x, y, true))
-+            screenState.utilities = true;
++            screenState.sidebar = true;
 +    }
 +
      function onWheel(event: WheelEvent): void {

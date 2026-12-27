@@ -90,6 +90,8 @@ let
     hl.env("QT_QPA_PLATFORMTHEME", "gtk3")
     hl.animation({ leaf = "workspaces", enabled = true, speed = 5, bezier = "standard", style = "slidevert" })
     hl.window_rule({ match = { class = "org.kde.ksshaskpass" }, float = true, center = true, pin = true, stay_focused = true })
+    hl.window_rule({ match = { class = "^(emacs)$", title = "^(liana-note)$" }, float = true, center = true, size = "(monitor_w*0.5) (monitor_h*0.45)" })
+    hl.window_rule({ match = { class = "^(liana-chat)$" }, float = true, center = true, size = "(monitor_w*0.55) (monitor_h*0.75)" })
     hl.window_rule({ match = { class = "kitty" }, focus_on_activate = false })
     hl.window_rule({ match = { class = ".*" }, suppress_event = "maximize" })
 
@@ -240,6 +242,7 @@ let
   escape = hyprKey "SUPER CTRL ALT";
 
   shell = name: "hl.dsp.global(${luaStr "caelestia:${name}"})";
+  liana = kind: "hl.dsp.exec_cmd(${luaStr "liana-window ${kind}"})";
   shellKey =
     mods: key: name: desc:
     hyprKey mods key (shell name) desc;
@@ -409,7 +412,10 @@ in
           // {
             checkpoint = false;
           };
-        sidebar = shellKey "SUPER" "n" "sidebar" "notifications and quick settings";
+        sidebar = shellKey "SUPER" "i" "sidebar" "notifications and quick settings";
+        liana-note = typing (hyprKey "SUPER" "n" (liana "note") "fleeting note");
+        liana-scratch = typing (hyprKey "SUPER SHIFT" "n" (liana "scratch") "scratchpad for today");
+        liana-chat = typing (hyprKey "SUPER" "c" (liana "chat") "brainstorm with Claude");
         clear-notifications = lockedKey "CTRL ALT" "c" (shell "clearNotifs") "clear notifications";
       }
       // grouped "session" {
@@ -434,7 +440,10 @@ in
       // grouped "shell" {
         kp-keybinds = hyprKey "" "slash" (shell "keybinds") "keybind reference";
         kp-dashboard = hyprKey "" "d" (shell "dashboard") "dashboard";
-        kp-sidebar = hyprKey "" "n" (shell "sidebar") "notifications and quick settings";
+        kp-sidebar = hyprKey "" "i" (shell "sidebar") "notifications and quick settings";
+        kp-liana-note = typing (hyprKey "" "n" (liana "note") "fleeting note");
+        kp-liana-scratch = typing (hyprKey "SHIFT" "n" (liana "scratch") "scratchpad for today");
+        kp-liana-chat = typing (hyprKey "" "c" (liana "chat") "brainstorm with Claude");
       }
       // grouped "edit" {
         kp-close = sub "c" (wmCall "quit()") "quit the app, emacs frames only close" // {

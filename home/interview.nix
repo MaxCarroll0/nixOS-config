@@ -226,10 +226,16 @@ in
       active = [
         { class = "^emacs$"; }
         { class = "^interview%-claude$"; }
+        { class = "^liana%-chat$"; }
       ];
       paused = [
         { class = "^interview%-tutor$"; }
         { class = "^interview%-tutor%-emacs$"; }
+        {
+          class = "^emacs$";
+          title = "^liana%-note$";
+        }
+        { class = "^liana%-chat$"; }
       ];
     };
     actions = [

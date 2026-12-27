@@ -1,0 +1,55 @@
+# liana-window: open a Liana note window or a brainstorm with Claude, telling Emacs which window it was opened over.
+usage() {
+  echo "usage: liana-window note|scratch|chat [--resume SESSION]" >&2
+  exit 2
+}
+
+notes=$HOME/org/roam
+kind=${1:-}
+window=$(hyprctl -j activewindow 2>/dev/null |
+  jq -c '{class: (.class // ""), title: (.title // ""), workspace: (.workspace.name // "")}' |
+  base64 -w0) || window=
+
+elisp() { timeout "$1" emacsclient --eval "$2" 2>&1; }
+
+need_emacs() {
+  systemctl --user start emacs.service || true
+  for _ in $(seq 20); do
+    elisp 3 "(featurep 'liana)" | grep -qx t && return
+    sleep 0.5
+  done
+  notify-send --urgency=critical "Liana" "Emacs is not answering, so the note window did not open."
+  exit 1
+}
+
+open_note() {
+  need_emacs
+  if ! answer=$(elisp 10 "(liana-open-window \"$1\" \"$window\")"); then
+    notify-send --urgency=critical "Liana" "The note window did not open: $answer"
+    exit 1
+  fi
+}
+
+chat() {
+  if [ "${1:-}" = --resume ]; then
+    [ $# -eq 2 ] || usage
+    set -- --resume "$2"
+  else
+    [ $# -eq 0 ] || usage
+    prompt=$(elisp 3 "(liana-chat-prompt \"$window\")" | tr -d '"' | base64 -d 2>/dev/null) || prompt=
+    if [ -n "$prompt" ]; then
+      set -- --append-system-prompt "$prompt"
+    fi
+  fi
+  exec uwsm app -- kitty --class liana-chat --title brainstorm --directory "$notes" claude "$@"
+}
+
+case $kind in
+note) open_note fleeting ;;
+scratch) open_note scratch ;;
+chat)
+  shift
+  chat "$@"
+  ;;
+*) usage ;;
+esac
