@@ -674,30 +674,40 @@ index 1c7fbdb..aaa7470 100644
 +    }
  }
 diff --git a/modules/bar/components/StatusIcons.qml b/modules/bar/components/StatusIcons.qml
-index 7927bfd..5fb873c 100644
+index 7927bfd..2da6285 100644
 --- a/modules/bar/components/StatusIcons.qml
 +++ b/modules/bar/components/StatusIcons.qml
-@@ -42,9 +42,6 @@ StyledRect {
+@@ -42,8 +42,9 @@ StyledRect {
          return false;
      }
  
 -    color: Colours.tPalette.m3surfaceContainer
--    radius: Tokens.rounding.full
--
+     radius: Tokens.rounding.full
++    border.width: 1
++    border.color: Colours.palette.m3outlineVariant
+ 
      clip: true
      implicitWidth: Tokens.sizes.bar.innerWidth
-     implicitHeight: iconColumn.implicitHeight + Tokens.padding.medium * 2
 diff --git a/modules/bar/components/workspaces/Workspaces.qml b/modules/bar/components/workspaces/Workspaces.qml
-index e26c167..1ca131b 100644
+index e26c167..1fc6bad 100644
 --- a/modules/bar/components/workspaces/Workspaces.qml
 +++ b/modules/bar/components/workspaces/Workspaces.qml
-@@ -80,9 +80,6 @@ ClipRect {
+@@ -80,9 +80,17 @@ ClipRect {
      implicitWidth: Tokens.sizes.bar.innerWidth
      implicitHeight: workspaces.layoutHeight + workspaces.anchors.margins * 2 + aboveCue.height + belowCue.height
  
 -    color: Colours.tPalette.m3surfaceContainer
--    radius: Tokens.rounding.full
--
++    color: "transparent"
+     radius: Tokens.rounding.full
+ 
++    StyledRect {
++        anchors.fill: parent
++        z: 1
++        radius: root.radius
++        border.width: 1
++        border.color: Colours.palette.m3outlineVariant
++    }
++
      Item {
          anchors.left: parent.left
          anchors.right: parent.right
@@ -3026,10 +3036,28 @@ index 8c7a8b1..d4fc53a 100644
                      Timer {
                          id: copyTimer
 diff --git a/modules/sidebar/NotifDock.qml b/modules/sidebar/NotifDock.qml
-index 8f013f8..a1dc46d 100644
+index 8f013f8..48e91b2 100644
 --- a/modules/sidebar/NotifDock.qml
 +++ b/modules/sidebar/NotifDock.qml
-@@ -182,18 +182,10 @@ Item {
+@@ -158,16 +158,7 @@ Item {
+                 return;
+             }
+ 
+-            const appName = first.appName;
+-            let cleared = 0;
+-            for (const n of Notifs.notClosed.filter(n => n.appName === appName)) {
+-                n.close();
+-                cleared++;
+-                if (cleared > 30) {
+-                    interval = 5;
+-                    return;
+-                }
+-            }
++            Notifs.closeMany(Notifs.notClosed.filter(n => n.appName === first.appName));
+         }
+     }
+ 
+@@ -182,18 +173,10 @@ Item {
          active: opacity > 0
  
          sourceComponent: IconButton {
@@ -3049,28 +3077,37 @@ index 8f013f8..a1dc46d 100644
          }
  
          Behavior on scale {
+diff --git a/modules/sidebar/NotifDockList.qml b/modules/sidebar/NotifDockList.qml
+index f4906b8..61d92a9 100644
+--- a/modules/sidebar/NotifDockList.qml
++++ b/modules/sidebar/NotifDockList.qml
+@@ -111,8 +111,7 @@ LazyListView {
+                         return;
+                     }
+ 
+-                    for (const n of notifs.slice(0, 30))
+-                        n.close();
++                    Notifs.closeMany(notifs);
+                 }
+             }
+ 
 diff --git a/modules/sidebar/NotifGroup.qml b/modules/sidebar/NotifGroup.qml
-index b2ac4ab..69262f6 100644
+index b2ac4ab..7ade690 100644
 --- a/modules/sidebar/NotifGroup.qml
 +++ b/modules/sidebar/NotifGroup.qml
-@@ -57,8 +57,14 @@ StyledRect {
+@@ -57,8 +57,10 @@ StyledRect {
      implicitHeight: nonAnimHeight
  
      clip: true
--    radius: Tokens.rounding.large
--    color: Colours.layer(Colours.palette.m3surfaceContainer, 2)
 +
-+    Rule {
-+        anchors.left: parent.left
-+        anchors.top: parent.top
-+        anchors.bottom: parent.bottom
-+        implicitWidth: 2
-+        color: root.urgency === NotificationUrgency.Critical ? Colours.palette.m3error : root.urgency === NotificationUrgency.Low ? Colours.palette.m3outlineVariant : Colours.palette.m3primary
-+    }
+     radius: Tokens.rounding.large
+-    color: Colours.layer(Colours.palette.m3surfaceContainer, 2)
++    border.width: 1
++    border.color: root.urgency === NotificationUrgency.Critical ? Colours.palette.m3error : Colours.palette.m3outlineVariant
  
      Behavior on implicitHeight {
          Anim {}
-@@ -102,7 +108,7 @@ StyledRect {
+@@ -102,7 +104,7 @@ StyledRect {
                  ColouredIcon {
                      implicitSize: Math.round(TokenConfig.sizes.notifs.image * 0.6)
                      source: Quickshell.iconPath(root.appIcon)
@@ -3079,7 +3116,7 @@ index b2ac4ab..69262f6 100644
                      layer.enabled: root.appIcon.endsWith("symbolic")
                  }
              }
-@@ -112,15 +118,14 @@ StyledRect {
+@@ -112,15 +114,14 @@ StyledRect {
  
                  MaterialIcon {
                      text: Icons.getNotifIcon(root.activeNotifs[0]?.summary, root.urgency)
@@ -3097,7 +3134,7 @@ index b2ac4ab..69262f6 100644
  
                  Loader {
                      asynchronous: true
-@@ -140,14 +145,14 @@ StyledRect {
+@@ -140,14 +141,14 @@ StyledRect {
                      implicitWidth: Tokens.sizes.notifs.badge
                      implicitHeight: Tokens.sizes.notifs.badge
  
@@ -3114,7 +3151,7 @@ index b2ac4ab..69262f6 100644
                          layer.enabled: root.appIcon.endsWith("symbolic")
                      }
                  }
-@@ -190,11 +195,10 @@ StyledRect {
+@@ -190,11 +191,10 @@ StyledRect {
                      implicitWidth: expandBtn.implicitWidth + Tokens.padding.large
                      implicitHeight: groupCount.implicitHeight + Tokens.padding.extraSmall
  
@@ -3128,7 +3165,7 @@ index b2ac4ab..69262f6 100644
                          onClicked: root.toggleExpand(!root.expanded)
                      }
  
-@@ -210,14 +214,14 @@ StyledRect {
+@@ -210,14 +210,14 @@ StyledRect {
                              Layout.leftMargin: Tokens.padding.extraSmall / 2
                              animate: true
                              text: root.notifCount
@@ -3542,3 +3579,71 @@ index a3e039e..ac11c8e 100644
  
                  Buttons {
                      id: buttons
+diff --git a/services/Notifs.qml b/services/Notifs.qml
+index cc17da2..5bb5b66 100644
+--- a/services/Notifs.qml
++++ b/services/Notifs.qml
+@@ -38,6 +38,18 @@ Singleton {
+         return true;
+     }
+ 
++    function closeMany(notifs: var): void {
++        const unlocked = new Set(notifs.filter(n => n.locks.size === 0));
++        list = list.filter(n => !unlocked.has(n));
++        for (const n of notifs) {
++            n.closed = true;
++            if (unlocked.has(n)) {
++                n.notification?.dismiss();
++                n.destroy();
++            }
++        }
++    }
++
+     onListChanged: {
+         if (loaded)
+             saveTimer.restart();
+@@ -105,8 +117,7 @@ Singleton {
+         printErrors: false
+         path: `${Paths.state}/notifs.json`
+         onLoaded: {
+-            const data = JSON.parse(text());
+-            for (const notif of data) {
++            const loadedNotifs = JSON.parse(text()).map(notif => {
+                 const properties = Object.assign({}, notif);
+ 
+                 // Backwards compatibility for old notifications
+@@ -114,9 +125,9 @@ Singleton {
+                     properties.notificationId = properties.id;
+ 
+                 delete properties.id;
+-                root.list.push(notifComp.createObject(root, properties));
+-            }
+-            root.list.sort((a, b) => b.time - a.time);
++                return notifComp.createObject(root, properties);
++            });
++            root.list = [...root.list, ...loadedNotifs].sort((a, b) => b.time - a.time);
+             root.loaded = true;
+         }
+         onLoadFailed: err => {
+@@ -132,10 +143,7 @@ Singleton {
+         // qmllint enable unresolved-type
+         name: "clearNotifs"
+         description: "Clear all notifications"
+-        onPressed: {
+-            for (const notif of root.list.slice())
+-                notif.close();
+-        }
++        onPressed: root.closeMany(root.list.slice())
+     }
+ 
+     // qmllint disable unresolved-type
+@@ -150,8 +158,7 @@ Singleton {
+ 
+     IpcHandler {
+         function clear(): void {
+-            for (const notif of root.list.slice())
+-                notif.close();
++            root.closeMany(root.list.slice());
+         }
+ 
+         function isDndEnabled(): bool {

@@ -6,7 +6,7 @@ diff -ru a/plugin/src/Caelestia/Config/appearanceconfig.hpp b/plugin/src/Caelest
      CONFIG_NODE(AppearanceRounding, settings::ObjectNode)
  
 -    CONFIG_PROPERTY(qreal, scale, 1)
-+    CONFIG_PROPERTY(qreal, scale, 0.1)
++    CONFIG_PROPERTY(qreal, scale, 0.6)
  
      Q_PROPERTY(int extraSmall READ extraSmall NOTIFY valuesChanged)
      Q_PROPERTY(int small READ small NOTIFY valuesChanged)
@@ -73,8 +73,8 @@ diff -ru a/plugin/src/Caelestia/Config/borderconfig.hpp b/plugin/src/Caelestia/C
      CONFIG_PROPERTY(int, thickness, 10)
 -    CONFIG_PROPERTY(int, rounding, 25)
 -    CONFIG_PROPERTY(int, smoothing, 20)
-+    CONFIG_PROPERTY(int, rounding, 4)
-+    CONFIG_PROPERTY(int, smoothing, 4)
++    CONFIG_PROPERTY(int, rounding, 14)
++    CONFIG_PROPERTY(int, smoothing, 12)
  
      Q_PROPERTY(int minThickness READ minThickness CONSTANT)
      Q_PROPERTY(int clampedThickness READ clampedThickness NOTIFY thicknessChanged)
@@ -86,7 +86,7 @@ diff -ru a/plugin/src/Caelestia/Config/tokens.hpp b/plugin/src/Caelestia/Config/
      CONFIG_PROPERTY(int, extraLargeIncreased, 32)
      CONFIG_PROPERTY(int, extraExtraLarge, 48)
 -    CONFIG_PROPERTY(int, full, std::numeric_limits<int>::max())
-+    CONFIG_PROPERTY(int, full, 2)
++    CONFIG_PROPERTY(int, full, 14)
  };
  
  class SpacingTokens : public settings::ObjectNode {

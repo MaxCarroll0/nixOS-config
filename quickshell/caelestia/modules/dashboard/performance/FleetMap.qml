@@ -1264,7 +1264,7 @@ Item {
                 return;
             const n = lane.normal;
             const length = Math.max(1e-6, Math.hypot(n.x, n.y));
-            ctx.font = `10px "${Tokens.font.mono.small.family}"`;
+            ctx.font = "10px sans-serif";
             if (Math.abs(n.x / length) > 0.6) {
                 ctx.textAlign = n.x > 0 ? "left" : "right";
                 ctx.textBaseline = "middle";
@@ -1307,7 +1307,7 @@ Item {
             ctx.restore();
 
             const text = sheath.tunnel.server || sheath.tunnel.iface;
-            ctx.font = `bold 11px "${Tokens.font.mono.small.family}"`;
+            ctx.font = "bold 11px sans-serif";
             ctx.textAlign = "left";
             ctx.textBaseline = "middle";
             const x = left + sheath.width + 6;
@@ -1446,14 +1446,14 @@ Item {
                 ctx.fill();
                 ctx.restore();
             }
-            ctx.fillStyle = Colours.palette.m3surface;
+            ctx.fillStyle = Colours.palette.m3surfaceContainerHighest;
             ctx.strokeStyle = hovered ? Colours.palette.m3onSurface : Colours.palette.m3outline;
             ctx.lineWidth = 1;
             ctx.beginPath();
-            ctx.rect(at.x - badge.width / 2, at.y - 8, badge.width, 16);
+            ctx.roundedRect(at.x - badge.width / 2, at.y - 8, badge.width, 16, 8, 8);
             ctx.fill();
             ctx.stroke();
-            ctx.font = `bold 10px "${Tokens.font.mono.small.family}"`;
+            ctx.font = "bold 10px sans-serif";
             ctx.fillStyle = Colours.palette.m3onSurface;
             ctx.textAlign = "center";
             ctx.textBaseline = "middle";
@@ -1520,13 +1520,13 @@ Item {
                 return;
             ctx.globalAlpha = alpha;
             ctx.beginPath();
-            ctx.rect(box.x, box.y, box.width, root.boxHeights[name] ?? box.height);
-            ctx.fillStyle = Qt.alpha(Colours.palette.m3surface, 0.85);
+            ctx.roundedRect(box.x, box.y, box.width, root.boxHeights[name] ?? box.height, 5, 5);
+            ctx.fillStyle = Qt.alpha(Colours.palette.m3surfaceContainerHighest, 0.85);
             ctx.fill();
             ctx.strokeStyle = Qt.alpha(Colours.palette.m3outline, 0.6);
             ctx.lineWidth = 1;
             ctx.stroke();
-            ctx.font = `bold 10px "${Tokens.font.mono.small.family}"`;
+            ctx.font = "bold 10px sans-serif";
             ctx.textAlign = "left";
             ctx.textBaseline = "middle";
             ctx.fillStyle = Colours.palette.m3onSurfaceVariant;
@@ -1647,6 +1647,7 @@ Item {
             y: node.host ? centre.y + root.bloomExtent + 2 : centre.y + 8
             implicitWidth: column.implicitWidth + 12
             implicitHeight: column.implicitHeight + 4
+            radius: 6
             color: Qt.alpha(Colours.palette.m3surface, 0.9)
 
             ColumnLayout {

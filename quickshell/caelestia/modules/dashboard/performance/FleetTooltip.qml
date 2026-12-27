@@ -5,7 +5,7 @@ import Caelestia.Config
 import qs.components
 import qs.services
 
-Card {
+StyledRect {
     id: root
 
     property var lines: []
@@ -22,6 +22,8 @@ Card {
     y: at.y + 14 + height > boundsHeight ? Math.max(0, at.y - 10 - height) : at.y + 14
     implicitWidth: column.implicitWidth + Tokens.padding.medium * 2
     implicitHeight: column.implicitHeight + Tokens.padding.small * 2
+    radius: Tokens.rounding.small
+    color: Colours.palette.m3surfaceContainerHighest
 
     Column {
         id: column
@@ -56,6 +58,7 @@ Card {
                             visible: cell.marked
                             implicitWidth: 8
                             implicitHeight: 8
+                            radius: 2
                             color: cell.modelData[1] || "transparent"
                         }
 
