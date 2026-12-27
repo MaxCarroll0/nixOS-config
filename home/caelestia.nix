@@ -102,10 +102,10 @@ let
           postPatch = (old.postPatch or "") + ''
             cp -r --no-preserve=mode ${../quickshell/caelestia}/. .
             cp --no-preserve=mode ${fleetFacts} modules/dashboard/performance/FleetFacts.qml
+            cp -r --no-preserve=mode ${pkgs.catppuccin-sddm}/share/sddm/themes/catppuccin-mocha-mauve/{icons,backgrounds} assets/
             sed -i 's/^        Weather.reload();/&\n        WallpaperClasses.refresh();\n        DiskSnapshot.prepare();/' shell.qml
             sed -i 's/flickableDirection: Flickable.HorizontalFlick/&\n            interactive: false/' modules/dashboard/Content.qml
             sed -i 's/screenState.launcher || screenState.session ? WlrKeyboardFocus.OnDemand/screenState.launcher || screenState.session || screenState.dashboard ? WlrKeyboardFocus.OnDemand/' modules/drawers/ContentWindow.qml
-            . ${./caelestia-lock-palette.sh}
           '';
         }
       );
