@@ -13,6 +13,8 @@ StyledRect {
     property point at
     property real boundsWidth
     property real boundsHeight
+    readonly property real maxTextWidth: 280
+    readonly property var rows: lines.map(line => Array.isArray(line[0]) ? line : [line])
 
     visible: lines.length > 0
     z: 10
@@ -30,7 +32,7 @@ StyledRect {
         spacing: 1
 
         Repeater {
-            model: root.lines
+            model: root.rows
 
             delegate: Row {
                 id: line
@@ -38,21 +40,46 @@ StyledRect {
                 required property var modelData
                 required property int index
 
-                spacing: 6
+                spacing: 12
 
-                Rectangle {
-                    anchors.verticalCenter: parent.verticalCenter
-                    visible: !!line.modelData[1]
-                    implicitWidth: 8
-                    implicitHeight: 8
-                    radius: 2
-                    color: line.modelData[1] || "transparent"
-                }
+                Repeater {
+                    model: line.modelData
 
-                StyledText {
-                    text: line.modelData[0]
-                    font: line.index === 0 ? Tokens.font.body.medium : Tokens.font.body.small
-                    color: line.index === 0 ? Colours.palette.m3onSurface : Colours.palette.m3onSurfaceVariant
+                    delegate: Row {
+                        id: cell
+
+                        required property var modelData
+                        readonly property bool marked: !!modelData[1]
+
+                        spacing: 6
+
+                        Rectangle {
+                            y: (metrics.height - height) / 2
+                            visible: cell.marked
+                            implicitWidth: 8
+                            implicitHeight: 8
+                            radius: 2
+                            color: cell.modelData[1] || "transparent"
+                        }
+
+                        StyledText {
+                            id: label
+
+                            width: Math.min(implicitWidth, root.maxTextWidth - (cell.marked ? 14 : 0))
+                            text: cell.modelData[0]
+                            font: line.index === 0 ? Tokens.font.body.medium : Tokens.font.body.small
+                            color: line.index === 0 ? Colours.palette.m3onSurface : Colours.palette.m3onSurfaceVariant
+                            wrapMode: Text.Wrap
+                            maximumLineCount: 2
+                            elide: Text.ElideRight
+                        }
+
+                        FontMetrics {
+                            id: metrics
+
+                            font: label.font
+                        }
+                    }
                 }
             }
         }

@@ -327,13 +327,21 @@ Item {
         return sleep;
     }
 
+    function requestText(reason: string): string {
+        return /^\S*\bbash -c source \S*\/\.claude\/shell-snapshots/.test(reason) ? "Claude shell command" : reason;
+    }
+
+    function heldText(held: var): string {
+        return Array.from(new Set(held.map(detail => detail.replace(/^Load [\d.]+ > threshold ([\d.]+)$/, "load over $1")))).join(", ");
+    }
+
     function wokeText(name: string): string {
         const entry = root.sleep[name];
         if (!entry?.since)
             return "";
         const request = entry.request;
         if (request && request.at > entry.since - root.wakeWindow && request.at < entry.since + 30)
-            return `woken ${root.stamp(entry.since)} by ${request.by}: ${request.reason}`;
+            return `woken ${root.stamp(entry.since)} by ${request.by}: ${root.requestText(request.reason)}`;
         return entry.source ? `woke ${root.stamp(entry.since)}: ${entry.source}` : "";
     }
 
@@ -354,7 +362,7 @@ Item {
             const left = entry.at - root.now;
             return left > 60 ? `sleeps ${root.stamp(entry.at)} (in ${Math.ceil(left / 60)}m)` : "sleeping soon";
         }
-        return entry.held.length ? `awake: ${entry.held.join(", ")}` : "awake";
+        return entry.held.length ? `awake: ${root.heldText(entry.held)}` : "awake";
     }
 
     function wakeState(name: string, up: bool): string {

@@ -1032,49 +1032,53 @@ Item {
             return [[`${a} ⇄ ${b}${item.device ? ` ${item.device}` : ""}`, ""], [path, root.colours[state]], [`${a} → ${b}  ${root.nowAndAverage(now.ab, item.ab, fleet.rate)}`, primary], [`${b} → ${a}  ${root.nowAndAverage(now.ba, item.ba, fleet.rate)}`, tertiary], [window, ""]];
         }
         const name = item.name;
+        const reading = (now, average) => root.fresh && isFinite(now) ? now : average;
         let sent = 0;
         let received = 0;
         for (const edge of root.slice.edges) {
+            const now = root.current.edges[edge.key];
+            const ab = reading(now?.ab ?? 0, edge.ab);
+            const ba = reading(now?.ba ?? 0, edge.ba);
             if (edge.a === name) {
-                sent += edge.ab;
-                received += edge.ba;
+                sent += ab;
+                received += ba;
             } else if (edge.b === name) {
-                sent += edge.ba;
-                received += edge.ab;
+                sent += ba;
+                received += ab;
             }
         }
         const lines = [[fleet.displayName(name), ""]];
         if (!item.host && item.os)
             lines.push([item.os, ""]);
-        lines.push([item.up > 0 ? `online ${fleet.percent(item.up)} of last ${fleet.span(fleet.smoothing)}` : `offline for last ${fleet.span(fleet.smoothing)}`, item.up > 0 ? "" : root.colours.offline]);
+        if (!(item.up > 0))
+            lines.push([`offline for last ${fleet.span(fleet.smoothing)}`, root.colours.offline]);
+        else if (item.up < 0.995)
+            lines.push([`online ${fleet.percent(item.up)} of last ${fleet.span(fleet.smoothing)}`, ""]);
         if (item.host) {
             const values = (root.slice.pressure[name] ?? []).map(sample => sample.value).filter(isFinite);
             if (values.length) {
                 const mean = values.reduce((sum, value) => sum + value, 0) / values.length;
-                const now = root.current.load[name];
-                lines.push([`load per core  ${root.nowAndAverage(now ?? NaN, mean, fleet.percent)}, peak ${fleet.percent(Math.max(...values))}`, ""]);
+                const load = reading(root.current.load[name], mean);
+                lines.push([[`load ${fleet.percent(load)}`, ""], [`peak ${fleet.percent(Math.max(load, ...values))}`, ""]]);
             }
             const psi = root.slice.psi[name];
             const live = root.current.psi[name] ?? {};
-            if (psi) {
-                lines.push([`cpu stall ${root.nowAndAverage(live.cpu ?? NaN, psi.cpu, fleet.percent)}`, root.colours.cpu]);
-                lines.push([`io stall ${root.nowAndAverage(live.io ?? NaN, psi.io, fleet.percent)}`, root.colours.io]);
-                lines.push([`memory stall ${root.nowAndAverage(live.memory ?? NaN, psi.memory, fleet.percent)}`, root.colours.memory]);
-            }
+            if (psi)
+                lines.push([["cpu", "cpu"], ["io", "io"], ["memory", "mem"]].map(([key, label]) => [`${label} ${fleet.percent(reading(live[key], psi[key]))}`, root.colours[key]]));
             if (fleet.following) {
-                lines.push([fleet.sleepText(name), ""]);
+                if (fleet.sleep[name]?.held?.length)
+                    lines.push([fleet.sleepText(name), ""]);
                 lines.push([fleet.wokeText(name), ""]);
                 lines.push([fleet.heavyText(name), tertiary]);
             }
             const deploy = root.slice.deploys[name];
-            if (deploy) {
-                const rev = deploy.rev.slice(0, 7);
-                lines.push([!deploy.recorded ? `runs ${rev}` : deploy.snapshot ? `snapshot ${rev} on ${deploy.branch}` : `${deploy.branch} ${rev}`, ""]);
-                if (deploy.staged !== "")
-                    lines.push([`${deploy.staged.slice(0, 7)} staged for boot ${fleet.when(deploy.stagedAt)}`, tertiary]);
-            }
+            if (deploy?.recorded && deploy.snapshot)
+                lines.push([`snapshot on ${deploy.branch}`, ""]);
+            if (deploy && deploy.staged !== "")
+                lines.push([`${deploy.staged.slice(0, 7)} staged for boot ${fleet.when(deploy.stagedAt)}`, tertiary]);
         }
-        lines.push([`sends ${fleet.rate(sent)}, receives ${fleet.rate(received)}, ${window}`, ""]);
+        if (item.up > 0)
+            lines.push([[`↑ ${fleet.rate(sent)}`, ""], [`↓ ${fleet.rate(received)}`, ""]]);
         return lines.filter(line => line[0] !== "");
     }
 
