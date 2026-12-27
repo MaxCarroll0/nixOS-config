@@ -10,208 +10,187 @@ import qs.services
 Item {
     id: root
 
-    readonly property real listHeight: 420
+    readonly property font mono: Tokens.font.mono.small
+    readonly property font monoBold: Tokens.font.mono.builders.small.weight(Font.Bold).build()
+    readonly property real ch: metrics.advanceWidth / 10
+    readonly property color dim: Colours.palette.m3outline
+    readonly property var gridHours: [8, 10, 12, 14, 16, 18, 20]
+    readonly property var timed: Agenda.today.filter(i => i.time !== "")
+    readonly property var untimed: Agenda.today.filter(i => i.time === "")
+    readonly property var grid: {
+        if (timed.length === 0)
+            return [];
+        const taken = timed.map(i => i.time);
+        const lines = gridHours.map(h => `${String(h).padStart(2, "0")}:00`).filter(t => !taken.includes(t)).map(time => ({
+                    time,
+                    rule: "grid"
+                }));
+        const now = {
+            time: Qt.formatTime(new Date(), "HH:mm"),
+            rule: "now"
+        };
+        return [...timed, ...lines, now].sort((a, b) => a.time.localeCompare(b.time));
+    }
 
-    implicitWidth: 1000
-    implicitHeight: layout.implicitHeight + Tokens.padding.medium
+    function week(date: date): int {
+        const d = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+        d.setDate(d.getDate() + 3 - (d.getDay() + 6) % 7);
+        const first = new Date(d.getFullYear(), 0, 4);
+        return 1 + Math.round(((d - first) / 86400000 - 3 + (first.getDay() + 6) % 7) / 7);
+    }
+
+    function keywordColour(todo: string): color {
+        if (todo === "DONE" || todo === "CANCELLED")
+            return Colours.palette.m3secondary;
+        if (todo === "NEXT")
+            return Colours.palette.m3primary;
+        if (todo === "WAITING")
+            return Colours.palette.m3tertiary;
+        return Colours.palette.m3error;
+    }
+
+    implicitWidth: 940
+    implicitHeight: layout.implicitHeight + Tokens.padding.medium * 2
 
     Component.onCompleted: Agenda.refresh()
 
-    function duration(effort: string): string {
-        const [h, m] = effort.split(":").map(Number);
-        if (!effort || isNaN(m))
-            return effort;
-        return [h ? `${h} h` : "", m ? `${m} min` : ""].filter(Boolean).join(" ");
+    TextMetrics {
+        id: metrics
+
+        font: root.mono
+        text: "0000000000"
     }
 
-    function due(deadline: string): string {
-        if (!deadline)
-            return "";
-        if (deadline === Qt.formatDate(new Date(), "yyyy-MM-dd"))
-            return "due today";
-        return `due ${Qt.formatDate(new Date(deadline), "d MMM")}`;
-    }
-
-    RowLayout {
+    ColumnLayout {
         id: layout
 
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: parent.top
         anchors.margins: Tokens.padding.medium
-        anchors.topMargin: Tokens.padding.small
-        spacing: Tokens.spacing.extraLarge
+        spacing: Tokens.spacing.small
 
-        ColumnLayout {
+        RowLayout {
             Layout.fillWidth: true
-            Layout.preferredWidth: 620
-            Layout.alignment: Qt.AlignTop
-            spacing: Tokens.spacing.medium
+            spacing: root.ch
 
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: Tokens.spacing.small
-
-                StyledText {
-                    text: "Today"
-                    font: Tokens.font.body.builders.large.weight(Font.Medium).build()
-                }
-
-                StyledText {
-                    Layout.fillWidth: true
-                    text: Agenda.old ? `Emacs is not answering. As of ${Agenda.updated}` : new Date().toLocaleDateString(Qt.locale(), "dddd d MMMM")
-                    color: Agenda.old ? Colours.palette.m3error : Colours.palette.m3onSurfaceVariant
-                    font: Tokens.font.body.small
-                    elide: Text.ElideRight
-                }
-
+            Mono {
+                text: `Day-agenda (W${root.week(new Date())}):`
+                color: root.dim
             }
 
-            RowLayout {
+            Item {
                 Layout.fillWidth: true
-                spacing: 0
-
-                StyledText {
-                    visible: Agenda.sorts.length > 0
-                    text: "Sort by"
-                    color: Colours.palette.m3onSurfaceVariant
-                    font: Tokens.font.body.small
-                }
-
-                Repeater {
-                    model: Agenda.sorts
-
-                    TextButton {
-                        required property var modelData
-
-                        text: modelData.label
-                        type: TextButton.Text
-                        horizontalPadding: Tokens.padding.small
-                        onClicked: Agenda.act({
-                            do: "sort",
-                            id: modelData.id
-                        })
-                    }
-                }
             }
 
-            Flickable {
-                Layout.fillWidth: true
-                implicitHeight: Math.min(root.listHeight, tasks.implicitHeight)
-                contentHeight: tasks.implicitHeight
-                boundsBehavior: Flickable.StopAtBounds
-                clip: true
-                opacity: Agenda.old ? 0.6 : 1
+            Mono {
+                text: "sort:"
+                color: root.dim
+            }
 
-                ColumnLayout {
-                    id: tasks
+            Repeater {
+                model: Agenda.sorts
 
-                    width: parent.width
-                    spacing: Tokens.spacing.extraSmall
+                Link {
+                    required property var modelData
 
-                    Repeater {
-                        model: Agenda.today
-
-                        Task {}
-                    }
-
-                    StyledText {
-                        visible: Agenda.today.length === 0
-                        text: Agenda.data ? "Nothing planned for today." : "Waiting for Emacs."
-                        color: Colours.palette.m3onSurfaceVariant
-                    }
-
-                    StyledText {
-                        Layout.topMargin: Tokens.spacing.medium
-                        visible: Agenda.open.length > 0
-                        text: "Other open tasks"
-                        font: Tokens.font.body.builders.medium.weight(Font.Medium).build()
-                    }
-
-                    Repeater {
-                        model: Agenda.open
-
-                        Task {}
-                    }
+                    text: modelData.label.toLowerCase()
+                    onClicked: Agenda.act({
+                        do: "sort",
+                        id: modelData.id
+                    })
                 }
             }
         }
 
-        ColumnLayout {
-            Layout.preferredWidth: 320
-            Layout.maximumWidth: 320
-            Layout.alignment: Qt.AlignTop
-            spacing: Tokens.spacing.small
+        Mono {
+            text: new Date().toLocaleDateString(Qt.locale(), "dddd   d MMMM yyyy")
+            color: Colours.palette.m3primary
+            font: root.monoBold
+        }
 
-            Repeater {
-                model: Agenda.buttons
+        Mono {
+            visible: Agenda.old
+            text: `Emacs is not answering. As of ${Agenda.updated}.`
+            color: Colours.palette.m3error
+        }
 
-                RowLayout {
-                    id: action
-
-                    required property var modelData
-
-                    Layout.fillWidth: true
-                    spacing: Tokens.spacing.extraSmall
-
-                    TextButton {
-                        Layout.fillWidth: true
-                        text: action.modelData.label
-                        type: TextButton.Tonal
-                        disabled: Agenda.busy
-                        onClicked: Agenda.act({
-                            do: "button",
-                            id: action.modelData.id
-                        })
-                    }
-
-                    IconButton {
-                        icon: "auto_awesome"
-                        type: IconButton.Text
-                        disabled: Agenda.busy
-                        onClicked: Agenda.act({
-                            do: "skill",
-                            id: action.modelData.id
-                        })
-                    }
-                }
-            }
-
-            StyledText {
-                Layout.fillWidth: true
-                visible: Agenda.message !== ""
-                text: Agenda.message
-                color: Colours.palette.m3onSurfaceVariant
-                font: Tokens.font.body.small
-                wrapMode: Text.WordWrap
-            }
+        Flickable {
+            Layout.fillWidth: true
+            implicitHeight: Math.min(620, lines.implicitHeight)
+            contentHeight: lines.implicitHeight
+            boundsBehavior: Flickable.StopAtBounds
+            clip: true
+            opacity: Agenda.old ? 0.6 : 1
 
             ColumnLayout {
-                Layout.fillWidth: true
-                Layout.topMargin: Tokens.spacing.medium
-                visible: (Agenda.results?.session ?? "") !== ""
-                spacing: Tokens.spacing.small
+                id: lines
 
-                RowLayout {
-                    Layout.fillWidth: true
+                width: parent.width
+                spacing: 0
 
-                    StyledText {
+                Repeater {
+                    model: root.grid
+
+                    Loader {
+                        id: gridLine
+
+                        required property var modelData
+
                         Layout.fillWidth: true
-                        text: Agenda.results?.error || (Agenda.results?.status === "running" ? "Claude is thinking" : "Suggestions")
-                        color: Agenda.results?.error ? Colours.palette.m3error : Colours.palette.m3onSurface
-                        font: Tokens.font.body.builders.medium.weight(Font.Medium).build()
-                        elide: Text.ElideRight
-                    }
+                        sourceComponent: modelData.rule ? ruleLine : taskLine
 
-                    LoadingIndicator {
-                        visible: Agenda.results?.status === "running"
-                        implicitSize: 24
-                    }
+                        Component {
+                            id: ruleLine
 
-                    TextButton {
+                            Rule {
+                                entry: gridLine.modelData
+                            }
+                        }
+
+                        Component {
+                            id: taskLine
+
+                            Task {
+                                modelData: gridLine.modelData
+                            }
+                        }
+                    }
+                }
+
+                Repeater {
+                    model: root.untimed
+
+                    Task {}
+                }
+
+                Mono {
+                    Layout.leftMargin: root.ch * 2
+                    visible: Agenda.today.length === 0
+                    text: Agenda.data ? "Nothing planned for today." : "Waiting for Emacs."
+                    color: root.dim
+                }
+
+                Heading {
+                    visible: Agenda.open.length > 0
+                    text: "Open tasks"
+                }
+
+                Repeater {
+                    model: Agenda.open
+
+                    Task {}
+                }
+
+                Heading {
+                    visible: (Agenda.results?.session ?? "") !== ""
+                    text: Agenda.results?.error || (Agenda.results?.status === "running" ? "Claude is thinking..." : "Suggestions")
+
+                    Link {
+                        anchors.right: parent.right
+                        anchors.bottom: parent.bottom
                         visible: Agenda.results?.status !== "running"
-                        text: "Open"
-                        type: TextButton.Text
+                        text: "open as chat"
                         onClicked: Agenda.act({
                             do: "chat",
                             id: Agenda.results.session
@@ -222,45 +201,140 @@ Item {
                 Repeater {
                     model: Agenda.results?.items ?? []
 
-                    ColumnLayout {
+                    Line {
                         id: suggestion
 
                         required property var modelData
 
-                        Layout.fillWidth: true
-                        spacing: 0
+                        category: "claude"
 
-                        StyledText {
+                        ColumnLayout {
                             Layout.fillWidth: true
-                            text: suggestion.modelData.text
-                            wrapMode: Text.WordWrap
-                        }
+                            spacing: 0
 
-                        StyledText {
-                            Layout.fillWidth: true
-                            visible: text !== ""
-                            text: suggestion.modelData.reason
-                            color: Colours.palette.m3onSurfaceVariant
-                            font: Tokens.font.body.small
-                            wrapMode: Text.WordWrap
+                            Mono {
+                                Layout.fillWidth: true
+                                text: suggestion.modelData.text
+                                wrapMode: Text.WordWrap
+                            }
+
+                            Mono {
+                                Layout.fillWidth: true
+                                visible: text !== ""
+                                text: suggestion.modelData.reason
+                                color: root.dim
+                                wrapMode: Text.WordWrap
+                            }
                         }
                     }
                 }
             }
         }
+
+        Rectangle {
+            Layout.fillWidth: true
+            Layout.topMargin: Tokens.spacing.small
+            implicitHeight: 1
+            color: Colours.palette.m3outlineVariant
+        }
+
+        Flow {
+            Layout.fillWidth: true
+            spacing: root.ch * 2
+
+            Repeater {
+                model: Agenda.buttons
+
+                Row {
+                    id: action
+
+                    required property var modelData
+
+                    spacing: root.ch / 2
+
+                    Link {
+                        text: action.modelData.label
+                        onClicked: Agenda.act({
+                            do: "button",
+                            id: action.modelData.id
+                        })
+                    }
+
+                    Link {
+                        text: "✦"
+                        color: hovered ? Colours.palette.m3primary : root.dim
+                        onClicked: Agenda.act({
+                            do: "skill",
+                            id: action.modelData.id
+                        })
+                    }
+                }
+            }
+        }
+
+        Mono {
+            Layout.fillWidth: true
+            visible: Agenda.message !== ""
+            text: Agenda.message
+            color: root.dim
+            wrapMode: Text.WordWrap
+        }
     }
 
-    component Task: StyledRect {
-        id: task
+    component Mono: StyledText {
+        font: root.mono
+    }
 
-        required property var modelData
-        readonly property bool late: !modelData.done && modelData.deadline !== "" && modelData.deadline <= Qt.formatDate(new Date(), "yyyy-MM-dd")
-        readonly property string details: [modelData.time, ["TODO", "DONE"].includes(modelData.todo) ? "" : modelData.todo.toLowerCase(), modelData.priority ? `priority ${modelData.priority}` : "", root.duration(modelData.effort), root.due(modelData.deadline)].filter(Boolean).join(" · ")
+    component Link: Mono {
+        id: link
+
+        readonly property bool hovered: area.containsMouse
+
+        signal clicked
+
+        color: hovered ? Colours.palette.m3primary : Colours.palette.m3onSurfaceVariant
+
+        MouseArea {
+            id: area
+
+            anchors.fill: parent
+            anchors.margins: -3
+            hoverEnabled: true
+            enabled: !Agenda.busy
+            cursorShape: Qt.PointingHandCursor
+            onClicked: link.clicked()
+        }
+    }
+
+    component Heading: Item {
+        id: heading
+
+        property alias text: label.text
 
         Layout.fillWidth: true
-        implicitHeight: Math.max(44, row.implicitHeight + Tokens.padding.extraSmall * 2)
-        radius: Tokens.rounding.medium
-        color: Colours.palette.m3surfaceContainerHigh
+        implicitHeight: label.implicitHeight + Tokens.padding.medium
+
+        Mono {
+            id: label
+
+            anchors.left: parent.left
+            anchors.bottom: parent.bottom
+            color: Colours.palette.m3primary
+            font: root.monoBold
+        }
+    }
+
+    component Line: Rectangle {
+        id: line
+
+        property string category
+        property bool lit
+        default property alias content: row.data
+
+        Layout.fillWidth: true
+        implicitHeight: row.implicitHeight + 6
+        radius: Tokens.rounding.small / 2
+        color: lit ? Colours.palette.m3surfaceContainerHighest : "transparent"
 
         RowLayout {
             id: row
@@ -268,55 +342,109 @@ Item {
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
-            anchors.leftMargin: Tokens.padding.small
-            anchors.rightMargin: Tokens.padding.small
-            spacing: Tokens.spacing.small
+            anchors.leftMargin: root.ch * 2
+            anchors.rightMargin: root.ch
+            spacing: root.ch
 
-            IconButton {
-                visible: task.modelData.todo !== ""
-                icon: task.modelData.done ? "check_box" : "check_box_outline_blank"
-                type: IconButton.Text
-                disabled: Agenda.busy
-                onClicked: Agenda.tick(task.modelData)
+            Mono {
+                Layout.preferredWidth: root.ch * 11
+                Layout.alignment: Qt.AlignTop
+                text: line.category ? `${line.category}:` : ""
+                color: root.dim
+                elide: Text.ElideRight
             }
+        }
+    }
 
-            MaterialIcon {
-                visible: task.modelData.todo === ""
-                Layout.preferredWidth: 32
-                horizontalAlignment: Text.AlignHCenter
-                text: "event"
-                color: Colours.palette.m3onSurfaceVariant
-            }
+    component Rule: Line {
+        id: rule
 
-            ColumnLayout {
-                Layout.fillWidth: true
-                spacing: 0
+        required property var entry
+        readonly property bool now: entry.rule === "now"
 
-                StyledText {
-                    Layout.fillWidth: true
-                    opacity: task.modelData.done ? 0.5 : 1
-                    text: task.modelData.title
-                    font: Tokens.font.body.medium
-                    elide: Text.ElideRight
-                }
+        Mono {
+            Layout.preferredWidth: root.ch * 12
+            text: rule.entry.time
+            color: rule.now ? Colours.palette.m3primary : root.dim
+        }
 
-                StyledText {
-                    Layout.fillWidth: true
-                    visible: text !== "" && !task.modelData.done
-                    text: task.details
-                    color: task.late ? Colours.palette.m3error : Colours.palette.m3onSurfaceVariant
-                    font: Tokens.font.body.small
-                    elide: Text.ElideRight
-                }
-            }
+        Mono {
+            visible: rule.now
+            text: "now"
+            color: Colours.palette.m3primary
+        }
 
-            IconButton {
-                visible: task.modelData.todo !== "" && !task.modelData.done && task.modelData.kind === "today"
-                icon: "event_upcoming"
-                type: IconButton.Text
-                disabled: Agenda.busy
-                onClicked: Agenda.defer(task.modelData)
-            }
+        Rectangle {
+            Layout.fillWidth: true
+            implicitHeight: 1
+            color: rule.now ? Colours.palette.m3primary : Colours.palette.m3outlineVariant
+        }
+    }
+
+    component Task: Line {
+        id: task
+
+        required property var modelData
+        readonly property bool due: !modelData.done && modelData.type.includes("deadline") && !modelData.type.startsWith("upcoming")
+
+        category: modelData.category
+        lit: hover.hovered
+        opacity: modelData.done ? 0.5 : 1
+
+        HoverHandler {
+            id: hover
+        }
+
+        Mono {
+            Layout.preferredWidth: root.ch * 12
+            text: task.modelData.time || task.modelData.extra
+            color: task.due ? Colours.palette.m3error : Colours.palette.m3onSurfaceVariant
+            elide: Text.ElideRight
+        }
+
+        Link {
+            visible: task.modelData.todo !== ""
+            text: task.modelData.todo
+            color: root.keywordColour(task.modelData.todo)
+            font: root.monoBold
+            onClicked: Agenda.tick(task.modelData)
+        }
+
+        Mono {
+            visible: task.modelData.priority !== ""
+            text: `[#${task.modelData.priority}]`
+            color: task.modelData.priority === "A" ? Colours.palette.m3error : root.dim
+        }
+
+        Mono {
+            Layout.fillWidth: true
+            text: task.modelData.title
+            color: task.due ? Colours.palette.m3error : Colours.palette.m3onSurface
+            elide: Text.ElideRight
+        }
+
+        Link {
+            visible: hover.hovered && task.modelData.todo !== ""
+            text: task.modelData.done ? "reopen" : "done"
+            onClicked: Agenda.tick(task.modelData)
+        }
+
+        Link {
+            visible: hover.hovered && task.modelData.todo !== "" && !task.modelData.done
+            text: "tomorrow"
+            onClicked: Agenda.defer(task.modelData)
+        }
+
+        Mono {
+            visible: !hover.hovered && task.modelData.effort !== ""
+            text: task.modelData.effort
+            color: root.dim
+        }
+
+        Mono {
+            visible: !hover.hovered && task.modelData.tags.length > 0
+            text: `:${task.modelData.tags.join(":")}:`
+            color: Colours.palette.m3tertiary
         }
     }
 }

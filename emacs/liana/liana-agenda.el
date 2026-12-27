@@ -34,6 +34,10 @@
               :done (if (org-entry-is-done-p) t :false)
               :kind (if (string-prefix-p "todo" type) "open" "today")
               :type type
+              :category (or (get-text-property 0 'org-category entry) (org-get-category) "")
+              :extra (string-trim (or (get-text-property 0 'extra entry) ""))
+              :tags (vconcat (seq-difference (mapcar #'substring-no-properties (org-get-tags nil t))
+                                             liana-tagged-classes))
               :time (if time (format "%02d:%02d" (/ time 100) (% time 100)) "")
               :priority (if priority (char-to-string priority) "")
               :effort (or (org-entry-get (point) org-effort-property) "")
