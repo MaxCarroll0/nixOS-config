@@ -13,7 +13,7 @@ Item {
     readonly property real listHeight: 420
 
     implicitWidth: 1000
-    implicitHeight: layout.implicitHeight
+    implicitHeight: layout.implicitHeight + Tokens.padding.medium
 
     Component.onCompleted: Agenda.refresh()
 
@@ -37,6 +37,9 @@ Item {
 
         anchors.left: parent.left
         anchors.right: parent.right
+        anchors.top: parent.top
+        anchors.margins: Tokens.padding.medium
+        anchors.topMargin: Tokens.padding.small
         spacing: Tokens.spacing.extraLarge
 
         ColumnLayout {
