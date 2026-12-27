@@ -5,7 +5,6 @@ import QtQuick
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Hyprland
-import M3Shapes
 import Caelestia.Components
 import Caelestia.Config
 import qs.components
@@ -32,7 +31,6 @@ Item {
     readonly property bool isOccupied: toplevels.length > 0
     readonly property bool hasWindows: isOccupied && showWindows && Config.bar.workspaces.maxWindowIcons > 0
     readonly property bool focused: !!ws && activeWsAddress === ws
-    readonly property list<int> focusedShapeList: [MaterialShape.Slanted, MaterialShape.Oval, MaterialShape.Pill, MaterialShape.Triangle, MaterialShape.Arrow, MaterialShape.Diamond, MaterialShape.Pentagon, MaterialShape.Gem, MaterialShape.VerySunny, MaterialShape.Sunny, MaterialShape.Cookie4Sided, MaterialShape.Cookie6Sided, MaterialShape.Cookie7Sided, MaterialShape.Cookie9Sided, MaterialShape.Cookie12Sided, MaterialShape.Clover4Leaf, MaterialShape.SoftBurst, MaterialShape.Ghostish]
 
     property color offMonitorColour: Colours.palette.m3outlineVariant
     readonly property bool onOtherMonitor: {
@@ -49,25 +47,11 @@ Item {
         return Colours.layer(Colours.palette.m3outlineVariant, 2);
     }
 
-    function updateShape(): void {
-        const shape = indicator.item as MaterialShape;
-        if (!shape)
-            return;
-
-        if (focused)
-            shape.shape = focusedShapeList[Math.floor(Math.random() * focusedShapeList.length)];
-        else
-            shape.shape = Qt.binding(() => isOccupied ? MaterialShape.Square : MaterialShape.Circle);
-    }
-
     anchors.horizontalCenter: parent?.horizontalCenter
     LazyListView.preferredHeight: LazyListView.removing ? 0 : layout.implicitHeight + (hasWindows ? Tokens.padding.extraSmall : 0)
     LazyListView.visibleHeight: LazyListView.preferredHeight
 
     opacity: LazyListView.removing || LazyListView.adding ? 0 : 1
-
-    onFocusedChanged: updateShape()
-    Component.onCompleted: updateShape()
 
     Behavior on LazyListView.visibleHeight {
         Anim {}
@@ -88,18 +72,11 @@ Item {
     Component {
         id: shapeComponent
 
-        MaterialShape {
+        Block {
             implicitSize: Tokens.sizes.bar.innerWidth - Tokens.padding.small
 
             color: root.fgColour
             scale: root.focused ? 2 / 3 : root.isOccupied ? 1 / 3 : 1 / 4
-
-            animationEasing: Tokens.anim.expressiveDefaultSpatial
-            animationDuration: Tokens.anim.durations.expressiveDefaultSpatial * Tokens.anim.durations.scale
-
-            Behavior on color {
-                CAnim {}
-            }
 
             Behavior on scale {
                 Anim {}
@@ -191,8 +168,6 @@ Item {
                     return textComponent;
                 return shapeComponent;
             }
-
-            onItemChanged: root.updateShape()
         }
 
         Loader {

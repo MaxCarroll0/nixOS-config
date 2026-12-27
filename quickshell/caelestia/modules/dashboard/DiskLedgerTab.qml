@@ -469,7 +469,6 @@ Item {
                 Layout.preferredWidth: 44
                 verticalPadding: 2
                 horizontalPadding: 6
-                radius: 4
                 horizontalAlignment: TextInput.AlignRight
                 font: Tokens.font.body.builders.medium.weight(Font.DemiBold).build()
                 color: Colours.palette.m3error
@@ -830,10 +829,9 @@ Item {
                     StyledTextField {
                         id: fromField
 
-                        Layout.preferredWidth: 92
+                        Layout.preferredWidth: 104
                         verticalPadding: 2
                         horizontalPadding: 6
-                        radius: 4
                         font: Tokens.font.body.small
                         text: root.timeText(root.span[0])
                         onAccepted: root.setRange(root.parseTime(text, root.span[0]), root.span[1])
@@ -858,10 +856,9 @@ Item {
                     StyledTextField {
                         id: toField
 
-                        Layout.preferredWidth: 92
+                        Layout.preferredWidth: 104
                         verticalPadding: 2
                         horizontalPadding: 6
-                        radius: 4
                         font: Tokens.font.body.small
                         text: root.timeText(root.span[1])
                         onAccepted: root.setRange(root.span[0], root.parseTime(text, root.span[1]))
@@ -1002,7 +999,7 @@ Item {
                         if (points.length < 2) {
                             if (focus) {
                                 ctx.fillStyle = Colours.palette.m3onSurfaceVariant;
-                                ctx.font = "10px sans-serif";
+                                ctx.font = `10px "${Tokens.font.mono.small.family}"`;
                                 ctx.textAlign = "center";
                                 ctx.fillText("no history recorded at this depth", plotLeft + plotWidth / 2, plotBottom / 2);
                             }
@@ -1139,7 +1136,7 @@ Item {
                         }
                         ctx.restore();
                         ctx.fillStyle = Colours.palette.m3onSurfaceVariant;
-                        ctx.font = "10px sans-serif";
+                        ctx.font = `10px "${Tokens.font.mono.small.family}"`;
                         ctx.textAlign = "right";
                         for (let step = 0; step <= 4; step++) {
                             const bytes = top * step / 4;
@@ -1401,7 +1398,6 @@ Item {
                             Rectangle {
                                 implicitWidth: sliceRow.modelData.free ? 9 : 7
                                 implicitHeight: implicitWidth
-                                radius: 2
                                 color: sliceRow.modelData.color
 
                                 Outline {
@@ -1578,7 +1574,7 @@ Item {
                         const [first, last] = root.span;
                         const bottom = height - 16;
                         const plotHeight = bottom - 6;
-                        ctx.font = "10px sans-serif";
+                        ctx.font = `10px "${Tokens.font.mono.small.family}"`;
                         const entries = ledger.events.filter(event => event.at >= first && event.at <= last).map(event => ({
                                     event: event,
                                     amount: root.eventAmount(event)

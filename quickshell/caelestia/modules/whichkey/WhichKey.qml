@@ -63,16 +63,11 @@ Scope {
         implicitWidth: panel.implicitWidth
         implicitHeight: panel.implicitHeight
 
-        StyledRect {
+        Card {
             id: panel
 
             implicitWidth: body.implicitWidth + Tokens.padding.large * 2
             implicitHeight: body.implicitHeight + Tokens.padding.large * 2
-
-            radius: Tokens.rounding.large
-            color: Colours.tPalette.m3surfaceContainer
-            border.width: 1
-            border.color: Colours.palette.m3outlineVariant
 
             opacity: root.shown ? 1 : 0
             scale: root.shown ? 1 : 0.96

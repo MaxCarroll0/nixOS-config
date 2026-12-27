@@ -1,0 +1,92 @@
+diff -ru a/plugin/src/Caelestia/Config/appearanceconfig.hpp b/plugin/src/Caelestia/Config/appearanceconfig.hpp
+--- a/plugin/src/Caelestia/Config/appearanceconfig.hpp	2026-12-27 18:11:54.175099693 +0000
++++ b/plugin/src/Caelestia/Config/appearanceconfig.hpp	2026-12-27 18:11:54.221107591 +0000
+@@ -20,7 +20,7 @@
+ class AppearanceRounding : public settings::ObjectNode {
+     CONFIG_NODE(AppearanceRounding, settings::ObjectNode)
+ 
+-    CONFIG_PROPERTY(qreal, scale, 1)
++    CONFIG_PROPERTY(qreal, scale, 0.1)
+ 
+     Q_PROPERTY(int extraSmall READ extraSmall NOTIFY valuesChanged)
+     Q_PROPERTY(int small READ small NOTIFY valuesChanged)
+@@ -157,25 +157,25 @@
+     };
+ 
+ // clang-format off
+-FONT_STYLE(Headline, u"GoogleSansFlex"_s,
+-    FONT({ .size = 32, .weight = QFont::Medium }),
+-    FONT({ .size = 28, .weight = QFont::Medium }),
+-    FONT({ .size = 24, .weight = QFont::Medium })
++FONT_STYLE(Headline, u"CaskaydiaCove NF"_s,
++    FONT({ .size = 26, .weight = QFont::Bold, .vaxes = {} }),
++    FONT({ .size = 22, .weight = QFont::Bold, .vaxes = {} }),
++    FONT({ .size = 20, .weight = QFont::Bold, .vaxes = {} })
+ )
+-FONT_STYLE(Title, u"GoogleSansFlex"_s,
+-    FONT({ .size = 22, .weight = QFont::Medium }),
+-    FONT({ .size = 16, .weight = QFont::Medium }),
+-    FONT({ .size = 14, .weight = QFont::Medium })
++FONT_STYLE(Title, u"CaskaydiaCove NF"_s,
++    FONT({ .size = 18, .weight = QFont::Bold, .vaxes = {} }),
++    FONT({ .size = 14, .weight = QFont::Bold, .vaxes = {} }),
++    FONT({ .size = 13, .weight = QFont::Bold, .vaxes = {} })
+ )
+-FONT_STYLE(Body, u"GoogleSansFlex"_s,
+-    FONT({ .size = 16 }),
+-    FONT({ .size = 14 }),
+-    FONT({ .size = 12 })
++FONT_STYLE(Body, u"CaskaydiaCove NF"_s,
++    FONT({ .size = 14, .vaxes = {} }),
++    FONT({ .size = 13, .vaxes = {} }),
++    FONT({ .size = 12, .vaxes = {} })
+ )
+-FONT_STYLE(Label, u"GoogleSansFlex"_s,
+-    FONT({ .size = 14, .weight = QFont::Medium }),
+-    FONT({ .size = 12, .weight = QFont::Medium }),
+-    FONT({ .size = 11 })
++FONT_STYLE(Label, u"CaskaydiaCove NF"_s,
++    FONT({ .size = 13, .weight = QFont::DemiBold, .vaxes = {} }),
++    FONT({ .size = 12, .weight = QFont::DemiBold, .vaxes = {} }),
++    FONT({ .size = 11, .vaxes = {} })
+ )
+ FONT_STYLE(Mono, u"CaskaydiaCove NF"_s,
+     FONT({ .size = 16, .vaxes = {} }),
+@@ -214,9 +214,8 @@
+     CONFIG_SUBOBJECT(FontStyleLabel, label)
+     CONFIG_SUBOBJECT(FontStyleMono, mono)
+     CONFIG_SUBOBJECT(FontStyleIcon, icon)
+-    CONFIG_PROPERTY(QString, clock, u"Rubik"_s)
+-    // Google Sans Flex doesn't play well with unicode symbols apparently, so use Rubik instead
+-    CONFIG_PROPERTY(QString, workspaces, u"Rubik"_s)
++    CONFIG_PROPERTY(QString, clock, u"CaskaydiaCove NF"_s)
++    CONFIG_PROPERTY(QString, workspaces, u"CaskaydiaCove NF"_s)
+ };
+ 
+ class AnimDurations : public settings::ObjectNode {
+diff -ru a/plugin/src/Caelestia/Config/borderconfig.hpp b/plugin/src/Caelestia/Config/borderconfig.hpp
+--- a/plugin/src/Caelestia/Config/borderconfig.hpp	2026-12-27 18:11:54.175226927 +0000
++++ b/plugin/src/Caelestia/Config/borderconfig.hpp	2026-12-27 18:11:54.221353148 +0000
+@@ -9,8 +9,8 @@
+     CONFIG_NODE(BorderConfig, settings::ObjectNode)
+ 
+     CONFIG_PROPERTY(int, thickness, 10)
+-    CONFIG_PROPERTY(int, rounding, 25)
+-    CONFIG_PROPERTY(int, smoothing, 20)
++    CONFIG_PROPERTY(int, rounding, 4)
++    CONFIG_PROPERTY(int, smoothing, 4)
+ 
+     Q_PROPERTY(int minThickness READ minThickness CONSTANT)
+     Q_PROPERTY(int clampedThickness READ clampedThickness NOTIFY thicknessChanged)
+diff -ru a/plugin/src/Caelestia/Config/tokens.hpp b/plugin/src/Caelestia/Config/tokens.hpp
+--- a/plugin/src/Caelestia/Config/tokens.hpp	2026-12-27 18:11:54.175295472 +0000
++++ b/plugin/src/Caelestia/Config/tokens.hpp	2026-12-27 18:11:54.221482408 +0000
+@@ -38,7 +38,7 @@
+     CONFIG_PROPERTY(int, extraLarge, 28)
+     CONFIG_PROPERTY(int, extraLargeIncreased, 32)
+     CONFIG_PROPERTY(int, extraExtraLarge, 48)
+-    CONFIG_PROPERTY(int, full, std::numeric_limits<int>::max())
++    CONFIG_PROPERTY(int, full, 2)
+ };
+ 
+ class SpacingTokens : public settings::ObjectNode {

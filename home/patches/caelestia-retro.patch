@@ -1,0 +1,3544 @@
+diff --git a/components/StateLayer.qml b/components/StateLayer.qml
+index 0bafc85..625fdd3 100644
+--- a/components/StateLayer.qml
++++ b/components/StateLayer.qml
+@@ -1,6 +1,5 @@
+ import QtQuick
+ import QtQuick.Shapes
+-import Caelestia
+ import Caelestia.Config
+ import qs.services
+ 
+@@ -123,27 +122,6 @@ MouseArea {
+             strokeWidth: 0
+             strokeColor: "transparent"
+             fillColor: base.color
+-            fillGradient: RadialGradient {
+-                centerX: root.pressX
+-                centerY: root.pressY
+-                centerRadius: root.circleRadius
+-                focalX: centerX
+-                focalY: centerY
+-
+-                GradientStop {
+-                    position: 0
+-                    color: Qt.alpha(base.color, 1)
+-                }
+-                GradientStop {
+-                    position: CUtils.clamp(1 - 0.2 * root.endRadius / root.circleRadius, 0.01, 0.99)
+-                    color: Qt.alpha(base.color, 1)
+-                }
+-                GradientStop {
+-                    position: 1
+-                    color: Qt.alpha(base.color, CUtils.clamp((root.circleRadius / root.endRadius - 0.9) / 0.1, 0, 1))
+-                }
+-            }
+-
+             startX: root.clamp(base.topLeftRadius)
+             startY: 0
+ 
+diff --git a/components/controls/ButtonBase.qml b/components/controls/ButtonBase.qml
+index 48231e4..cb259cd 100644
+--- a/components/controls/ButtonBase.qml
++++ b/components/controls/ButtonBase.qml
+@@ -18,6 +18,7 @@ StyledRect {
+     property bool isRound
+ 
+     property bool radiusMorph: true
++    readonly property bool outlined: type === ButtonBase.Tonal || (isToggle && type !== ButtonBase.Text)
+     property alias shapeMorph: stateLayer.shapeMorph
+     property bool fillWidth // For ButtonRow
+ 
+@@ -61,7 +62,10 @@ StyledRect {
+             return (height || implicitHeight) / 2 * Math.min(1, Tokens.rounding.scale);
+         return defaultRadius;
+     }
+-    color: type === ButtonBase.Text ? "transparent" : disabled ? disabledColour : internalChecked ? activeColour : inactiveColour
++    color: type === ButtonBase.Text || (outlined && !internalChecked) ? "transparent" : disabled ? disabledColour : internalChecked ? activeColour : inactiveColour
++
++    border.width: outlined && !internalChecked ? 1 : 0
++    border.color: hovered && !disabled ? onColour : Colours.palette.m3outlineVariant
+ 
+     // Make size required so we don't forget to set it
+     required implicitWidth
+diff --git a/components/controls/FilledSlider.qml b/components/controls/FilledSlider.qml
+index 4455889..0e9b3b0 100644
+--- a/components/controls/FilledSlider.qml
++++ b/components/controls/FilledSlider.qml
+@@ -16,7 +16,9 @@ Slider {
+     orientation: Qt.Vertical
+ 
+     background: StyledRect {
+-        color: Colours.layer(Colours.palette.m3surfaceContainer, 2)
++        color: "transparent"
++        border.width: 1
++        border.color: Colours.palette.m3outlineVariant
+         radius: Tokens.rounding.full
+ 
+         StyledRect {
+diff --git a/components/controls/LoadingIndicator.qml b/components/controls/LoadingIndicator.qml
+index 8503c88..f725221 100644
+--- a/components/controls/LoadingIndicator.qml
++++ b/components/controls/LoadingIndicator.qml
+@@ -1,116 +1,31 @@
+ import QtQuick
+-import Quickshell
+-import M3Shapes
++import Caelestia.Config
+ import qs.components
+ import qs.services
+ 
+-MaterialShape {
++Item {
+     id: root
+ 
+-    property list<int> shapes: {
+-        if (containsIcon)
+-            return [MaterialShape.SoftBurst, MaterialShape.Cookie9Sided, MaterialShape.Pill, MaterialShape.Sunny, MaterialShape.Cookie4Sided, MaterialShape.Oval];
+-        return [MaterialShape.SoftBurst, MaterialShape.Cookie9Sided, MaterialShape.Pentagon, MaterialShape.Pill, MaterialShape.Sunny, MaterialShape.Cookie4Sided, MaterialShape.Oval];
+-    }
+-    property int shapeIndex
+-    property real cRotation
+-    property real lRotation
+-    property real thisLRotation
++    property real implicitSize: 38
+     property bool containsIcon
+-
+     property bool animated: true
+-    property int morphAnimRotation: 60
+-    property real morphScale: 0.14
+-    property alias rotateAnimDuration: rotateAnim.duration
+-
+-    property real stiffness: 180
+-    property real dampingRatio: 0.6
+-    property real visibilityThreshold: 0.075
+-
+-    readonly property real springDuration: {
+-        const wn = Math.sqrt(stiffness);
+-        const r = -dampingRatio * wn;
+-        const c = 1 / Math.sqrt(1 - dampingRatio * dampingRatio);
+-        return Math.log(visibilityThreshold / c) / r;
+-    }
+-    readonly property real springMaxVelocity: {
+-        const wn = Math.sqrt(stiffness);
+-        const factor = Math.exp(-z * Math.acos(z) / Math.sqrt(1 - z * z));
+-        return wn * factor;
+-    }
+-    property bool springSettled: true
+-
+-    function spring(t: real): var {
+-        const wn = Math.sqrt(stiffness);
+-        const za = dampingRatio * wn;
+-
+-        const wd = wn * Math.sqrt(1 - dampingRatio * dampingRatio);
+-        const r = za / wd;
+-        const pos = 1 - Math.exp(-za * t) * (Math.cos(wd * t) + r * Math.sin(wd * t));
+-        const vel = Math.exp(-za * t) * (wn * wn / wd) * Math.sin(wd * t);
+-
+-        return [pos, vel];
+-    }
++    property color color: Colours.palette.m3primary
++    property int frame
+ 
+-    implicitSize: 38
+-    color: Colours.palette.m3primary
+-    toShape: shapes[0]
+-
+-    ElapsedTimer {
+-        id: timer
+-    }
+-
+-    FrameAnimation {
+-        running: root.animated && !root.springSettled
+-        onTriggered: {
+-            const t = timer.elapsed();
+-
+-            if (t >= root.springDuration) {
+-                root.springSettled = true;
+-            } else {
+-                const [pos, vel] = root.spring(t);
+-                root.morphProgress = Math.min(1, pos); // Overshooting the morph looks weird
+-                root.thisLRotation = pos * root.morphAnimRotation;
+-                root.scale = 1 + vel * root.morphScale / root.springMaxVelocity;
+-            }
+-        }
+-    }
++    implicitWidth: implicitSize
++    implicitHeight: implicitSize
+ 
+     Timer {
+-        interval: 650
++        interval: 120
+         repeat: true
+-        triggeredOnStart: true
+-        running: root.animated
+-        onTriggered: {
+-            root.beginBatchUpdate();
+-            root.fromShape = root.toShape;
+-            root.shapeIndex = (root.shapeIndex + 1) % root.shapes.length;
+-            root.toShape = root.shapes[root.shapeIndex];
+-            root.morphProgress = 0;
+-
+-            root.rotation = root.rotation;
+-            root.lRotation = (root.lRotation + root.thisLRotation) % 360;
+-            root.thisLRotation = 0;
+-            root.rotation = Qt.binding(() => root.cRotation + root.lRotation + root.thisLRotation);
+-
+-            root.springSettled = false;
+-            timer.restart();
+-            root.endBatchUpdate();
+-        }
+-    }
+-
+-    RotationAnimation on cRotation {
+-        id: rotateAnim
+-
+-        running: root.animated
+-        from: 0
+-        to: 360
+-        easing.type: Easing.Linear
+-        loops: Animation.Infinite
+-        duration: 4666
++        running: root.animated && root.visible
++        onTriggered: root.frame = (root.frame + 1) % 4
+     }
+ 
+-    Behavior on color {
+-        CAnim {}
++    StyledText {
++        anchors.centerIn: parent
++        text: "|/-\\"[root.frame]
++        color: root.color
++        font: Tokens.font.mono.builders.medium.size(Math.max(1, root.implicitSize * 0.6)).weight(Font.Bold).build()
+     }
+ }
+diff --git a/components/controls/Menu.qml b/components/controls/Menu.qml
+index b4bab56..28149f3 100644
+--- a/components/controls/Menu.qml
++++ b/components/controls/Menu.qml
+@@ -106,7 +106,7 @@ MouseArea {
+         StyledRect {
+             anchors.fill: parent
+             radius: parent.radius
+-            color: Colours.palette.m3surfaceContainerLow
++            color: Colours.palette.m3surface
+ 
+             ColumnLayout {
+                 id: column
+@@ -137,7 +137,7 @@ MouseArea {
+                         bottomLeftRadius: index === repeater?.count - 1 ? Tokens.rounding.medium : radius
+                         bottomRightRadius: index === repeater?.count - 1 ? Tokens.rounding.medium : radius
+ 
+-                        color: Qt.alpha(Colours.palette.m3tertiaryContainer, active ? 1 : 0)
++                        color: Qt.alpha(Colours.palette.m3primary, active ? 1 : 0)
+ 
+                         Behavior on radius {
+                             Anim {}
+@@ -149,7 +149,7 @@ MouseArea {
+                             bottomLeftRadius: parent.bottomLeftRadius
+                             bottomRightRadius: parent.bottomRightRadius
+ 
+-                            color: item.active ? Colours.palette.m3onTertiaryContainer : Colours.palette.m3onSurface
++                            color: item.active ? Colours.palette.m3onPrimary : Colours.palette.m3onSurface
+                             disabled: !root.expanded
+                             onClicked: {
+                                 root.itemSelected(item.modelData);
+@@ -169,14 +169,14 @@ MouseArea {
+                             MaterialIcon {
+                                 Layout.alignment: Qt.AlignVCenter
+                                 text: item.modelData?.icon ?? ""
+-                                color: item.active ? Colours.palette.m3onTertiaryContainer : Colours.palette.m3onSurfaceVariant
++                                color: item.active ? Colours.palette.m3onPrimary : Colours.palette.m3onSurfaceVariant
+                             }
+ 
+                             StyledText {
+                                 Layout.alignment: Qt.AlignVCenter
+                                 Layout.fillWidth: true
+                                 text: item.modelData?.text ?? ""
+-                                color: item.active ? Colours.palette.m3onTertiaryContainer : Colours.palette.m3onSurface
++                                color: item.active ? Colours.palette.m3onPrimary : Colours.palette.m3onSurface
+                             }
+ 
+                             Loader {
+@@ -187,7 +187,7 @@ MouseArea {
+ 
+                                 sourceComponent: MaterialIcon {
+                                     text: item.modelData.trailingIcon
+-                                    color: item.active ? Colours.palette.m3onTertiaryContainer : Colours.palette.m3onSurfaceVariant
++                                    color: item.active ? Colours.palette.m3onPrimary : Colours.palette.m3onSurfaceVariant
+                                 }
+                             }
+                         }
+diff --git a/components/controls/SearchBar.qml b/components/controls/SearchBar.qml
+index 8f4b20a..1e836d8 100644
+--- a/components/controls/SearchBar.qml
++++ b/components/controls/SearchBar.qml
+@@ -24,8 +24,10 @@ TextFieldBase {
+         id: bg
+ 
+         anchors.fill: parent
+-        color: Colours.tPalette.m3surfaceContainer
+-        radius: Tokens.rounding.full
++        color: "transparent"
++        radius: Tokens.rounding.small
++        border.width: 1
++        border.color: root.activeFocus ? Colours.palette.m3primary : Colours.palette.m3outlineVariant
+ 
+         StateLayer {
+             id: stateLayer
+@@ -65,7 +67,7 @@ TextFieldBase {
+         anchors.leftMargin: Tokens.padding.large
+ 
+         text: "search"
+-        color: Colours.palette.m3onSurfaceVariant
++        color: Colours.palette.m3primary
+         fontStyle: Tokens.font.icon.builders.medium.scale(0.9).build()
+     }
+ 
+@@ -78,7 +80,7 @@ TextFieldBase {
+ 
+         icon: "clear"
+         type: IconButton.Text
+-        radius: Tokens.rounding.full
++        radius: Tokens.rounding.small
+         radiusMorph: false
+         enabled: root.text
+         stateLayer.hoverEnabled: enabled
+diff --git a/components/controls/SplitButton.qml b/components/controls/SplitButton.qml
+index 98d1bf3..c4c9fe2 100644
+--- a/components/controls/SplitButton.qml
++++ b/components/controls/SplitButton.qml
+@@ -12,6 +12,8 @@ Row {
+         Tonal
+     }
+ 
++    readonly property bool outlined: type === SplitButton.Tonal
++
+     property real horizontalPadding: Tokens.padding.medium
+     property real verticalPadding: Tokens.padding.small
+     property int type: SplitButton.Filled
+@@ -31,18 +33,20 @@ Row {
+     readonly property alias textRow: textRow
+     readonly property alias expandBtn: expandBtn
+ 
+-    property color colour: type == SplitButton.Filled ? Colours.palette.m3primary : Colours.palette.m3secondaryContainer
++    property color colour: type == SplitButton.Filled ? Colours.palette.m3primary : "transparent"
+     property color textColour: type == SplitButton.Filled ? Colours.palette.m3onPrimary : Colours.palette.m3onSecondaryContainer
+     property color disabledColour: Qt.alpha(Colours.palette.m3onSurface, 0.1)
+     property color disabledTextColour: Qt.alpha(Colours.palette.m3onSurface, 0.38)
+ 
+-    spacing: Math.floor(Tokens.spacing.extraSmall / 2)
++    spacing: outlined ? -1 : Math.floor(Tokens.spacing.extraSmall / 2)
+ 
+     StyledRect {
+         radius: implicitHeight / 2 * Math.min(1, Tokens.rounding.scale)
+         topRightRadius: Tokens.rounding.medium / 2
+         bottomRightRadius: Tokens.rounding.medium / 2
+-        color: root.disabled ? root.disabledColour : root.colour
++        color: root.disabled && !root.outlined ? root.disabledColour : root.colour
++        border.width: root.outlined ? 1 : 0
++        border.color: Colours.palette.m3outlineVariant
+ 
+         implicitWidth: Math.max(root.minLeftWidth, textRow.implicitWidth + root.horizontalPadding * 2)
+         implicitHeight: expandBtn.implicitHeight
+@@ -101,7 +105,9 @@ Row {
+         radius: implicitHeight / 2 * Math.min(1, Tokens.rounding.scale)
+         topLeftRadius: rad
+         bottomLeftRadius: rad
+-        color: root.disabled ? root.disabledColour : root.colour
++        color: root.disabled && !root.outlined ? root.disabledColour : root.colour
++        border.width: root.outlined ? 1 : 0
++        border.color: Colours.palette.m3outlineVariant
+ 
+         implicitWidth: implicitHeight
+         implicitHeight: expandIcon.implicitHeight + root.verticalPadding * 2
+diff --git a/components/controls/StyledSpinBox.qml b/components/controls/StyledSpinBox.qml
+index 35a7b7c..9e21a31 100644
+--- a/components/controls/StyledSpinBox.qml
++++ b/components/controls/StyledSpinBox.qml
+@@ -54,7 +54,9 @@ DoubleSpinBox {
+ 
+         background: StyledRect {
+             radius: Tokens.rounding.extraSmall
+-            color: Colours.layer(Colours.palette.m3surfaceContainerHighest, root.cLayer)
++            color: "transparent"
++            border.width: 1
++            border.color: Colours.palette.m3outlineVariant
+         }
+     }
+ 
+@@ -65,8 +67,10 @@ DoubleSpinBox {
+         bottomRightRadius: pressed ? Tokens.rounding.small : Tokens.rounding.extraSmall
+ 
+         icon: "remove"
+-        disabledColour: Qt.alpha(Colours.palette.m3surfaceContainerHighest, 0.4)
+-        color: disabled ? disabledColour : Colours.layer(Colours.palette.m3surfaceContainerHighest, root.cLayer)
++        disabledColour: "transparent"
++        color: "transparent"
++        border.width: 1
++        border.color: Colours.palette.m3outlineVariant
+         type: IconButton.Text
+         padding: Tokens.padding.extraSmall
+         isRound: true
+@@ -101,8 +105,10 @@ DoubleSpinBox {
+         bottomLeftRadius: pressed ? Tokens.rounding.small : Tokens.rounding.extraSmall
+ 
+         icon: "add"
+-        disabledColour: Qt.alpha(Colours.palette.m3surfaceContainerHighest, 0.4)
+-        color: disabled ? disabledColour : Colours.layer(Colours.palette.m3surfaceContainerHighest, root.cLayer)
++        disabledColour: "transparent"
++        color: "transparent"
++        border.width: 1
++        border.color: Colours.palette.m3outlineVariant
+         type: IconButton.Text
+         padding: Tokens.padding.extraSmall
+         isRound: true
+diff --git a/components/controls/StyledSwitch.qml b/components/controls/StyledSwitch.qml
+index 982f18d..762ed18 100644
+--- a/components/controls/StyledSwitch.qml
++++ b/components/controls/StyledSwitch.qml
+@@ -21,8 +21,10 @@ Switch {
+         color: {
+             if (root.disabled)
+                 return root.checked ? Qt.alpha(Colours.palette.m3onSurface, 0.12) : Qt.alpha(Colours.palette.m3surfaceContainerHighest, 0.38);
+-            return root.checked ? Colours.palette.m3primary : Colours.layer(Colours.palette.m3surfaceContainerHighest, root.cLayer);
++            return root.checked ? Colours.palette.m3primary : "transparent";
+         }
++        border.width: root.checked ? 0 : 1
++        border.color: Colours.palette.m3outline
+ 
+         implicitWidth: implicitHeight * 1.7
+         implicitHeight: Tokens.font.body.medium.pointSize + Tokens.padding.small * 2
+diff --git a/components/controls/StyledTextField.qml b/components/controls/StyledTextField.qml
+index bdd984e..3445043 100644
+--- a/components/controls/StyledTextField.qml
++++ b/components/controls/StyledTextField.qml
+@@ -282,7 +282,7 @@ TextFieldBase {
+         StyledRect {
+             topLeftRadius: root.clampedRadius
+             topRightRadius: root.clampedRadius
+-            color: root.activeFocus ? Colours.tPalette.m3surfaceContainerHighest : Colours.tPalette.m3surfaceContainerHigh
++            color: "transparent"
+ 
+             StyledRect {
+                 anchors.left: parent.left
+diff --git a/components/effects/Elevation.qml b/components/effects/Elevation.qml
+index 9b8822c..ffe4162 100644
+--- a/components/effects/Elevation.qml
++++ b/components/effects/Elevation.qml
+@@ -1,20 +1,25 @@
+ import QtQuick
+-import QtQuick.Effects
+ import qs.components
+ import qs.services
+ 
+-RectangularShadow {
+-    property int level
+-    property real dp: [0, 1, 3, 6, 8, 12][level]
++Item {
++    id: root
+ 
+-    color: Qt.alpha(Colours.palette.m3shadow, 0.7)
+-    blur: (dp * 5) ** 0.7
+-    spread: -dp * 0.3 + (dp * 0.1) ** 2
+-    offset.y: dp / 2
++    property int level
++    property real radius
++    property real topLeftRadius: radius
++    property real topRightRadius: radius
++    property real bottomLeftRadius: radius
++    property real bottomRightRadius: radius
+ 
+-    Behavior on dp {
+-        Anim {
+-            type: Anim.SlowEffects
+-        }
++    StyledRect {
++        anchors.fill: parent
++        anchors.margins: -1
++        visible: root.level > 0
++        color: Colours.palette.m3outline
++        topLeftRadius: root.topLeftRadius
++        topRightRadius: root.topRightRadius
++        bottomLeftRadius: root.bottomLeftRadius
++        bottomRightRadius: root.bottomRightRadius
+     }
+ }
+diff --git a/components/filedialog/DialogButtons.qml b/components/filedialog/DialogButtons.qml
+index 35b425f..4e1a5d9 100644
+--- a/components/filedialog/DialogButtons.qml
++++ b/components/filedialog/DialogButtons.qml
+@@ -12,7 +12,7 @@ StyledRect {
+ 
+     implicitHeight: inner.implicitHeight + Tokens.padding.medium * 2
+ 
+-    color: Colours.tPalette.m3surfaceContainer
++    color: "transparent"
+ 
+     RowLayout {
+         id: inner
+@@ -31,7 +31,8 @@ StyledRect {
+             Layout.fillHeight: true
+             Layout.rightMargin: Tokens.spacing.medium
+ 
+-            color: Colours.tPalette.m3surfaceContainerHigh
++            border.width: 1
++            border.color: Colours.palette.m3outlineVariant
+             radius: Tokens.rounding.medium
+ 
+             StyledText {
+@@ -47,7 +48,8 @@ StyledRect {
+         }
+ 
+         StyledRect {
+-            color: Colours.tPalette.m3surfaceContainerHigh
++            border.width: 1
++            border.color: Colours.palette.m3outlineVariant
+             radius: Tokens.rounding.medium
+ 
+             implicitWidth: cancelText.implicitWidth + Tokens.padding.medium * 2
+@@ -70,7 +72,8 @@ StyledRect {
+         }
+ 
+         StyledRect {
+-            color: Colours.tPalette.m3surfaceContainerHigh
++            border.width: 1
++            border.color: Colours.palette.m3outlineVariant
+             radius: Tokens.rounding.medium
+ 
+             implicitWidth: cancelText.implicitWidth + Tokens.padding.medium * 2
+diff --git a/components/filedialog/FolderContents.qml b/components/filedialog/FolderContents.qml
+index 0357224..955a5b6 100644
+--- a/components/filedialog/FolderContents.qml
++++ b/components/filedialog/FolderContents.qml
+@@ -22,7 +22,7 @@ Item {
+ 
+     StyledRect {
+         anchors.fill: parent
+-        color: Colours.tPalette.m3surfaceContainer
++        color: Colours.palette.m3outlineVariant
+ 
+         layer.enabled: true
+         layer.effect: Mask {
+@@ -40,8 +40,8 @@ Item {
+ 
+         Rectangle {
+             anchors.fill: parent
+-            anchors.margins: Tokens.padding.extraSmall
+-            radius: Tokens.rounding.medium
++            anchors.margins: 1
++            radius: Tokens.rounding.small
+         }
+     }
+ 
+@@ -149,7 +149,7 @@ Item {
+     CurrentItem {
+         anchors.right: parent.right
+         anchors.bottom: parent.bottom
+-        anchors.margins: Tokens.padding.extraSmall
++        anchors.margins: 1
+ 
+         currentItem: view.currentItem
+     }
+diff --git a/components/filedialog/HeaderBar.qml b/components/filedialog/HeaderBar.qml
+index 19cb75a..c3bc9db 100644
+--- a/components/filedialog/HeaderBar.qml
++++ b/components/filedialog/HeaderBar.qml
+@@ -14,7 +14,7 @@ StyledRect {
+     implicitWidth: inner.implicitWidth + Tokens.padding.medium * 2
+     implicitHeight: inner.implicitHeight + Tokens.padding.medium * 2
+ 
+-    color: Colours.tPalette.m3surfaceContainer
++    color: "transparent"
+ 
+     RowLayout {
+         id: inner
+@@ -47,7 +47,8 @@ StyledRect {
+             Layout.fillWidth: true
+ 
+             radius: Tokens.rounding.medium
+-            color: Colours.tPalette.m3surfaceContainerHigh
++            border.width: 1
++            border.color: Colours.palette.m3outlineVariant
+ 
+             implicitHeight: pathComponents.implicitHeight + pathComponents.anchors.margins * 2
+ 
+diff --git a/components/filedialog/Sidebar.qml b/components/filedialog/Sidebar.qml
+index 8993dc4..6724fd5 100644
+--- a/components/filedialog/Sidebar.qml
++++ b/components/filedialog/Sidebar.qml
+@@ -16,7 +16,7 @@ StyledRect {
+     implicitWidth: Sizes.sidebarWidth
+     implicitHeight: inner.implicitHeight + Tokens.padding.medium * 2
+ 
+-    color: Colours.tPalette.m3surfaceContainer
++    color: "transparent"
+ 
+     ColumnLayout {
+         id: inner
+@@ -49,10 +49,10 @@ StyledRect {
+                 implicitHeight: placeInner.implicitHeight + Tokens.padding.medium * 2
+ 
+                 radius: Tokens.rounding.full
+-                color: Qt.alpha(Colours.palette.m3secondaryContainer, selected ? 1 : 0)
++                color: Qt.alpha(Colours.palette.m3primary, selected ? 1 : 0)
+ 
+                 StateLayer {
+-                    color: place.selected ? Colours.palette.m3onSecondaryContainer : Colours.palette.m3onSurface
++                    color: place.selected ? Colours.palette.m3onPrimary : Colours.palette.m3onSurface
+                     onClicked: {
+                         if (place.modelData === "Home")
+                             root.dialog.cwd = ["Home"];
+@@ -90,7 +90,7 @@ StyledRect {
+                                 return "video_library";
+                             return "folder";
+                         }
+-                        color: place.selected ? Colours.palette.m3onSecondaryContainer : Colours.palette.m3onSurface
++                        color: place.selected ? Colours.palette.m3onPrimary : Colours.palette.m3onSurface
+                         fontStyle: Tokens.font.icon.medium
+                         fill: place.selected ? 1 : 0
+ 
+@@ -104,7 +104,7 @@ StyledRect {
+                     StyledText {
+                         Layout.fillWidth: true
+                         text: place.modelData
+-                        color: place.selected ? Colours.palette.m3onSecondaryContainer : Colours.palette.m3onSurface
++                        color: place.selected ? Colours.palette.m3onPrimary : Colours.palette.m3onSurface
+                         font: Tokens.font.body.small
+                         elide: Text.ElideRight
+                     }
+diff --git a/components/widgets/CoverArt.qml b/components/widgets/CoverArt.qml
+index 1c7fbdb..aaa7470 100644
+--- a/components/widgets/CoverArt.qml
++++ b/components/widgets/CoverArt.qml
+@@ -1,8 +1,6 @@
+ pragma ComponentBehavior: Bound
+ 
+ import QtQuick
+-import QtQuick.Effects
+-import M3Shapes
+ import Caelestia.Config
+ import qs.components
+ import qs.components.controls
+@@ -18,15 +16,6 @@ Item {
+     property bool hadPrevious
+     property color fallbackColour: Colours.layer(Colours.palette.m3surfaceContainerHighest, 2)
+ 
+-    // Slight glow to separate from bg
+-    layer.enabled: true
+-    layer.effect: MultiEffect {
+-        shadowEnabled: true
+-        blurMax: 1
+-        shadowColor: Colours.palette.m3outline
+-        shadowOpacity: 0.3
+-    }
+-
+     Behavior on fallbackColour {
+         CAnim {}
+     }
+@@ -38,22 +27,12 @@ Item {
+         layer.enabled: true
+         opacity: root.fallbackColour.a
+ 
+-        MaterialShape {
++        Block {
+             id: shape
+ 
+             implicitSize: root.width
+-            shape: MaterialShape.Cookie12Sided
++            radius: width / 2
+             color: Qt.alpha(root.fallbackColour, 1)
+-
+-            Anim on rotation {
+-                running: true
+-                paused: !Players.active?.isPlaying
+-                from: 360
+-                to: 0
+-                duration: 23500
+-                easing.type: Easing.Linear
+-                loops: Animation.Infinite
+-            }
+         }
+     }
+ 
+@@ -104,4 +83,11 @@ Item {
+             maskSource: shapeWrapper
+         }
+     }
++
++    StyledRect {
++        anchors.fill: parent
++        radius: width / 2
++        border.width: 1
++        border.color: Colours.palette.m3outline
++    }
+ }
+diff --git a/modules/bar/components/StatusIcons.qml b/modules/bar/components/StatusIcons.qml
+index 7927bfd..5fb873c 100644
+--- a/modules/bar/components/StatusIcons.qml
++++ b/modules/bar/components/StatusIcons.qml
+@@ -42,9 +42,6 @@ StyledRect {
+         return false;
+     }
+ 
+-    color: Colours.tPalette.m3surfaceContainer
+-    radius: Tokens.rounding.full
+-
+     clip: true
+     implicitWidth: Tokens.sizes.bar.innerWidth
+     implicitHeight: iconColumn.implicitHeight + Tokens.padding.medium * 2
+diff --git a/modules/bar/components/workspaces/Workspaces.qml b/modules/bar/components/workspaces/Workspaces.qml
+index e26c167..1ca131b 100644
+--- a/modules/bar/components/workspaces/Workspaces.qml
++++ b/modules/bar/components/workspaces/Workspaces.qml
+@@ -80,9 +80,6 @@ ClipRect {
+     implicitWidth: Tokens.sizes.bar.innerWidth
+     implicitHeight: workspaces.layoutHeight + workspaces.anchors.margins * 2 + aboveCue.height + belowCue.height
+ 
+-    color: Colours.tPalette.m3surfaceContainer
+-    radius: Tokens.rounding.full
+-
+     Item {
+         anchors.left: parent.left
+         anchors.right: parent.right
+diff --git a/modules/bar/popouts/AudioPopout.qml b/modules/bar/popouts/AudioPopout.qml
+index 5aee2bc..46f0161 100644
+--- a/modules/bar/popouts/AudioPopout.qml
++++ b/modules/bar/popouts/AudioPopout.qml
+@@ -105,8 +105,7 @@ Item {
+         IconTextButton {
+             Layout.fillWidth: true
+             Layout.topMargin: Tokens.spacing.medium
+-            inactiveColour: Colours.palette.m3primaryContainer
+-            inactiveOnColour: Colours.palette.m3onPrimaryContainer
++            type: IconTextButton.Tonal
+             verticalPadding: Tokens.padding.extraSmall
+             text: Tr.tr("Open settings")
+             icon: "settings"
+diff --git a/modules/bar/popouts/Battery.qml b/modules/bar/popouts/Battery.qml
+index c5c6ddb..c83c1cf 100644
+--- a/modules/bar/popouts/Battery.qml
++++ b/modules/bar/popouts/Battery.qml
+@@ -93,8 +93,9 @@ Column {
+             implicitWidth: child.implicitWidth + Tokens.padding.medium * 2
+             implicitHeight: child.implicitHeight + Tokens.padding.large
+ 
+-            color: Colours.palette.m3error
+-            radius: Tokens.rounding.large
++            radius: Tokens.rounding.small
++            border.width: 1
++            border.color: Colours.palette.m3error
+ 
+             Column {
+                 id: child
+@@ -110,14 +111,14 @@ Column {
+                         anchors.verticalCenterOffset: -font.pointSize / 10
+ 
+                         text: "warning"
+-                        color: Colours.palette.m3onError
++                        color: Colours.palette.m3error
+                     }
+ 
+                     StyledText {
+                         anchors.verticalCenter: parent.verticalCenter
+                         // TRANSLATORS: charger or thermal warning: the battery cannot draw full power
+                         text: Tr.tr("Performance degraded")
+-                        color: Colours.palette.m3onError
++                        color: Colours.palette.m3error
+                         font: Tokens.font.title.small
+                     }
+ 
+@@ -126,7 +127,7 @@ Column {
+                         anchors.verticalCenterOffset: -font.pointSize / 10
+ 
+                         text: "warning"
+-                        color: Colours.palette.m3onError
++                        color: Colours.palette.m3error
+                     }
+                 }
+ 
+@@ -134,7 +135,7 @@ Column {
+                     anchors.horizontalCenter: parent.horizontalCenter
+ 
+                     text: root.perfDegradationToString(PowerProfiles.degradationReason)
+-                    color: Colours.palette.m3onError
++                    color: Colours.palette.m3error
+                 }
+             }
+         }
+@@ -157,8 +158,9 @@ Column {
+         implicitWidth: saver.implicitHeight + balance.implicitHeight + perf.implicitHeight + Tokens.padding.medium * 2 + Tokens.spacing.largeIncreased * 2
+         implicitHeight: Math.max(saver.implicitHeight, balance.implicitHeight, perf.implicitHeight) + Tokens.padding.small
+ 
+-        color: Colours.tPalette.m3surfaceContainer
+-        radius: Tokens.rounding.full
++        radius: Tokens.rounding.small
++        border.width: 1
++        border.color: Colours.palette.m3outlineVariant
+ 
+         StyledRect {
+             id: indicator
+diff --git a/modules/bar/popouts/Bluetooth.qml b/modules/bar/popouts/Bluetooth.qml
+index 30176e5..c033c56 100644
+--- a/modules/bar/popouts/Bluetooth.qml
++++ b/modules/bar/popouts/Bluetooth.qml
+@@ -120,7 +120,6 @@ ColumnLayout {
+                 implicitHeight: connectIcon.implicitHeight + Tokens.padding.extraSmall
+ 
+                 radius: Tokens.rounding.full
+-                color: Qt.alpha(Colours.palette.m3primary, device.modelData.state === BluetoothDeviceState.Connected ? 1 : 0)
+ 
+                 CircularIndicator {
+                     anchors.fill: parent
+@@ -128,7 +127,7 @@ ColumnLayout {
+                 }
+ 
+                 StateLayer {
+-                    color: device.modelData.state === BluetoothDeviceState.Connected ? Colours.palette.m3onPrimary : Colours.palette.m3onSurface
++                    color: device.modelData.state === BluetoothDeviceState.Connected ? Colours.palette.m3primary : Colours.palette.m3onSurface
+                     disabled: device.loading
+                     onClicked: device.modelData.connected = !device.modelData.connected
+                 }
+@@ -139,7 +138,7 @@ ColumnLayout {
+                     anchors.centerIn: parent
+                     animate: true
+                     text: device.modelData.connected ? "link_off" : "link"
+-                    color: device.modelData.state === BluetoothDeviceState.Connected ? Colours.palette.m3onPrimary : Colours.palette.m3onSurface
++                    color: device.modelData.state === BluetoothDeviceState.Connected ? Colours.palette.m3primary : Colours.palette.m3onSurface
+ 
+                     opacity: device.loading ? 0 : 1
+ 
+@@ -176,8 +175,7 @@ ColumnLayout {
+     IconTextButton {
+         Layout.fillWidth: true
+         Layout.topMargin: Tokens.spacing.medium
+-        inactiveColour: Colours.palette.m3primaryContainer
+-        inactiveOnColour: Colours.palette.m3onPrimaryContainer
++        type: IconTextButton.Tonal
+         verticalPadding: Tokens.padding.extraSmall
+         text: Tr.tr("Open settings")
+         icon: "settings"
+diff --git a/modules/bar/popouts/Network.qml b/modules/bar/popouts/Network.qml
+index e6fd576..84100ed 100644
+--- a/modules/bar/popouts/Network.qml
++++ b/modules/bar/popouts/Network.qml
+@@ -118,7 +118,6 @@ ColumnLayout {
+                 implicitHeight: wirelessConnectIcon.implicitHeight + Tokens.padding.extraSmall
+ 
+                 radius: Tokens.rounding.full
+-                color: Qt.alpha(Colours.palette.m3primary, networkItem.modelData.active ? 1 : 0)
+ 
+                 CircularIndicator {
+                     anchors.fill: parent
+@@ -126,7 +125,7 @@ ColumnLayout {
+                 }
+ 
+                 StateLayer {
+-                    color: networkItem.modelData.active ? Colours.palette.m3onPrimary : Colours.palette.m3onSurface
++                    color: networkItem.modelData.active ? Colours.palette.m3primary : Colours.palette.m3onSurface
+                     disabled: networkItem.loading || !Nmcli.wifiEnabled
+ 
+                     onClicked: {
+@@ -153,7 +152,7 @@ ColumnLayout {
+                     anchors.centerIn: parent
+                     animate: true
+                     text: networkItem.modelData.active ? "link_off" : "link"
+-                    color: networkItem.modelData.active ? Colours.palette.m3onPrimary : Colours.palette.m3onSurface
++                    color: networkItem.modelData.active ? Colours.palette.m3primary : Colours.palette.m3onSurface
+ 
+                     opacity: networkItem.loading ? 0 : 1
+ 
+@@ -174,11 +173,12 @@ ColumnLayout {
+         Layout.fillWidth: true
+         implicitHeight: rescanBtn.implicitHeight + Tokens.padding.small
+ 
+-        radius: Tokens.rounding.full
+-        color: Colours.palette.m3primaryContainer
++        radius: Tokens.rounding.small
++        border.width: 1
++        border.color: Colours.palette.m3outlineVariant
+ 
+         StateLayer {
+-            color: Colours.palette.m3onPrimaryContainer
++            color: Colours.palette.m3primary
+             disabled: Nmcli.scanning || !Nmcli.wifiEnabled
+             onClicked: Nmcli.rescanWifi()
+         }
+@@ -196,13 +196,13 @@ ColumnLayout {
+                 Layout.topMargin: Math.round(fontInfo.pointSize * 0.0575)
+                 animate: true
+                 text: "wifi_find"
+-                color: Colours.palette.m3onPrimaryContainer
++                color: Colours.palette.m3primary
+             }
+ 
+             StyledText {
+                 Layout.topMargin: -Math.round(scanIcon.fontInfo.pointSize * 0.0575)
+                 text: Tr.tr("Rescan networks")
+-                color: Colours.palette.m3onPrimaryContainer
++                color: Colours.palette.m3primary
+             }
+ 
+             Behavior on opacity {
+@@ -301,7 +301,6 @@ ColumnLayout {
+                 implicitHeight: connectIcon.implicitHeight + Tokens.padding.extraSmall
+ 
+                 radius: Tokens.rounding.full
+-                color: Qt.alpha(Colours.palette.m3primary, ethernetItem.modelData.connected ? 1 : 0)
+ 
+                 CircularIndicator {
+                     anchors.fill: parent
+@@ -309,7 +308,7 @@ ColumnLayout {
+                 }
+ 
+                 StateLayer {
+-                    color: ethernetItem.modelData.connected ? Colours.palette.m3onPrimary : Colours.palette.m3onSurface
++                    color: ethernetItem.modelData.connected ? Colours.palette.m3primary : Colours.palette.m3onSurface
+                     disabled: ethernetItem.loading
+ 
+                     onClicked: {
+@@ -327,7 +326,7 @@ ColumnLayout {
+                     anchors.centerIn: parent
+                     animate: true
+                     text: ethernetItem.modelData.connected ? "link_off" : "link"
+-                    color: ethernetItem.modelData.connected ? Colours.palette.m3onPrimary : Colours.palette.m3onSurface
++                    color: ethernetItem.modelData.connected ? Colours.palette.m3primary : Colours.palette.m3onSurface
+ 
+                     opacity: ethernetItem.loading ? 0 : 1
+ 
+diff --git a/modules/bar/popouts/TrayMenu.qml b/modules/bar/popouts/TrayMenu.qml
+index 59a88e9..b8d9580 100644
+--- a/modules/bar/popouts/TrayMenu.qml
++++ b/modules/bar/popouts/TrayMenu.qml
+@@ -197,11 +197,12 @@ StackView {
+                         anchors.rightMargin: -Tokens.padding.large
+ 
+                         radius: Tokens.rounding.full
+-                        color: Colours.palette.m3secondaryContainer
++                        border.width: 1
++                        border.color: Colours.palette.m3outlineVariant
+ 
+                         StateLayer {
+                             radius: parent.radius
+-                            color: Colours.palette.m3onSecondaryContainer
++                            color: Colours.palette.m3primary
+                             onClicked: root.pop()
+                         }
+                     }
+@@ -214,13 +215,13 @@ StackView {
+                         MaterialIcon {
+                             anchors.verticalCenter: parent.verticalCenter
+                             text: "chevron_left"
+-                            color: Colours.palette.m3onSecondaryContainer
++                            color: Colours.palette.m3primary
+                         }
+ 
+                         StyledText {
+                             anchors.verticalCenter: parent.verticalCenter
+                             text: Tr.trCtx("Back", "button")
+-                            color: Colours.palette.m3onSecondaryContainer
++                            color: Colours.palette.m3primary
+                         }
+                     }
+                 }
+diff --git a/modules/bar/popouts/WirelessPassword.qml b/modules/bar/popouts/WirelessPassword.qml
+index 2763223..16157c3 100644
+--- a/modules/bar/popouts/WirelessPassword.qml
++++ b/modules/bar/popouts/WirelessPassword.qml
+@@ -130,8 +130,6 @@ ColumnLayout {
+         Layout.fillWidth: true
+         Layout.preferredWidth: 400
+         implicitHeight: content.implicitHeight + Tokens.padding.extraLargeIncreased
+-        radius: Tokens.rounding.large
+-        color: Colours.tPalette.m3surfaceContainer
+         visible: root.shouldBeVisible || root.isClosing
+         opacity: root.shouldBeVisible && !root.isClosing ? 1 : 0
+         scale: root.shouldBeVisible && !root.isClosing ? 1 : 0.7
+@@ -340,8 +338,7 @@ ColumnLayout {
+                 StyledRect {
+                     anchors.fill: parent
+                     radius: Tokens.rounding.large
+-                    color: passwordContainer.activeFocus ? Qt.lighter(Colours.tPalette.m3surfaceContainer, 1.05) : Colours.tPalette.m3surfaceContainer
+-                    border.width: passwordContainer.activeFocus || connectButton.hasError ? 4 : (root.shouldBeVisible ? 1 : 0)
++                    border.width: passwordContainer.activeFocus || connectButton.hasError ? 2 : (root.shouldBeVisible ? 1 : 0)
+                     border.color: {
+                         if (connectButton.hasError) {
+                             return Colours.palette.m3error;
+@@ -479,8 +476,7 @@ ColumnLayout {
+ 
+                     Layout.fillWidth: true
+                     Layout.minimumHeight: Tokens.font.body.medium.pointSize + Tokens.padding.medium * 2
+-                    inactiveColour: Colours.palette.m3secondaryContainer
+-                    inactiveOnColour: Colours.palette.m3onSecondaryContainer
++                    type: TextButton.Tonal
+                     text: Tr.trCtx("Cancel", "button")
+ 
+                     onClicked: root.closeDialog()
+diff --git a/modules/dashboard/Dash.qml b/modules/dashboard/Dash.qml
+index 76cf5c2..45eaa7e 100644
+--- a/modules/dashboard/Dash.qml
++++ b/modules/dashboard/Dash.qml
+@@ -1,8 +1,8 @@
++import QtQuick
+ import QtQuick.Layouts
+ import Caelestia.Config
+ import qs.components
+ import qs.components.filedialog
+-import qs.services
+ import qs.modules.dashboard.dash
+ 
+ GridLayout {
+@@ -11,8 +11,8 @@ GridLayout {
+     required property ScreenState screenState
+     required property FileDialog facePicker
+ 
+-    rowSpacing: Tokens.spacing.medium
+-    columnSpacing: Tokens.spacing.medium
++    rowSpacing: Tokens.spacing.medium * 2
++    columnSpacing: Tokens.spacing.medium * 2
+ 
+     Rect {
+         Layout.column: 2
+@@ -20,8 +20,6 @@ GridLayout {
+         Layout.preferredWidth: Tokens.sizes.dashboard.userWidth
+         Layout.fillHeight: true
+ 
+-        radius: Tokens.rounding.extraLarge
+-
+         User {
+             id: user
+ 
+@@ -36,8 +34,6 @@ GridLayout {
+         Layout.preferredWidth: Tokens.sizes.dashboard.weatherWidth
+         Layout.preferredHeight: weather.implicitHeight
+ 
+-        radius: Tokens.rounding.extraLarge * 1.5
+-
+         SmallWeather {
+             id: weather
+         }
+@@ -48,8 +44,6 @@ GridLayout {
+         Layout.preferredWidth: dateTime.implicitWidth
+         Layout.fillHeight: true
+ 
+-        radius: Tokens.rounding.large
+-
+         DateTime {
+             id: dateTime
+         }
+@@ -62,8 +56,6 @@ GridLayout {
+         Layout.fillWidth: true
+         Layout.preferredHeight: calendar.implicitHeight
+ 
+-        radius: Tokens.rounding.extraLarge
+-
+         Calendar {
+             id: calendar
+ 
+@@ -77,8 +69,6 @@ GridLayout {
+         Layout.preferredWidth: resources.implicitWidth
+         Layout.fillHeight: true
+ 
+-        radius: Tokens.rounding.large
+-
+         Resources {
+             id: resources
+         }
+@@ -91,14 +81,30 @@ GridLayout {
+         Layout.preferredWidth: media.implicitWidth
+         Layout.fillHeight: true
+ 
+-        radius: Tokens.rounding.extraLarge * 2
+-
+         Media {
+             id: media
+         }
+     }
+ 
+-    component Rect: StyledRect {
+-        color: Colours.tPalette.m3surfaceContainer
++    component Rect: Item {
++        id: cell
++
++        Rule {
++            visible: cell.Layout.row > 0
++            anchors.left: parent.left
++            anchors.right: parent.right
++            anchors.leftMargin: cell.Layout.column > 0 ? -root.columnSpacing / 2 : 0
++            anchors.rightMargin: cell.Layout.column < 4 ? -root.columnSpacing / 2 : 0
++            anchors.bottom: parent.top
++            anchors.bottomMargin: root.rowSpacing / 2
++        }
++
++        Rule {
++            visible: cell.Layout.column > 0
++            anchors.top: parent.top
++            anchors.bottom: parent.bottom
++            anchors.right: parent.left
++            anchors.rightMargin: root.columnSpacing / 2
++        }
+     }
+ }
+diff --git a/modules/dashboard/Media.qml b/modules/dashboard/Media.qml
+index b135fd0..cc6d748 100644
+--- a/modules/dashboard/Media.qml
++++ b/modules/dashboard/Media.qml
+@@ -1,6 +1,5 @@
+ import QtQuick
+ import QtQuick.Layouts
+-import M3Shapes
+ import Caelestia.Config
+ import Caelestia.I18n
+ import qs.components
+@@ -15,10 +14,6 @@ Item {
+     implicitWidth: Tokens.sizes.dashboard.mediaTabWidth
+     implicitHeight: Tokens.sizes.dashboard.mediaTabHeight
+ 
+-    BackgroundShapes {
+-        anchors.fill: parent
+-    }
+-
+     RowLayout {
+         anchors.fill: parent
+         anchors.margins: Tokens.padding.large
+@@ -91,26 +86,11 @@ Item {
+                 sourceComponent: ColumnLayout {
+                     spacing: Tokens.spacing.small
+ 
+-                    MaterialShape {
+-                        Layout.topMargin: (pathBounds().height - implicitSize) / 2
+-                        Layout.bottomMargin: (pathBounds().height - implicitSize) / 2 + Tokens.spacing.small
++                    MaterialIcon {
+                         Layout.alignment: Qt.AlignHCenter
+-                        color: Colours.palette.m3primaryContainer
+-                        implicitSize: icon.implicitHeight + Tokens.padding.extraLarge * 2
+-                        shape: MaterialShape.ClamShell
+-
+-                        Behavior on color {
+-                            CAnim {}
+-                        }
+-
+-                        MaterialIcon {
+-                            id: icon
+-
+-                            anchors.centerIn: parent
+-                            text: "queue_music"
+-                            fontStyle: Tokens.font.icon.builders.large.scale(2).build()
+-                            color: Colours.palette.m3onPrimaryContainer
+-                        }
++                        text: "queue_music"
++                        fontStyle: Tokens.font.icon.builders.large.scale(2).build()
++                        color: Colours.palette.m3primary
+                     }
+ 
+                     StyledText {
+diff --git a/modules/dashboard/Performance.qml b/modules/dashboard/Performance.qml
+index cd9ad42..78465a3 100644
+--- a/modules/dashboard/Performance.qml
++++ b/modules/dashboard/Performance.qml
+@@ -105,6 +105,10 @@ Item {
+                 }
+             }
+ 
++            Rule {
++                Layout.fillWidth: true
++            }
++
+             RowLayout {
+                 spacing: Tokens.spacing.medium
+                 visible: storageCard.active || networkCard.active || memoryCard.active
+@@ -116,6 +120,10 @@ Item {
+                     sourceComponent: StorageCard {}
+                 }
+ 
++                Rule {
++                    Layout.fillHeight: true
++                }
++
+                 WrappedLoader {
+                     id: networkCard
+ 
+@@ -123,6 +131,10 @@ Item {
+                     sourceComponent: NetworkCard {}
+                 }
+ 
++                Rule {
++                    Layout.fillHeight: true
++                }
++
+                 WrappedLoader {
+                     id: memoryCard
+ 
+@@ -131,6 +143,10 @@ Item {
+                 }
+             }
+ 
++            Rule {
++                Layout.fillWidth: true
++            }
++
+             DiskCard {
+                 Layout.fillWidth: true
+             }
+diff --git a/modules/dashboard/WeatherTab.qml b/modules/dashboard/WeatherTab.qml
+index 6b694a2..a487200 100644
+--- a/modules/dashboard/WeatherTab.qml
++++ b/modules/dashboard/WeatherTab.qml
+@@ -65,12 +65,13 @@ Item {
+             }
+         }
+ 
+-        StyledRect {
++        Rule {
+             Layout.fillWidth: true
+-            implicitHeight: bigInfoRow.implicitHeight + Tokens.padding.small
++        }
+ 
+-            radius: Tokens.rounding.extraLarge * 2
+-            color: Colours.tPalette.m3surfaceContainer
++        Item {
++            Layout.fillWidth: true
++            implicitHeight: bigInfoRow.implicitHeight + Tokens.padding.small
+ 
+             RowLayout {
+                 id: bigInfoRow
+@@ -106,6 +107,10 @@ Item {
+             }
+         }
+ 
++        Rule {
++            Layout.fillWidth: true
++        }
++
+         RowLayout {
+             Layout.fillWidth: true
+             spacing: Tokens.spacing.medium
+@@ -130,13 +135,16 @@ Item {
+             }
+         }
+ 
++        Rule {
++            Layout.fillWidth: true
++        }
++
+         StyledText {
+-            Layout.topMargin: Tokens.spacing.medium
+-            Layout.leftMargin: Tokens.padding.medium
++            Layout.leftMargin: Tokens.padding.large
+             visible: forecastRepeater.count > 0
+             text: Tr.tr("7-day forecast")
+             font: Tokens.font.body.builders.medium.weight(Font.DemiBold).build()
+-            color: Colours.palette.m3onSurface
++            color: Colours.palette.m3primary
+         }
+ 
+         RowLayout {
+@@ -148,7 +156,7 @@ Item {
+ 
+                 model: Weather.forecast
+ 
+-                StyledRect {
++                Item {
+                     id: forecastItem
+ 
+                     required property int index
+@@ -157,8 +165,13 @@ Item {
+                     Layout.fillWidth: true
+                     implicitHeight: forecastItemColumn.implicitHeight + Tokens.padding.medium * 2
+ 
+-                    radius: Tokens.rounding.large
+-                    color: Colours.tPalette.m3surfaceContainer
++                    Rule {
++                        visible: forecastItem.index > 0
++                        anchors.right: parent.left
++                        anchors.rightMargin: Tokens.spacing.medium / 2
++                        anchors.top: parent.top
++                        anchors.bottom: parent.bottom
++                    }
+ 
+                     ColumnLayout {
+                         id: forecastItemColumn
+@@ -205,7 +218,7 @@ Item {
+         }
+     }
+ 
+-    component DetailCard: StyledRect {
++    component DetailCard: Item {
+         id: detailRoot
+ 
+         property string icon
+@@ -215,8 +228,6 @@ Item {
+ 
+         Layout.fillWidth: true
+         Layout.preferredHeight: 60
+-        radius: Tokens.rounding.medium
+-        color: Colours.tPalette.m3surfaceContainer
+ 
+         Row {
+             anchors.centerIn: parent
+diff --git a/modules/dashboard/dash/Calendar.qml b/modules/dashboard/dash/Calendar.qml
+index 6ed38cb..4f725a6 100644
+--- a/modules/dashboard/dash/Calendar.qml
++++ b/modules/dashboard/dash/Calendar.qml
+@@ -3,7 +3,6 @@ pragma ComponentBehavior: Bound
+ import QtQuick
+ import QtQuick.Controls
+ import QtQuick.Layouts
+-import M3Shapes
+ import Caelestia.Config
+ import Caelestia.I18n
+ import qs.components
+@@ -118,7 +117,7 @@ CustomMouseArea {
+ 
+                 StateLayer {
+                     color: Colours.palette.m3primary
+-                    radius: pressed ? Tokens.rounding.small : height / 2
++                    radius: Tokens.rounding.small
+                     disabled: {
+                         const now = new Date();
+                         return root.nonAnimCurrMonth === now.getMonth() && root.nonAnimCurrYear === now.getFullYear();
+@@ -221,7 +220,7 @@ CustomMouseArea {
+                 }
+             }
+ 
+-            MaterialShape {
++            Block {
+                 id: todayIndicator
+ 
+                 readonly property Item todayItem: grid.contentItem.children.find(c => c.model.today) ?? null
+@@ -236,7 +235,6 @@ CustomMouseArea {
+                 y: today ? today.y - Tokens.padding.extraSmall - 1 : 0
+ 
+                 implicitSize: today ? Math.max(today.implicitWidth, today.implicitHeight) + Tokens.padding.extraSmall * 2 : 0
+-                shape: MaterialShape.Sunny
+ 
+                 clip: true
+                 color: Colours.palette.m3primary
+diff --git a/modules/dashboard/dash/Media.qml b/modules/dashboard/dash/Media.qml
+index ecfe243..710e1ac 100644
+--- a/modules/dashboard/dash/Media.qml
++++ b/modules/dashboard/dash/Media.qml
+@@ -54,11 +54,6 @@ Item {
+         startAngle: -90 - sweepAngle / 2
+         sweepAngle: Tokens.sizes.dashboard.mediaProgressSweep
+         value: root.playerProgress
+-
+-        wavy: true
+-        waveFrequency: 8
+-        waveDuration: 2000
+-        wavePaused: !Players.active?.isPlaying
+     }
+ 
+     CoverArt {
+diff --git a/modules/dashboard/dash/User.qml b/modules/dashboard/dash/User.qml
+index 65b58af..67a578b 100644
+--- a/modules/dashboard/dash/User.qml
++++ b/modules/dashboard/dash/User.qml
+@@ -1,7 +1,6 @@
+ pragma ComponentBehavior: Bound
+ 
+ import QtQuick
+-import M3Shapes
+ import Caelestia.Config
+ import Caelestia.I18n
+ import Caelestia.Multimedia
+@@ -32,16 +31,17 @@ Item {
+         anchors.top: parent.top
+         anchors.bottom: parent.bottom
+         anchors.left: logoShape.right
+-        anchors.leftMargin: -(Tokens.padding.largeIncreased + Tokens.padding.extraLarge) / 2
++        anchors.leftMargin: Tokens.spacing.medium
+         implicitWidth: height
+ 
+-        MaterialShape {
++        Block {
+             id: shape
+ 
+             anchors.centerIn: parent
+             implicitSize: parent.height
+-            shape: MaterialShape.Pill
+             color: Qt.alpha(root.pfpFallbackColour, 1)
++            border.width: 1
++            border.color: Colours.palette.m3outlineVariant
+             opacity: root.pfpFallbackColour.a
+             layer.enabled: true
+ 
+@@ -104,10 +104,9 @@ Item {
+                     }
+                 }
+ 
+-                MaterialShape {
++                Block {
+                     anchors.centerIn: parent
+                     implicitSize: parent.height * 0.7
+-                    shape: MaterialShape.Diamond
+                     color: Colours.palette.m3primary
+                     scale: mouse.pressed ? 0.9 : mouse.containsMouse ? 1 : 0.7
+ 
+@@ -132,13 +131,12 @@ Item {
+         }
+     }
+ 
+-    MaterialShape {
++    Block {
+         id: logoShape
+ 
+         x: Tokens.padding.extraSmall
+         implicitSize: Tokens.sizes.dashboard.logoSize + Tokens.padding.small * 2
+-        shape: MaterialShape.Gem
+-        color: Colours.palette.m3primaryContainer
++        color: "transparent"
+ 
+         Behavior on color {
+             CAnim {}
+@@ -173,16 +171,14 @@ Item {
+         }
+     }
+ 
+-    MaterialShape {
++    Block {
+         id: uptimeShape
+ 
+         anchors.bottom: parent.bottom
+         anchors.left: pfpContainer.right
+-        anchors.bottomMargin: -Tokens.padding.small // Clamshell is taller than what it is visually
+-        anchors.leftMargin: -Tokens.padding.extraLargeIncreased
++        anchors.leftMargin: Tokens.spacing.extraSmall
+         implicitSize: Tokens.sizes.dashboard.uptimeSize + Tokens.padding.small * 2
+-        shape: MaterialShape.ClamShell
+-        color: Colours.palette.m3tertiaryContainer
++        color: "transparent"
+ 
+         Behavior on color {
+             CAnim {}
+@@ -191,7 +187,7 @@ Item {
+         MaterialIcon {
+             anchors.centerIn: parent
+             text: "clock_arrow_up"
+-            color: Colours.palette.m3onTertiaryContainer
++            color: Colours.palette.m3tertiary
+             fontStyle: Tokens.font.icon.medium
+         }
+     }
+@@ -199,67 +195,39 @@ Item {
+     StyledText {
+         anchors.left: uptimeShape.right
+         anchors.verticalCenter: uptimeShape.verticalCenter
+-        anchors.leftMargin: Tokens.spacing.small
+         anchors.verticalCenterOffset: Math.round(fontInfo.pointSize * 0.1)
+ 
+         // TRANSLATORS: %1 = system uptime, e.g. "2 days, 3 hours"
+         text: Tr.trCtx("up %1", "system uptime").arg(SysInfo.uptimeShort)
+-        width: Tokens.sizes.dashboard.userWidth - x - Tokens.padding.extraLarge
++        width: Tokens.sizes.dashboard.userWidth - x - Tokens.padding.large
++        wrapMode: Text.WordWrap
++        maximumLineCount: 2
+         elide: Text.ElideRight
+     }
+ 
+-    StyledRect {
+-        id: bubble1
+-
+-        anchors.left: pfpContainer.right
+-        anchors.top: bubble2.bottom
+-        anchors.leftMargin: Tokens.spacing.small
+-        anchors.topMargin: -Tokens.spacing.extraSmall
+-
+-        implicitWidth: 10
+-        implicitHeight: 10
+-        radius: Tokens.rounding.full
+-        color: Colours.palette.m3secondaryContainer
+-    }
+-
+-    StyledRect {
+-        id: bubble2
+-
+-        anchors.left: bubble1.right
+-        anchors.verticalCenter: wmContainer.bottom
+-        anchors.leftMargin: Tokens.spacing.extraSmall
+-
+-        implicitWidth: 15
+-        implicitHeight: 15
+-        radius: Tokens.rounding.full
+-        color: Colours.palette.m3secondaryContainer
+-    }
+-
+-    StyledRect {
++    Item {
+         id: wmContainer
+ 
+-        anchors.left: bubble2.left
+-        anchors.leftMargin: -Tokens.padding.medium
+-        y: Tokens.padding.extraSmall
+-
+-        radius: Tokens.rounding.largeIncreased
+-        color: Colours.palette.m3secondaryContainer
+-        implicitWidth: wmLabel.implicitWidth + Tokens.padding.medium * 2
+-        implicitHeight: wmLabel.implicitHeight + Tokens.padding.small * 2
++        anchors.left: uptimeShape.left
++        anchors.leftMargin: (uptimeShape.width - wmIcon.implicitWidth) / 2
++        anchors.top: parent.top
++        anchors.topMargin: Tokens.padding.small
++        implicitWidth: wmLabel.implicitWidth
++        implicitHeight: wmLabel.implicitHeight
+ 
+         Row {
+             id: wmLabel
+ 
+             anchors.centerIn: parent
+-            spacing: Tokens.spacing.extraSmall
++            spacing: (uptimeShape.width - wmIcon.implicitWidth) / 2
+ 
+             MaterialIcon {
+                 id: wmIcon
+ 
+                 anchors.verticalCenter: parent.verticalCenter
+                 text: "select_window"
+-                color: Colours.palette.m3onSecondaryContainer
+-                fontStyle: wmText.font
++                color: Colours.palette.m3secondary
++                fontStyle: Tokens.font.icon.medium
+             }
+ 
+             StyledText {
+@@ -267,9 +235,7 @@ Item {
+ 
+                 anchors.verticalCenter: parent.verticalCenter
+                 anchors.verticalCenterOffset: Math.round(fontInfo.pointSize * 0.1)
+-                text: SysInfo.wm + "..."
+-                color: Colours.palette.m3onSecondaryContainer
+-                font: Tokens.font.body.builders.small.vaxis("slnt", -4).build()
++                text: SysInfo.wm
+                 width: Math.min(implicitWidth, Tokens.sizes.dashboard.userWidth - wmContainer.x - Tokens.padding.medium * 2 - wmIcon.implicitWidth - wmLabel.spacing - Tokens.padding.extraLarge)
+                 elide: Text.ElideRight
+             }
+diff --git a/modules/dashboard/media/BackgroundShapes.qml b/modules/dashboard/media/BackgroundShapes.qml
+deleted file mode 100644
+index 8523b9b..0000000
+--- a/modules/dashboard/media/BackgroundShapes.qml
++++ /dev/null
+@@ -1,97 +0,0 @@
+-pragma ComponentBehavior: Bound
+-
+-import QtQuick
+-import M3Shapes
+-import qs.components
+-import qs.services
+-
+-Item {
+-    id: root
+-
+-    readonly property list<int> shapePool: [MaterialShape.Circle, MaterialShape.Cookie4Sided, MaterialShape.Cookie6Sided, MaterialShape.Cookie7Sided, MaterialShape.Cookie9Sided, MaterialShape.Cookie12Sided, MaterialShape.Sunny, MaterialShape.VerySunny, MaterialShape.SoftBurst, MaterialShape.Pentagon, MaterialShape.Gem, MaterialShape.Arch, MaterialShape.Arrow, MaterialShape.Pill, MaterialShape.Triangle, MaterialShape.Fan, MaterialShape.Oval]
+-
+-    property int count: 14
+-    property real minSize: 36
+-    property real maxSize: 124
+-    property real minSpeed: 4
+-    property real maxSpeed: 18
+-    property real minRotSpeed: -12
+-    property real maxRotSpeed: 12
+-    property list<real> lightOpacities: [0.34, 0.34, 0.08, 0.2]
+-    property list<real> darkOpacities: [0.16, 0.16, 0.04, 0.16]
+-
+-    function rand(min: real, max: real): real {
+-        return min + Math.random() * (max - min);
+-    }
+-
+-    function signedRand(min: real, max: real): real {
+-        return rand(min, max) * (Math.random() < 0.5 ? -1 : 1);
+-    }
+-
+-    clip: true
+-    Component.onCompleted: shapes.model = count
+-
+-    Repeater {
+-        id: shapes
+-
+-        DriftingShape {}
+-    }
+-
+-    FrameAnimation {
+-        running: root.visible && root.width > 0 && root.height > 0 && (Players.active?.isPlaying ?? false)
+-        onTriggered: {
+-            const dt = frameTime;
+-            for (let i = 0; i < shapes.count; i++) {
+-                const s = shapes.itemAt(i) as DriftingShape;
+-                if (!s)
+-                    continue;
+-
+-                s.x += s.vx * dt;
+-                s.y += s.vy * dt;
+-                s.rotation += s.vr * dt;
+-
+-                if (s.x + s.width < 0)
+-                    s.x = root.width;
+-                else if (s.x > root.width)
+-                    s.x = -s.width;
+-
+-                if (s.y + s.height < 0)
+-                    s.y = root.height;
+-                else if (s.y > root.height)
+-                    s.y = -s.height;
+-            }
+-        }
+-    }
+-
+-    component DriftingShape: MaterialShape {
+-        id: shapeItem
+-
+-        required property int index
+-
+-        property real vx: root.signedRand(root.minSpeed, root.maxSpeed)
+-        property real vy: root.signedRand(root.minSpeed, root.maxSpeed)
+-        property real vr: root.rand(root.minRotSpeed, root.maxRotSpeed)
+-        readonly property int colourIdx: Math.floor(Math.random() * 4)
+-
+-        implicitSize: root.minSize + (index / root.count) * (root.maxSize - root.minSize)
+-        shape: root.shapePool[Math.floor(Math.random() * root.shapePool.length)]
+-        color: [Colours.palette.m3primaryContainer, Colours.palette.m3secondaryContainer, Colours.palette.m3tertiaryContainer, Colours.palette.m3outlineVariant][colourIdx]
+-        opacity: Colours.light ? root.lightOpacities[colourIdx] : root.darkOpacities[colourIdx]
+-        rotation: root.rand(0, 360)
+-
+-        Component.onCompleted: {
+-            x = root.rand(0, root.width - implicitSize);
+-            y = root.rand(0, root.height - implicitSize);
+-        }
+-
+-        Behavior on color {
+-            CAnim {}
+-        }
+-
+-        Behavior on opacity {
+-            Anim {
+-                type: Anim.SlowEffects
+-            }
+-        }
+-    }
+-}
+diff --git a/modules/dashboard/media/CoverVisualiser.qml b/modules/dashboard/media/CoverVisualiser.qml
+index 4322447..73ea10f 100644
+--- a/modules/dashboard/media/CoverVisualiser.qml
++++ b/modules/dashboard/media/CoverVisualiser.qml
+@@ -3,8 +3,6 @@ pragma ComponentBehavior: Bound
+ import QtQuick
+ import QtQuick.Shapes
+ import Quickshell
+-import M3Shapes
+-import Caelestia
+ import Caelestia.Config
+ import Caelestia.Services
+ import qs.components
+@@ -45,16 +43,12 @@ Item {
+ 
+             readonly property real angle: modelData * 2 * Math.PI / GlobalConfig.services.visualiserBars
+             readonly property real dist: shapeEdgeDist + value * root.maxMagnitude
+-            readonly property real shapeEdgeDist: {
+-                CUtils.dependency(cover.shape.rotation); // Update when shape rotation changes
+-                const sDist = cover.shape.distanceAtAngle(modelData * 360 / GlobalConfig.services.visualiserBars + 90);
+-                return sDist + root.spacing + strokeWidth / 2;
+-            }
++            readonly property real shapeEdgeDist: cover.width / 2 + root.spacing + strokeWidth / 2
+             readonly property real cos: Math.cos(angle)
+             readonly property real sin: Math.sin(angle)
+ 
+             asynchronous: true
+-            capStyle: root.Tokens.rounding.scale === 0 ? ShapePath.SquareCap : ShapePath.RoundCap
++            capStyle: ShapePath.FlatCap
+             strokeWidth: 360 / GlobalConfig.services.visualiserBars - root.Tokens.spacing.small / 4
+             strokeColor: Colours.palette.m3primary
+ 
+@@ -76,7 +70,6 @@ Item {
+         id: cover
+ 
+         anchors.centerIn: parent
+-        shape.shape: MaterialShape.Cookie9Sided
+         implicitWidth: Tokens.sizes.dashboard.mediaCoverArtSize
+         implicitHeight: Tokens.sizes.dashboard.mediaCoverArtSize
+     }
+diff --git a/modules/dashboard/media/Details.qml b/modules/dashboard/media/Details.qml
+index 28ce147..86575e3 100644
+--- a/modules/dashboard/media/Details.qml
++++ b/modules/dashboard/media/Details.qml
+@@ -90,10 +90,6 @@ ColumnLayout {
+             Layout.fillWidth: true
+             value: Players.active ? Players.active.position / (Players.active.length || 1) : 0
+             enabled: (Players.active?.canSeek ?? false) && !root.hasUnknownLength
+-            wavy: true
+-            animateWave: Players.active?.isPlaying ?? false
+-            waveFrequency: 5
+-            waveDuration: 2000
+             interactionOnMove: false
+             onInteraction: value => {
+                 const active = Players.active;
+diff --git a/modules/dashboard/media/LyricList.qml b/modules/dashboard/media/LyricList.qml
+index b589864..157f31b 100644
+--- a/modules/dashboard/media/LyricList.qml
++++ b/modules/dashboard/media/LyricList.qml
+@@ -162,20 +162,9 @@ Item {
+         sourceComponent: ColumnLayout {
+             spacing: Tokens.spacing.large
+ 
+-            StyledRect {
++            LoadingIndicator {
+                 Layout.alignment: Qt.AlignHCenter
+-                implicitWidth: shape.implicitSize + Tokens.padding.medium * 2
+-                implicitHeight: shape.implicitSize + Tokens.padding.medium * 2
+-                color: Colours.palette.m3primaryContainer
+-                radius: Tokens.rounding.full
+-
+-                LoadingIndicator {
+-                    id: shape
+-
+-                    anchors.centerIn: parent
+-                    implicitSize: Math.round(Tokens.sizes.dashboard.mediaSectionWidth / 5)
+-                    containsIcon: true // This removes the pentagon, which is not centered
+-                }
++                implicitSize: Math.round(Tokens.sizes.dashboard.mediaSectionWidth / 5)
+             }
+ 
+             StyledText {
+diff --git a/modules/dashboard/performance/BatteryTank.qml b/modules/dashboard/performance/BatteryTank.qml
+index 4b59afa..a17135e 100644
+--- a/modules/dashboard/performance/BatteryTank.qml
++++ b/modules/dashboard/performance/BatteryTank.qml
+@@ -13,8 +13,7 @@ ClipRect {
+ 
+     property real animPerc: UPower.displayDevice.percentage
+ 
+-    color: Colours.palette.m3secondaryContainer
+-    radius: Tokens.rounding.large
++    radius: Tokens.rounding.small
+ 
+     implicitWidth: Config.dashboard.performance.showCpu || (Config.dashboard.performance.showGpu && Gpu.type !== GpuType.None) || Config.dashboard.performance.showStorage || Config.dashboard.performance.showMemory ? Tokens.sizes.dashboard.perfBattWidth : Tokens.sizes.dashboard.perfBattWidthSingle
+     implicitHeight: Tokens.sizes.dashboard.perfBattHeight
+@@ -51,12 +50,19 @@ ClipRect {
+             anchors.margins: layout.anchors.margins
+             height: layout.height
+ 
+-            accentColour: Colours.palette.m3primaryContainer
++            accentColour: Colours.palette.m3onSecondary
+             textColour: Colours.palette.m3onSecondary
+-            subTextColour: Colours.palette.m3secondaryContainer
++            subTextColour: Colours.palette.m3onSecondary
+         }
+     }
+ 
++    StyledRect {
++        anchors.fill: parent
++        radius: root.radius
++        border.width: 1
++        border.color: Colours.palette.m3secondary
++    }
++
+     component Contents: ColumnLayout {
+         id: contents
+ 
+diff --git a/modules/dashboard/performance/HeroCard.qml b/modules/dashboard/performance/HeroCard.qml
+index 3798817..044b8df 100644
+--- a/modules/dashboard/performance/HeroCard.qml
++++ b/modules/dashboard/performance/HeroCard.qml
+@@ -1,6 +1,5 @@
+ import QtQuick
+ import QtQuick.Layouts
+-import M3Shapes
+ import Caelestia.Config
+ import Caelestia.I18n
+ import qs.components
+@@ -8,7 +7,7 @@ import qs.components.controls
+ import qs.services
+ import qs.utils
+ 
+-StyledRect {
++Item {
+     id: root
+ 
+     required property string icon
+@@ -18,9 +17,6 @@ StyledRect {
+     required property real usage
+     required property real temperature
+ 
+-    color: Colours.tPalette.m3surfaceContainer
+-    radius: Tokens.rounding.extraLarge
+-
+     implicitWidth: Tokens.sizes.dashboard.perfHeroCardWidth
+     implicitHeight: Math.max(tempProg.implicitHeight + detailsRow.implicitHeight + Tokens.spacing.large, usageShape.implicitHeight + usageLabel.implicitHeight) + Tokens.padding.large * 2
+ 
+@@ -108,26 +104,15 @@ StyledRect {
+         }
+     }
+ 
+-    MaterialShape {
++    Item {
+         id: usageShape
+ 
+         anchors.right: parent.right
+         anchors.bottom: parent.bottom
+         anchors.margins: Tokens.padding.medium
+ 
+-        implicitSize: Tokens.sizes.dashboard.perfUsageShapeSize
+-        color: Colours.palette.m3secondaryContainer
+-        shape: {
+-            if (root.usage >= 0.8)
+-                return MaterialShape.SoftBurst;
+-            if (root.usage >= 0.4)
+-                return MaterialShape.Sunny;
+-            return MaterialShape.Cookie4Sided;
+-        }
+-
+-        Behavior on color {
+-            CAnim {}
+-        }
++        implicitWidth: Tokens.sizes.dashboard.perfUsageShapeSize
++        implicitHeight: usageValue.implicitHeight
+ 
+         StyledText {
+             id: usageLabel
+@@ -142,10 +127,12 @@ StyledRect {
+         }
+ 
+         StyledText {
++            id: usageValue
++
+             anchors.centerIn: parent
+             text: isNaN(root.usage) ? "..." : Strings.percentOne(root.usage)
+             color: root.accent
+-            font: Tokens.font.headline.builders.small.width(50).build()
++            font: Tokens.font.headline.large
+         }
+     }
+ }
+diff --git a/modules/dashboard/performance/MemoryCard.qml b/modules/dashboard/performance/MemoryCard.qml
+index 61c6377..15dec2b 100644
+--- a/modules/dashboard/performance/MemoryCard.qml
++++ b/modules/dashboard/performance/MemoryCard.qml
+@@ -8,14 +8,11 @@ import qs.components.controls
+ import qs.services
+ import qs.utils
+ 
+-StyledRect {
++Item {
+     id: root
+ 
+     readonly property color accent: Colours.palette.m3tertiary
+ 
+-    color: Colours.tPalette.m3surfaceContainer
+-    radius: Tokens.rounding.medium
+-
+     implicitWidth: layout.implicitWidth + Tokens.padding.extraLargeIncreased * 2
+     implicitHeight: layout.implicitHeight + Tokens.padding.large * 2
+ 
+diff --git a/modules/dashboard/performance/NetworkCard.qml b/modules/dashboard/performance/NetworkCard.qml
+index 67857d0..07270a2 100644
+--- a/modules/dashboard/performance/NetworkCard.qml
++++ b/modules/dashboard/performance/NetworkCard.qml
+@@ -7,12 +7,9 @@ import Caelestia.Services
+ import qs.components
+ import qs.services
+ 
+-StyledRect {
++Item {
+     id: root
+ 
+-    color: Colours.tPalette.m3surfaceContainer
+-    radius: Tokens.rounding.extraLarge
+-
+     implicitWidth: Tokens.sizes.dashboard.perfNetworkCardWidth
+     implicitHeight: Tokens.sizes.dashboard.perfNetworkCardHeight
+ 
+diff --git a/modules/dashboard/performance/StorageCard.qml b/modules/dashboard/performance/StorageCard.qml
+index 482a544..3dc0b60 100644
+--- a/modules/dashboard/performance/StorageCard.qml
++++ b/modules/dashboard/performance/StorageCard.qml
+@@ -9,15 +9,12 @@ import qs.components.controls
+ import qs.services
+ import qs.utils
+ 
+-StyledRect {
++Item {
+     id: root
+ 
+     readonly property color accent: Colours.palette.m3secondary
+     readonly property real percentage: Storage.primaryDisk?.perc ?? 0
+ 
+-    color: Colours.tPalette.m3surfaceContainer
+-    radius: Tokens.rounding.extraExtraLarge
+-
+     implicitWidth: layout.implicitWidth + layout.anchors.margins * 2
+     implicitHeight: layout.implicitHeight + Tokens.padding.large * 2
+ 
+diff --git a/modules/drawers/ContentWindow.qml b/modules/drawers/ContentWindow.qml
+index 2bda6a8..9de4428 100644
+--- a/modules/drawers/ContentWindow.qml
++++ b/modules/drawers/ContentWindow.qml
+@@ -35,7 +35,7 @@ StyledWindow {
+     readonly property real sdfBorderOffset: 2 * fsTransitionProg // SDFs joins are not exact, so offset by 2px to ensure nothing shows
+     readonly property real borderThickness: contentItem.Config.border.thickness * (1 - fsTransitionProg)
+     readonly property real borderRounding: (RuntimeState.gameMode && GlobalConfig.utilities.gameMode.options["decoration:rounding"] === 0 ? 0 : contentItem.Config.border.rounding) * (1 - fsTransitionProg)
+-    readonly property real shadowOpacity: 0.7 * (1 - fsTransitionProg)
++    readonly property real shadowOpacity: (1 - fsTransitionProg)
+     readonly property real borderLayoutThickness: hasFullscreen ? 0 : contentItem.Config.border.thickness
+ 
+     property color surfaceColour: WmState.normal ? Colours.tPalette.m3surfaceContainerHighest : Colours.tPalette.m3surface
+@@ -152,8 +152,8 @@ StyledWindow {
+         layer.enabled: true
+         layer.effect: MultiEffect {
+             shadowEnabled: true
+-            blurMax: 15
+-            shadowColor: Qt.alpha(Colours.palette.m3shadow, Math.max(0, root.shadowOpacity))
++            blurMax: 2
++            shadowColor: Qt.alpha(Colours.palette.m3outline, Math.max(0, root.shadowOpacity))
+         }
+ 
+         BlobGroup {
+diff --git a/modules/launcher/items/WallpaperItem.qml b/modules/launcher/items/WallpaperItem.qml
+index 1b73df0..548b5fa 100644
+--- a/modules/launcher/items/WallpaperItem.qml
++++ b/modules/launcher/items/WallpaperItem.qml
+@@ -53,7 +53,6 @@ Item {
+ 
+         anchors.horizontalCenter: parent.horizontalCenter
+         y: Tokens.padding.large
+-        color: Colours.tPalette.m3surfaceContainer
+         radius: Tokens.rounding.large
+ 
+         implicitWidth: Tokens.sizes.launcher.wallpaperWidth
+diff --git a/modules/lock/Content.qml b/modules/lock/Content.qml
+index 0d47502..c4c213a 100644
+--- a/modules/lock/Content.qml
++++ b/modules/lock/Content.qml
+@@ -20,11 +20,19 @@ RowLayout {
+             rootHeight: root.height
+         }
+ 
++        Rule {
++            Layout.fillWidth: true
++        }
++
+         Fetch {
+             Layout.fillWidth: true
+             rootHeight: root.height
+         }
+ 
++        Rule {
++            Layout.fillWidth: true
++        }
++
+         Media {
+             Layout.fillWidth: true
+             Layout.fillHeight: true
+@@ -44,13 +52,13 @@ RowLayout {
+             Layout.fillWidth: true
+         }
+ 
+-        StyledRect {
++        Rule {
+             Layout.fillWidth: true
+-            Layout.fillHeight: true
++        }
+ 
+-            bottomRightRadius: Tokens.rounding.extraLarge
+-            radius: Tokens.rounding.medium
+-            color: Colours.tPalette.m3surfaceContainer
++        Item {
++            Layout.fillWidth: true
++            Layout.fillHeight: true
+ 
+             NotifDock {
+                 lock: root.lock
+diff --git a/modules/lock/Fetch.qml b/modules/lock/Fetch.qml
+index e817527..753a8a3 100644
+--- a/modules/lock/Fetch.qml
++++ b/modules/lock/Fetch.qml
+@@ -18,8 +18,6 @@ StyledRect {
+     readonly property int cBoxSize: Tokens.font.body.medium.pointSize * 2
+ 
+     implicitHeight: layout.implicitHeight + layout.anchors.topMargin + layout.anchors.margins
+-    radius: Tokens.rounding.medium
+-    color: Colours.tPalette.m3surfaceContainer
+ 
+     ColumnLayout {
+         id: layout
+@@ -36,20 +34,9 @@ StyledRect {
+             Layout.fillHeight: false
+             spacing: Tokens.spacing.medium
+ 
+-            StyledRect {
+-                implicitWidth: prompt.implicitWidth + Tokens.padding.medium * 2
+-                implicitHeight: prompt.implicitHeight + Tokens.padding.small * 2
+-
++            MonoText {
++                text: ">"
+                 color: Colours.palette.m3primary
+-                radius: Tokens.rounding.medium
+-
+-                MonoText {
+-                    id: prompt
+-
+-                    anchors.centerIn: parent
+-                    text: ">"
+-                    color: Colours.palette.m3onPrimary
+-                }
+             }
+ 
+             MonoText {
+diff --git a/modules/lock/LockSurface.qml b/modules/lock/LockSurface.qml
+index 782cb71..d4a586e 100644
+--- a/modules/lock/LockSurface.qml
++++ b/modules/lock/LockSurface.qml
+@@ -215,13 +215,8 @@ WlSessionLockSurface {
+             color: Colours.palette.m3surface
+             radius: parent.radius
+             opacity: Colours.transparency.enabled ? Colours.transparency.base : 1
+-
+-            layer.enabled: true
+-            layer.effect: MultiEffect {
+-                shadowEnabled: true
+-                blurMax: 15
+-                shadowColor: Qt.alpha(Colours.palette.m3shadow, 0.7)
+-            }
++            border.width: 1
++            border.color: Colours.palette.m3outline
+         }
+ 
+         MaterialIcon {
+diff --git a/modules/lock/Media.qml b/modules/lock/Media.qml
+index 1769d20..e45cf69 100644
+--- a/modules/lock/Media.qml
++++ b/modules/lock/Media.qml
+@@ -15,8 +15,6 @@ ClipRect {
+     required property var lock
+ 
+     implicitHeight: layout.implicitHeight + layout.anchors.margins * 2
+-    radius: Tokens.rounding.extraLarge
+-    color: Colours.tPalette.m3surfaceContainer
+ 
+     FadeImage {
+         anchors.fill: parent
+diff --git a/modules/lock/NotifGroup.qml b/modules/lock/NotifGroup.qml
+index 5e047a9..044fe5e 100644
+--- a/modules/lock/NotifGroup.qml
++++ b/modules/lock/NotifGroup.qml
+@@ -48,8 +48,14 @@ StyledRect {
+     implicitHeight: content.implicitHeight + Tokens.padding.medium * 2
+ 
+     clip: true
+-    radius: Tokens.rounding.large
+-    color: root.urgency === "critical" ? Colours.palette.m3secondaryContainer : Colours.layer(Colours.palette.m3surfaceContainerHigh, 2)
++
++    Rule {
++        anchors.left: parent.left
++        anchors.top: parent.top
++        anchors.bottom: parent.bottom
++        implicitWidth: 2
++        color: root.urgency === "critical" ? Colours.palette.m3error : root.urgency === "low" ? Colours.palette.m3outlineVariant : Colours.palette.m3primary
++    }
+ 
+     RowLayout {
+         id: content
+@@ -89,7 +95,7 @@ StyledRect {
+                 ColouredIcon {
+                     implicitSize: Math.round(TokenConfig.sizes.notifs.image * 0.6)
+                     source: Quickshell.iconPath(root.appIcon)
+-                    colour: root.urgency === "critical" ? Colours.palette.m3onError : root.urgency === "low" ? Colours.palette.m3onSurface : Colours.palette.m3onSecondaryContainer
++                    colour: root.urgency === "critical" ? Colours.palette.m3error : root.urgency === "low" ? Colours.palette.m3onSurface : Colours.palette.m3secondary
+                     layer.enabled: root.appIcon.endsWith("symbolic")
+                 }
+             }
+@@ -99,15 +105,14 @@ StyledRect {
+ 
+                 MaterialIcon {
+                     text: Icons.getNotifIcon(root.notifs[0]?.summary, root.urgency)
+-                    color: root.urgency === "critical" ? Colours.palette.m3onError : root.urgency === "low" ? Colours.palette.m3onSurface : Colours.palette.m3onSecondaryContainer
++                    color: root.urgency === "critical" ? Colours.palette.m3error : root.urgency === "low" ? Colours.palette.m3onSurface : Colours.palette.m3secondary
+                     fontStyle: Tokens.font.icon.large
+                 }
+             }
+ 
+             ClipRect {
+                 anchors.fill: parent
+-                color: root.urgency === "critical" ? Colours.palette.m3error : root.urgency === "low" ? Colours.layer(Colours.palette.m3surfaceContainerHighest, 3) : Colours.palette.m3secondaryContainer
+-                radius: Tokens.rounding.full
++                radius: Tokens.rounding.small
+ 
+                 Loader {
+                     asynchronous: true
+@@ -126,14 +131,14 @@ StyledRect {
+                     implicitWidth: Tokens.sizes.notifs.badge
+                     implicitHeight: Tokens.sizes.notifs.badge
+ 
+-                    color: root.urgency === "critical" ? Colours.palette.m3error : root.urgency === "low" ? Colours.palette.m3surfaceContainerHighest : Colours.palette.m3secondaryContainer
++                    color: Colours.palette.m3surface
+                     radius: Tokens.rounding.full
+ 
+                     ColouredIcon {
+                         anchors.centerIn: parent
+                         implicitSize: Math.round(Tokens.sizes.notifs.badge * 0.6)
+                         source: Quickshell.iconPath(root.appIcon)
+-                        colour: root.urgency === "critical" ? Colours.palette.m3onError : root.urgency === "low" ? Colours.palette.m3onSurface : Colours.palette.m3onSecondaryContainer
++                        colour: root.urgency === "critical" ? Colours.palette.m3error : root.urgency === "low" ? Colours.palette.m3onSurface : Colours.palette.m3secondary
+                         layer.enabled: root.appIcon.endsWith("symbolic")
+                     }
+                 }
+@@ -170,14 +175,13 @@ StyledRect {
+                     implicitWidth: expandBtn.implicitWidth + Tokens.padding.large
+                     implicitHeight: groupCount.implicitHeight + Tokens.padding.extraSmall
+ 
+-                    color: root.urgency === "critical" ? Colours.palette.m3error : Colours.layer(Colours.palette.m3surfaceContainerHighest, 2)
+-                    radius: Tokens.rounding.full
++                    radius: Tokens.rounding.small
+ 
+                     opacity: root.notifs.length > Config.notifs.groupPreviewNum ? 1 : 0
+                     Layout.preferredWidth: root.notifs.length > Config.notifs.groupPreviewNum ? implicitWidth : 0
+ 
+                     StateLayer {
+-                        color: root.urgency === "critical" ? Colours.palette.m3onError : Colours.palette.m3onSurface
++                        color: root.urgency === "critical" ? Colours.palette.m3error : Colours.palette.m3onSurface
+                         onClicked: root.expanded = !root.expanded
+                     }
+ 
+@@ -193,7 +197,7 @@ StyledRect {
+                             Layout.leftMargin: Tokens.padding.extraSmall / 2
+                             animate: true
+                             text: root.notifs.length
+-                            color: root.urgency === "critical" ? Colours.palette.m3onError : Colours.palette.m3onSurface
++                            color: root.urgency === "critical" ? Colours.palette.m3error : Colours.palette.m3onSurface
+                             font: Tokens.font.body.small
+                         }
+ 
+@@ -201,7 +205,7 @@ StyledRect {
+                             Layout.rightMargin: -Tokens.padding.extraSmall / 2
+                             animate: true
+                             text: root.expanded ? "expand_less" : "expand_more"
+-                            color: root.urgency === "critical" ? Colours.palette.m3onError : Colours.palette.m3onSurface
++                            color: root.urgency === "critical" ? Colours.palette.m3error : Colours.palette.m3onSurface
+                         }
+                     }
+ 
+@@ -325,7 +329,7 @@ StyledRect {
+ 
+             return `${summary} <span style='color:${colour}'>${body.slice(0, t - summary.length)}...</span>`;
+         }
+-        color: root.urgency === "critical" ? Colours.palette.m3onSecondaryContainer : Colours.palette.m3onSurface
++        color: root.urgency === "critical" ? Colours.palette.m3secondary : Colours.palette.m3onSurface
+ 
+         Component.onCompleted: modelData.lock(this)
+         Component.onDestruction: modelData.unlock(this)
+diff --git a/modules/lock/Resources.qml b/modules/lock/Resources.qml
+index 8f1435b..92da4e0 100644
+--- a/modules/lock/Resources.qml
++++ b/modules/lock/Resources.qml
+@@ -3,14 +3,11 @@ pragma ComponentBehavior: Bound
+ import QtQuick
+ import QtQuick.Layouts
+ import Quickshell
+-import M3Shapes
+ import Caelestia.Config
+ import Caelestia.I18n
+ import Caelestia.Services
+ import qs.components
+ import qs.components.controls
+-import qs.components.effects
+-import qs.components.widgets
+ import qs.services
+ import qs.utils
+ 
+@@ -24,8 +21,6 @@ StyledRect {
+     }
+ 
+     implicitHeight: layout.implicitHeight + Tokens.padding.large * 2
+-    radius: Tokens.rounding.extraLarge
+-    color: Colours.tPalette.m3surfaceContainer
+ 
+     ServiceRef {
+         service: Cpu
+@@ -88,41 +83,19 @@ StyledRect {
+                 }
+ 
+                 Resource {
+-                    id: cpu
+-
+                     icon: "memory"
+                     value: Strings.percentOne(Cpu.percentage)
+                     fillValue: Cpu.percentage
+                     colour: Colours.palette.m3primary
+-                    shapeColour: Colours.palette.m3primaryContainer
+-                    fillColour: Qt.alpha(Colours.palette.m3secondary, 0.3)
+-                    shape: MaterialShape.Pentagon
+-
+-                    MaterialShape {
+-                        x: cpu.mShape.pointAtAngle(45).x - implicitSize / 2 + Tokens.padding.medium
+-                        y: Math.max(cpu.mShape.pointAtAngle(45).y - implicitSize / 2, 1 - Tokens.padding.large)
+-
+-                        shape: Cpu.temperature > 90 ? MaterialShape.SoftBurst : MaterialShape.Circle
+-                        color: Cpu.temperature > 90 ? Colours.palette.m3errorContainer : Colours.palette.m3secondaryContainer
+-                        implicitSize: {
+-                            const size = Math.round(tempLabel.implicitHeight * 2);
+-                            return size % 2 === 0 ? size : size + 1; // Ensure even size so center works properly
+-                        }
+-
+-                        Behavior on color {
+-                            CAnim {}
+-                        }
+-
+-                        StyledText {
+-                            id: tempLabel
+-
+-                            anchors.centerIn: parent
+-                            anchors.verticalCenterOffset: Math.round(fontInfo.pointSize * 0.04)
+-
+-                            text: Units.formatSensorTemp(Cpu.temperature)
+-                            color: Cpu.temperature > 90 ? Colours.palette.m3onErrorContainer : Colours.palette.m3secondary
+-                            font: Tokens.font.title.builders.medium.scale(cpu.width / 112).width(50).build()
+-                        }
++                    fillColour: Qt.alpha(Colours.palette.m3primary, 0.3)
++
++                    StyledText {
++                        anchors.right: parent.right
++                        anchors.top: parent.top
++                        anchors.margins: Tokens.padding.extraSmall
++                        text: Units.formatSensorTemp(Cpu.temperature)
++                        color: Cpu.temperature > 90 ? Colours.palette.m3error : Colours.palette.m3onSurfaceVariant
++                        font: Tokens.font.label.small
+                     }
+                 }
+ 
+@@ -131,9 +104,7 @@ StyledRect {
+                     value: Strings.percentOne(Memory.percentage)
+                     fillValue: Memory.percentage
+                     colour: Colours.palette.m3tertiary
+-                    shapeColour: Colours.palette.m3onTertiary
+                     fillColour: Qt.alpha(Colours.palette.m3tertiary, 0.3)
+-                    shape: MaterialShape.Slanted
+                 }
+ 
+                 Resource {
+@@ -141,9 +112,7 @@ StyledRect {
+                     value: Strings.percentOne(Storage.percentage)
+                     fillValue: Storage.percentage
+                     colour: Colours.palette.m3secondary
+-                    shapeColour: Colours.palette.m3secondaryContainer
+                     fillColour: Qt.alpha(Colours.palette.m3secondary, 0.4)
+-                    shape: MaterialShape.Gem
+                 }
+             }
+ 
+@@ -196,9 +165,9 @@ StyledRect {
+         Layout.fillWidth: true
+         Layout.preferredHeight: width
+ 
+-        inactiveColour: activeFocus ? Colours.palette.m3secondaryContainer : Colours.tPalette.m3surfaceContainerHigh
+-        inactiveOnColour: activeFocus ? Colours.palette.m3onSecondaryContainer : Colours.palette.m3onSurface
+-        radius: pressed ? Tokens.rounding.medium : activeFocus ? Tokens.rounding.extraLarge : Tokens.rounding.largeIncreased
++        type: activeFocus ? IconButton.Filled : IconButton.Tonal
++        inactiveOnColour: activeFocus ? Colours.palette.m3onPrimary : Colours.palette.m3onSurface
++        radius: Tokens.rounding.small
+         font: Tokens.font.icon.builders.large.scale(root.fontScale * 1.3).build()
+         onClicked: exec()
+     }
+@@ -209,50 +178,24 @@ StyledRect {
+         required property string icon
+         required property string value
+         required property color colour
+-        required property color shapeColour
+         property color fillColour
+         property real fillValue: -1
+-        property alias shape: shape.shape
+-        readonly property alias mShape: shape
+ 
+         Layout.fillWidth: true
+         implicitHeight: width
+ 
+-        Behavior on shapeColour {
+-            CAnim {}
+-        }
+-
+-        MaterialShape {
+-            id: shape
+-
+-            implicitSize: res.width
+-            color: Qt.alpha(res.shapeColour, 1)
+-            opacity: res.shapeColour.a
+-            layer.enabled: true
++        StyledRect {
++            anchors.left: parent.left
++            anchors.right: parent.right
++            anchors.bottom: parent.bottom
++            implicitHeight: parent.height * Math.max(0, res.fillValue)
++            color: res.fillColour
+         }
+ 
+-        Loader {
+-            id: fillLoader
+-
+-            anchors.fill: shape
+-            active: res.fillValue >= 0
+-            asynchronous: true
+-
+-            layer.enabled: active
+-            layer.effect: Mask {
+-                maskSource: shape
+-            }
+-
+-            sourceComponent: Item {
+-                WavyTopRect {
+-                    anchors.left: parent.left
+-                    anchors.right: parent.right
+-                    anchors.bottom: parent.bottom
+-
+-                    implicitHeight: shape.implicitSize * res.fillValue
+-                    color: res.fillColour
+-                }
+-            }
++        StyledRect {
++            anchors.fill: parent
++            border.width: 1
++            border.color: res.colour
+         }
+ 
+         ColumnLayout {
+diff --git a/modules/lock/WeatherInfo.qml b/modules/lock/WeatherInfo.qml
+index d373bdf..7bb5f01 100644
+--- a/modules/lock/WeatherInfo.qml
++++ b/modules/lock/WeatherInfo.qml
+@@ -16,8 +16,6 @@ StyledRect {
+             return base + Tokens.spacing.largeIncreased + forecast.implicitHeight + forecast.anchors.margins;
+         return base + brief.anchors.topMargin;
+     }
+-    radius: Tokens.rounding.extraExtraLarge
+-    color: Colours.tPalette.m3surfaceContainer
+ 
+     Timer {
+         running: true
+diff --git a/modules/lock/center/Clock.qml b/modules/lock/center/Clock.qml
+index 01d9bc9..6096763 100644
+--- a/modules/lock/center/Clock.qml
++++ b/modules/lock/center/Clock.qml
+@@ -24,7 +24,7 @@ Item {
+         y: -root.calcTopOff(hourMetrics)
+         text: Time.hourStr
+         color: Colours.palette.m3primary
+-        font: Tokens.font.headline.builders.large.scale(7 * root.centerScale).width(30).build()
++        font: Tokens.font.headline.builders.large.scale(5.6 * root.centerScale).width(30).build()
+ 
+         TextMetrics {
+             id: hourMetrics
+@@ -42,7 +42,7 @@ Item {
+ 
+         text: Time.minuteStr
+         color: Colours.palette.m3secondary
+-        font: Tokens.font.headline.builders.large.scale((Units.twelveHourClock ? 3.8 : 7) * root.centerScale).width(30).build()
++        font: Tokens.font.headline.builders.large.scale((Units.twelveHourClock ? 3.8 : 5.6) * root.centerScale).width(30).build()
+ 
+         TextMetrics {
+             id: minuteMetrics
+@@ -61,8 +61,9 @@ Item {
+         asynchronous: true
+ 
+         sourceComponent: StyledRect {
+-            color: Colours.tPalette.m3surfaceContainerHigh
+-            radius: Tokens.rounding.large
++            radius: Tokens.rounding.small
++            border.width: 1
++            border.color: Colours.palette.m3outlineVariant
+ 
+             implicitWidth: minuteMetrics.tightBoundingRect.width
+             implicitHeight: amPmMetrics.tightBoundingRect.height + Tokens.padding.large * 2
+diff --git a/modules/lock/center/InputField.qml b/modules/lock/center/InputField.qml
+index 08ba6a6..7009bd3 100644
+--- a/modules/lock/center/InputField.qml
++++ b/modules/lock/center/InputField.qml
+@@ -2,7 +2,6 @@ pragma ComponentBehavior: Bound
+ 
+ import QtQuick
+ import Quickshell
+-import M3Shapes
+ import Caelestia.Config
+ import Caelestia.I18n
+ import qs.components
+@@ -18,14 +17,6 @@ Item {
+     readonly property alias placeholderWidth: nonAnimPlaceholder.width
+     property string buffer
+     property bool showPassword
+-    readonly property list<int> shapeQueue: {
+-        const shapes = [MaterialShape.Slanted, MaterialShape.Arch, MaterialShape.Fan, MaterialShape.Arrow, MaterialShape.SemiCircle, MaterialShape.Triangle, MaterialShape.Diamond, MaterialShape.ClamShell, MaterialShape.Pentagon, MaterialShape.Gem, MaterialShape.Sunny, MaterialShape.VerySunny, MaterialShape.Cookie4Sided, MaterialShape.Ghostish, MaterialShape.SoftBurst];
+-        for (let i = shapes.length - 1; i > 0; i--) {
+-            const j = Math.floor(Math.random() * (i + 1));
+-            [shapes[i], shapes[j]] = [shapes[j], shapes[i]];
+-        }
+-        return shapes;
+-    }
+ 
+     clip: true
+ 
+@@ -169,11 +160,6 @@ Item {
+             PauseAnimation {
+                 duration: 180 * Tokens.anim.durations.scale
+             }
+-            PropertyAction {
+-                target: charShape
+-                property: "shape"
+-                value: MaterialShape.Circle
+-            }
+             ParallelAnimation {
+                 Anim {
+                     target: charShape
+@@ -223,12 +209,11 @@ Item {
+             }
+         }
+ 
+-        MaterialShape {
++        Block {
+             id: charShape
+ 
+             anchors.centerIn: parent
+             implicitSize: charList.implicitHeight * 1.5
+-            shape: root.shapeQueue[char.index % root.shapeQueue.length] ?? MaterialShape.Circle
+             color: Colours.palette.m3onSurface
+ 
+             opacity: root.showPassword ? 0 : 1
+@@ -238,9 +223,6 @@ Item {
+                     type: Anim.DefaultEffects
+                 }
+             }
+-            Behavior on color {
+-                CAnim {}
+-            }
+         }
+ 
+         Loader {
+diff --git a/modules/lock/center/PasswordInput.qml b/modules/lock/center/PasswordInput.qml
+index 50aa5cc..440a195 100644
+--- a/modules/lock/center/PasswordInput.qml
++++ b/modules/lock/center/PasswordInput.qml
+@@ -2,7 +2,6 @@ pragma ComponentBehavior: Bound
+ 
+ import QtQuick
+ import QtQuick.Layouts
+-import M3Shapes
+ import Caelestia.Config
+ import qs.components
+ import qs.components.controls
+@@ -21,8 +20,13 @@ StyledRect {
+     }
+     implicitHeight: input.implicitHeight + Tokens.padding.small
+ 
+-    color: Colours.tPalette.m3surfaceContainer
+-    radius: Tokens.rounding.full
++    radius: Tokens.rounding.small
++    border.width: 1
++    border.color: lock.pam.buffer ? Colours.palette.m3primary : Colours.palette.m3outline
++
++    Behavior on border.color {
++        CAnim {}
++    }
+ 
+     focus: true
+     onActiveFocusChanged: {
+@@ -139,32 +143,10 @@ StyledRect {
+                 return h % 2 === 0 ? h : h + 1;
+             }
+ 
+-            MaterialShape {
++            MouseArea {
+                 anchors.fill: parent
+-
+-                color: root.lock.pam.buffer ? Colours.palette.m3primary : Colours.layer(Colours.palette.m3surfaceContainerHigh, 2)
+-                shape: root.lock.pam.buffer ? MaterialShape.Arrow : MaterialShape.Circle
+-                scale: !root.lock.pam.buffer ? 1 : mouse.pressed ? 0.6 : mouse.containsMouse ? 0.8 : 0.7
+-                rotation: 90
+-
+-                Behavior on scale {
+-                    Anim {
+-                        type: Anim.FastSpatial
+-                    }
+-                }
+-
+-                Behavior on color {
+-                    CAnim {}
+-                }
+-
+-                MouseArea {
+-                    id: mouse
+-
+-                    anchors.fill: parent
+-                    hoverEnabled: true
+-                    cursorShape: root.lock.pam.buffer ? Qt.PointingHandCursor : Qt.ArrowCursor
+-                    onClicked: root.lock.pam.buffer && root.lock.pam.passwd.start()
+-                }
++                cursorShape: root.lock.pam.buffer ? Qt.PointingHandCursor : Qt.ArrowCursor
++                onClicked: root.lock.pam.buffer && root.lock.pam.passwd.start()
+             }
+ 
+             MaterialIcon {
+@@ -172,15 +154,8 @@ StyledRect {
+ 
+                 anchors.centerIn: parent
+                 text: "arrow_forward"
+-                color: Colours.palette.m3onSurfaceVariant
++                color: root.lock.pam.buffer ? Colours.palette.m3primary : Colours.palette.m3onSurfaceVariant
+                 fontStyle: Tokens.font.icon.builders.medium.scale(root.centerScale * 1.2).build()
+-                opacity: root.lock.pam.buffer ? 0 : 1
+-
+-                Behavior on opacity {
+-                    Anim {
+-                        type: Anim.DefaultEffects
+-                    }
+-                }
+             }
+         }
+     }
+diff --git a/modules/lock/center/ProfilePic.qml b/modules/lock/center/ProfilePic.qml
+index a9fb624..b418e02 100644
+--- a/modules/lock/center/ProfilePic.qml
++++ b/modules/lock/center/ProfilePic.qml
+@@ -1,8 +1,6 @@
+ pragma ComponentBehavior: Bound
+ 
+ import QtQuick
+-import M3Shapes
+-import Caelestia
+ import Caelestia.Config
+ import Caelestia.Multimedia
+ import qs.components
+@@ -16,22 +14,20 @@ Item {
+     required property int centerWidth
+     readonly property color bgColour: Colours.tPalette.m3surfaceContainerHighest
+ 
+-    implicitWidth: Math.round(centerWidth * 0.7)
+-    implicitHeight: {
+-        CUtils.dependency(shape.height); // Force update when shape height changes
+-        return shape.pathBounds().height;
+-    }
++    implicitWidth: Math.round(centerWidth * 0.45)
++    implicitHeight: implicitWidth
+ 
+-    MaterialShape {
++    Block {
+         id: shape
+ 
+         anchors.centerIn: parent
+         implicitSize: root.implicitWidth
+ 
+-        shape: MaterialShape.ClamShell
+         color: Qt.alpha(root.bgColour, 1)
+         opacity: root.bgColour.a
+         layer.enabled: true
++        border.width: 1
++        border.color: Colours.palette.m3outline
+     }
+ 
+     MaterialIcon {
+diff --git a/modules/lock/weather/Forecast.qml b/modules/lock/weather/Forecast.qml
+index dc51518..cb31f29 100644
+--- a/modules/lock/weather/Forecast.qml
++++ b/modules/lock/weather/Forecast.qml
+@@ -1,6 +1,5 @@
+ import QtQuick
+ import QtQuick.Layouts
+-import M3Shapes
+ import Caelestia
+ import Caelestia.Config
+ import Caelestia.I18n
+@@ -11,8 +10,6 @@ import qs.utils
+ StyledRect {
+     id: root
+ 
+-    color: Colours.layer(Colours.palette.m3surfaceContainerHigh, 2)
+-    radius: Tokens.rounding.extraLargeIncreased
+     implicitHeight: header.anchors.margins + header.implicitHeight + Tokens.spacing.medium + layout.implicitHeight + layout.anchors.bottomMargin
+ 
+     RowLayout {
+@@ -61,16 +58,11 @@ StyledRect {
+                 Layout.fillWidth: true
+                 spacing: Tokens.spacing.extraSmall
+ 
+-                MaterialShape {
++                Block {
+                     Layout.alignment: Qt.AlignHCenter
+                     implicitSize: temp.implicitHeight + Tokens.padding.medium * 2
+-                    shape: MaterialShape.Cookie4Sided
+                     color: Qt.alpha(Colours.palette.m3primary, hour.index === 0 ? 1 : 0)
+ 
+-                    Behavior on color {
+-                        CAnim {}
+-                    }
+-
+                     StyledText {
+                         id: temp
+ 
+diff --git a/modules/nexus/NavPane.qml b/modules/nexus/NavPane.qml
+index bb5b7f8..cd88d52 100644
+--- a/modules/nexus/NavPane.qml
++++ b/modules/nexus/NavPane.qml
+@@ -23,7 +23,6 @@ ColumnLayout {
+         placeholderText: Tr.tr("Search settings")
+         font: Tokens.font.body.large
+ 
+-        bg.color: Colours.tPalette.m3surfaceContainerLowest
+         bg.border.color: Colours.palette.m3outlineVariant
+         searchIcon.fontStyle: Tokens.font.icon.medium
+         searchIcon.anchors.leftMargin: Tokens.padding.largeIncreased
+diff --git a/modules/nexus/common/ConnectedRect.qml b/modules/nexus/common/ConnectedRect.qml
+index df5b21a..e877245 100644
+--- a/modules/nexus/common/ConnectedRect.qml
++++ b/modules/nexus/common/ConnectedRect.qml
+@@ -4,12 +4,17 @@ import qs.components
+ import qs.services
+ 
+ StyledRect {
++    id: root
++
+     property bool first
+     property bool last
+ 
+-    color: Colours.tPalette.m3surfaceContainer
+-    topLeftRadius: first ? Tokens.rounding.extraLarge : Tokens.rounding.extraSmall
+-    topRightRadius: first ? Tokens.rounding.extraLarge : Tokens.rounding.extraSmall
+-    bottomLeftRadius: last ? Tokens.rounding.extraLarge : Tokens.rounding.extraSmall
+-    bottomRightRadius: last ? Tokens.rounding.extraLarge : Tokens.rounding.extraSmall
++    radius: Tokens.rounding.extraSmall
++
++    Rule {
++        visible: !root.last
++        anchors.left: parent.left
++        anchors.right: parent.right
++        anchors.bottom: parent.bottom
++    }
+ }
+diff --git a/modules/nexus/common/DialogRowButton.qml b/modules/nexus/common/DialogRowButton.qml
+index 5b6fab9..660cd5d 100644
+--- a/modules/nexus/common/DialogRowButton.qml
++++ b/modules/nexus/common/DialogRowButton.qml
+@@ -45,7 +45,7 @@ Item {
+     BlobGroup {
+         id: blobGroup
+ 
+-        color: root.open ? Colours.palette.m3surfaceContainerHighest : Colours.tPalette.m3surfaceContainer
++        color: root.open ? Colours.palette.m3surfaceContainerHighest : "transparent"
+ 
+         Behavior on color {
+             CAnim {}
+diff --git a/modules/nexus/common/ItemList.qml b/modules/nexus/common/ItemList.qml
+index 1d9cc11..1751868 100644
+--- a/modules/nexus/common/ItemList.qml
++++ b/modules/nexus/common/ItemList.qml
+@@ -20,7 +20,6 @@ ConnectedRect {
+ 
+     Layout.fillWidth: true
+     implicitHeight: (showList && list.count > 0 ? list.contentHeight : placeholder.implicitHeight + Tokens.padding.extraLarge * 2) + extraHeight
+-    color: Colours.tPalette.m3surfaceContainer
+     clip: true
+ 
+     Behavior on implicitHeight {
+diff --git a/modules/nexus/common/ListEditor.qml b/modules/nexus/common/ListEditor.qml
+index 6bda112..d6c2571 100644
+--- a/modules/nexus/common/ListEditor.qml
++++ b/modules/nexus/common/ListEditor.qml
+@@ -246,7 +246,7 @@ ListView {
+                 id: itemBg
+ 
+                 anchors.fill: parent
+-                color: Colours.tPalette.m3surfaceContainer
++                color: Colours.tPalette.m3surface
+                 radius: item.lerpRadius(Tokens.rounding.extraSmall, Tokens.rounding.large)
+                 topLeftRadius: item.lerpRadius(item.topRadius, Tokens.rounding.large)
+                 topRightRadius: item.lerpRadius(item.topRadius, Tokens.rounding.large)
+diff --git a/modules/nexus/common/PageBase.qml b/modules/nexus/common/PageBase.qml
+index 74c22fd..4753cb6 100644
+--- a/modules/nexus/common/PageBase.qml
++++ b/modules/nexus/common/PageBase.qml
+@@ -43,7 +43,6 @@ ColumnLayout {
+                     font: Tokens.font.icon.medium
+                     type: IconButton.Tonal
+                     isRound: true
+-                    inactiveColour: Colours.tPalette.m3surfaceContainerHigh
+                     inactiveOnColour: Colours.palette.m3onSurfaceVariant
+                     onClicked: root.nState.closeSubPage()
+                 }
+diff --git a/modules/nexus/common/StepperRow.qml b/modules/nexus/common/StepperRow.qml
+index 98b98cf..cee1cfc 100644
+--- a/modules/nexus/common/StepperRow.qml
++++ b/modules/nexus/common/StepperRow.qml
+@@ -50,7 +50,7 @@ ConnectedRect {
+                 text: root.subtext
+                 color: Colours.palette.m3outline
+                 font: Tokens.font.label.small
+-                elide: Text.ElideRight
++                wrapMode: Text.Wrap
+             }
+         }
+ 
+diff --git a/modules/nexus/common/TextFieldRow.qml b/modules/nexus/common/TextFieldRow.qml
+index 9ee4159..cfabb8e 100644
+--- a/modules/nexus/common/TextFieldRow.qml
++++ b/modules/nexus/common/TextFieldRow.qml
+@@ -65,7 +65,7 @@ ConnectedRect {
+                 text: input.isError && root.errorText ? root.errorText : root.subtext
+                 color: input.isError && root.errorText ? Colours.palette.m3error : Colours.palette.m3outline
+                 font: Tokens.font.label.small
+-                elide: Text.ElideRight
++                wrapMode: Text.Wrap
+                 animate: root.errorText
+             }
+         }
+diff --git a/modules/nexus/common/ToggleRow.qml b/modules/nexus/common/ToggleRow.qml
+index 9a6cd04..1dffa04 100644
+--- a/modules/nexus/common/ToggleRow.qml
++++ b/modules/nexus/common/ToggleRow.qml
+@@ -76,7 +76,7 @@ StyledSwitch {
+                 text: root.subtext
+                 color: Colours.palette.m3outline
+                 font: Tokens.font.label.small
+-                elide: Text.ElideRight
++                wrapMode: Text.Wrap
+             }
+         }
+     }
+diff --git a/modules/nexus/common/WallItem.qml b/modules/nexus/common/WallItem.qml
+index 0ec6967..a25ecf3 100644
+--- a/modules/nexus/common/WallItem.qml
++++ b/modules/nexus/common/WallItem.qml
+@@ -34,7 +34,6 @@ Item {
+             Layout.fillWidth: true
+             implicitHeight: width
+             radius: Tokens.rounding.largeIncreased
+-            color: Colours.tPalette.m3surfaceContainer
+ 
+             Loader {
+                 anchors.centerIn: parent
+diff --git a/modules/nexus/navpane/NavLocations.qml b/modules/nexus/navpane/NavLocations.qml
+index fc07bd1..9fdf1da 100644
+--- a/modules/nexus/navpane/NavLocations.qml
++++ b/modules/nexus/navpane/NavLocations.qml
+@@ -50,27 +50,19 @@ VerticalFadeFlickable {
+                     return h % 2 === 0 ? h : h + 1;
+                 }
+ 
+-                color: isCurrentPage ? Colours.palette.m3secondaryContainer : Colours.layer(Colours.palette.m3surfaceContainerHigh, 2)
+-
+-                topLeftRadius: stateLayer.pressed ? Tokens.rounding.medium : isCurrentPage ? Tokens.rounding.extraLargeIncreased : isCategoryStart ? Tokens.rounding.extraLarge : Tokens.rounding.extraSmall
+-                topRightRadius: stateLayer.pressed ? Tokens.rounding.medium : isCurrentPage ? Tokens.rounding.extraLargeIncreased : isCategoryStart ? Tokens.rounding.extraLarge : Tokens.rounding.extraSmall
+-                bottomLeftRadius: stateLayer.pressed ? Tokens.rounding.medium : isCurrentPage ? Tokens.rounding.extraLargeIncreased : isCategoryEnd ? Tokens.rounding.extraLarge : Tokens.rounding.extraSmall
+-                bottomRightRadius: stateLayer.pressed ? Tokens.rounding.medium : isCurrentPage ? Tokens.rounding.extraLargeIncreased : isCategoryEnd ? Tokens.rounding.extraLarge : Tokens.rounding.extraSmall
+-
+-                RadiusBehavior on topLeftRadius {}
+-                RadiusBehavior on topRightRadius {}
+-                RadiusBehavior on bottomLeftRadius {}
+-                RadiusBehavior on bottomRightRadius {}
++                Rule {
++                    visible: item.isCurrentPage
++                    anchors.left: parent.left
++                    anchors.top: parent.top
++                    anchors.bottom: parent.bottom
++                    implicitWidth: 2
++                    color: Colours.palette.m3primary
++                }
+ 
+                 StateLayer {
+                     id: stateLayer
+ 
+                     anchors.fill: parent
+-                    topLeftRadius: parent.topLeftRadius
+-                    topRightRadius: parent.topRightRadius
+-                    bottomLeftRadius: parent.bottomLeftRadius
+-                    bottomRightRadius: parent.bottomRightRadius
+-
+                     onClicked: root.nState.currentPageIdx = item.index
+                 }
+ 
+@@ -81,25 +73,11 @@ VerticalFadeFlickable {
+                     anchors.margins: Tokens.padding.large
+                     spacing: Tokens.spacing.medium
+ 
+-                    StyledRect {
+-                        Layout.fillHeight: true
+-                        Layout.topMargin: -1
+-                        Layout.bottomMargin: -1
+-                        implicitWidth: height
+-
+-                        radius: Tokens.rounding.full
+-                        color: item.isCurrentPage ? Colours.palette.m3primary : Colours.palette.m3secondaryContainer
+-
+-                        MaterialIcon {
+-                            anchors.centerIn: parent
+-                            anchors.verticalCenterOffset: 1
+-
+-                            text: item.modelData.icon
+-                            color: item.isCurrentPage ? Colours.palette.m3onPrimary : Colours.palette.m3onSecondaryContainer
+-                            fontStyle: Tokens.font.icon.builders.medium.weight(Font.Medium).build()
+-                            grade: 25
+-                            fill: item.modelData.noFill ? 0 : 1
+-                        }
++                    MaterialIcon {
++                        text: item.modelData.icon
++                        color: item.isCurrentPage ? Colours.palette.m3primary : Colours.palette.m3onSurfaceVariant
++                        fontStyle: Tokens.font.icon.builders.medium.weight(Font.Medium).build()
++                        fill: item.modelData.noFill ? 0 : 1
+                     }
+ 
+                     ColumnLayout {
+@@ -109,6 +87,7 @@ VerticalFadeFlickable {
+                         StyledText {
+                             Layout.fillWidth: true
+                             text: item.modelData.label
++                            color: item.isCurrentPage ? Colours.palette.m3primary : Colours.palette.m3onSurface
+                             font: Tokens.font.body.medium
+                             elide: Text.ElideRight
+                         }
+@@ -125,10 +104,4 @@ VerticalFadeFlickable {
+             }
+         }
+     }
+-
+-    component RadiusBehavior: Behavior {
+-        Anim {
+-            type: Anim.DefaultEffects
+-        }
+-    }
+ }
+diff --git a/modules/nexus/pages/WallpaperAndStyle.qml b/modules/nexus/pages/WallpaperAndStyle.qml
+index c3f3f5d..defe096 100644
+--- a/modules/nexus/pages/WallpaperAndStyle.qml
++++ b/modules/nexus/pages/WallpaperAndStyle.qml
+@@ -36,7 +36,6 @@ PageBase {
+                 return Math.min(Math.round(cWidth * 0.4), cWidth / screen.width * screen.height);
+             }
+ 
+-            color: Colours.tPalette.m3surfaceContainer
+             radius: Tokens.rounding.large
+ 
+             Loader {
+diff --git a/modules/nexus/pages/audio/AppVolumes.qml b/modules/nexus/pages/audio/AppVolumes.qml
+index 8281153..9521d6e 100644
+--- a/modules/nexus/pages/audio/AppVolumes.qml
++++ b/modules/nexus/pages/audio/AppVolumes.qml
+@@ -41,7 +41,6 @@ PageBase {
+             showList: true
+             placeholderIcon: "music_off"
+             placeholderText: Tr.tr("No apps playing audio")
+-            color: list.count === 0 ? Colours.tPalette.m3surfaceContainer : "transparent"
+             list.spacing: Tokens.spacing.extraSmall / 2
+ 
+             model: ScriptModel {
+diff --git a/modules/nexus/pages/wallandstyle/WallpaperSelect.qml b/modules/nexus/pages/wallandstyle/WallpaperSelect.qml
+index 588dbc1..4634bf9 100644
+--- a/modules/nexus/pages/wallandstyle/WallpaperSelect.qml
++++ b/modules/nexus/pages/wallandstyle/WallpaperSelect.qml
+@@ -159,7 +159,6 @@ PageBase {
+             visible: active
+ 
+             sourceComponent: StyledRect {
+-                color: Colours.tPalette.m3surfaceContainer
+                 radius: Tokens.rounding.extraLarge
+                 implicitHeight: noWallsLayout.implicitHeight + Tokens.padding.extraExtraLarge * 2
+ 
+diff --git a/modules/notifications/Notification.qml b/modules/notifications/Notification.qml
+index 118cdbe..c32ea5a 100644
+--- a/modules/notifications/Notification.qml
++++ b/modules/notifications/Notification.qml
+@@ -22,9 +22,6 @@ StyledRect {
+     readonly property int nonAnimHeight: summary.implicitHeight + (root.expanded ? Tokens.spacing.extraSmall * 2 + appName.height + body.height + actions.height + actions.anchors.topMargin : bodyPreview.height) + inner.anchors.margins * 2
+     property bool expanded: Config.notifs.openExpanded
+ 
+-    color: root.modelData.urgency === NotificationUrgency.Critical ? Colours.palette.m3secondaryContainer : Colours.tPalette.m3surfaceContainer
+-    radius: Tokens.rounding.large
+-
+     implicitHeight: inner.implicitHeight
+ 
+     x: implicitWidth
+@@ -34,6 +31,14 @@ StyledRect {
+     }
+     Component.onDestruction: modelData.unlock(this)
+ 
++    Rule {
++        anchors.left: parent.left
++        anchors.top: parent.top
++        anchors.bottom: parent.bottom
++        implicitWidth: 2
++        color: root.modelData.urgency === NotificationUrgency.Critical ? Colours.palette.m3error : root.modelData.urgency === NotificationUrgency.Low ? Colours.palette.m3outlineVariant : Colours.palette.m3primary
++    }
++
+     Behavior on x {
+         Anim {
+             easing: Tokens.anim.emphasizedDecel
+@@ -116,8 +121,8 @@ StyledRect {
+                 visible: root.hasImage || root.hasAppIcon
+ 
+                 sourceComponent: ClipRect {
+-                    radius: Tokens.rounding.full
+-                    color: root.modelData.urgency === NotificationUrgency.Critical ? Colours.palette.m3error : root.modelData.urgency === NotificationUrgency.Low ? Colours.layer(Colours.palette.m3surfaceContainerHighest, 2) : Colours.palette.m3secondaryContainer
++                    radius: Tokens.rounding.small
++                    color: root.hasImage ? Colours.palette.m3surface : "transparent"
+                     implicitWidth: TokenConfig.sizes.notifs.image
+                     implicitHeight: TokenConfig.sizes.notifs.image
+ 
+@@ -147,8 +152,8 @@ StyledRect {
+                 anchors.bottom: root.hasImage ? image.bottom : undefined
+ 
+                 sourceComponent: StyledRect {
+-                    radius: Tokens.rounding.full
+-                    color: root.modelData.urgency === NotificationUrgency.Critical ? Colours.palette.m3error : root.modelData.urgency === NotificationUrgency.Low ? Colours.layer(Colours.palette.m3surfaceContainerHighest, 2) : Colours.palette.m3secondaryContainer
++                    radius: Tokens.rounding.small
++                    color: root.hasImage ? Colours.palette.m3surface : "transparent"
+                     implicitWidth: root.hasImage ? Tokens.sizes.notifs.badge : TokenConfig.sizes.notifs.image
+                     implicitHeight: root.hasImage ? Tokens.sizes.notifs.badge : TokenConfig.sizes.notifs.image
+ 
+@@ -166,7 +171,7 @@ StyledRect {
+                         sourceComponent: ColouredIcon {
+                             anchors.fill: parent
+                             source: Quickshell.iconPath(root.modelData.appIcon)
+-                            colour: root.modelData.urgency === NotificationUrgency.Critical ? Colours.palette.m3onError : root.modelData.urgency === NotificationUrgency.Low ? Colours.palette.m3onSurface : Colours.palette.m3onSecondaryContainer
++                            colour: root.modelData.urgency === NotificationUrgency.Critical ? Colours.palette.m3error : root.modelData.urgency === NotificationUrgency.Low ? Colours.palette.m3onSurface : Colours.palette.m3secondary
+                             layer.enabled: root.modelData.appIcon.endsWith("symbolic")
+                         }
+                     }
+@@ -179,7 +184,7 @@ StyledRect {
+ 
+                         sourceComponent: MaterialIcon {
+                             text: Icons.getNotifIcon(root.modelData.summary, root.modelData.urgency)
+-                            color: root.modelData.urgency === NotificationUrgency.Critical ? Colours.palette.m3onError : root.modelData.urgency === NotificationUrgency.Low ? Colours.palette.m3onSurface : Colours.palette.m3onSecondaryContainer
++                            color: root.modelData.urgency === NotificationUrgency.Critical ? Colours.palette.m3error : root.modelData.urgency === NotificationUrgency.Low ? Colours.palette.m3onSurface : Colours.palette.m3secondary
+                             fontStyle: Tokens.font.icon.medium
+                         }
+                     }
+@@ -358,8 +363,8 @@ StyledRect {
+                 implicitHeight: expandIcon.implicitHeight
+ 
+                 StateLayer {
+-                    radius: Tokens.rounding.full
+-                    color: root.modelData.urgency === NotificationUrgency.Critical ? Colours.palette.m3onSecondaryContainer : Colours.palette.m3onSurface
++                    radius: Tokens.rounding.small
++                    color: root.modelData.urgency === NotificationUrgency.Critical ? Colours.palette.m3secondary : Colours.palette.m3onSurface
+                     onClicked: root.expanded = !root.expanded
+                 }
+ 
+@@ -468,8 +473,7 @@ StyledRect {
+                     isRound: true
+                     shapeMorph: true
+                     fillWidth: root.modelData.actions.length === 0
+-                    inactiveColour: root.modelData.urgency === NotificationUrgency.Critical ? Colours.palette.m3secondary : Colours.layer(Colours.palette.m3surfaceContainerHighest, 2)
+-                    inactiveOnColour: root.modelData.urgency === NotificationUrgency.Critical ? Colours.palette.m3onSecondary : Colours.palette.m3onSurfaceVariant
++                    type: ButtonBase.Tonal
+                     icon: "close"
+                     padding: Tokens.padding.extraSmall
+                     onClicked: root.modelData.close()
+@@ -484,8 +488,7 @@ StyledRect {
+                         isRound: true
+                         shapeMorph: true
+                         fillWidth: true
+-                        inactiveColour: root.modelData.urgency === NotificationUrgency.Critical ? Colours.palette.m3secondary : Colours.layer(Colours.palette.m3surfaceContainerHighest, 2)
+-                        inactiveOnColour: root.modelData.urgency === NotificationUrgency.Critical ? Colours.palette.m3onSecondary : Colours.palette.m3onSurfaceVariant
++                        type: ButtonBase.Tonal
+                         text: modelData.text
+                         onClicked: modelData.invoke()
+ 
+@@ -503,8 +506,7 @@ StyledRect {
+                     isRound: true
+                     shapeMorph: true
+                     fillWidth: root.modelData.actions.length === 0
+-                    inactiveColour: root.modelData.urgency === NotificationUrgency.Critical ? Colours.palette.m3secondary : Colours.layer(Colours.palette.m3surfaceContainerHighest, 2)
+-                    inactiveOnColour: root.modelData.urgency === NotificationUrgency.Critical ? Colours.palette.m3onSecondary : Colours.palette.m3onSurfaceVariant
++                    type: ButtonBase.Tonal
+                     icon: copyTimer.running ? "inventory" : "content_copy"
+                     padding: Tokens.padding.extraSmall
+                     onClicked: {
+diff --git a/modules/session/Content.qml b/modules/session/Content.qml
+index 1b16e2f..8410c04 100644
+--- a/modules/session/Content.qml
++++ b/modules/session/Content.qml
+@@ -97,9 +97,9 @@ Column {
+         implicitWidth: Tokens.sizes.session.button
+         implicitHeight: Tokens.sizes.session.button
+ 
+-        inactiveColour: activeFocus ? Colours.palette.m3secondaryContainer : Colours.tPalette.m3surfaceContainer
+-        inactiveOnColour: activeFocus ? Colours.palette.m3onSecondaryContainer : Colours.palette.m3onSurface
+-        radius: pressed ? Tokens.rounding.medium : activeFocus ? Tokens.rounding.extraLarge : Tokens.rounding.largeIncreased
++        type: activeFocus ? IconButton.Filled : IconButton.Tonal
++        inactiveOnColour: activeFocus ? Colours.palette.m3onPrimary : Colours.palette.m3onSurface
++        radius: Tokens.rounding.small
+         font: Tokens.font.icon.builders.large.scale(1.3).build()
+         onClicked: exec()
+ 
+diff --git a/modules/sidebar/Content.qml b/modules/sidebar/Content.qml
+index 5afe64a..0fe2dd9 100644
+--- a/modules/sidebar/Content.qml
++++ b/modules/sidebar/Content.qml
+@@ -16,13 +16,10 @@ Item {
+         anchors.fill: parent
+         spacing: Tokens.spacing.medium
+ 
+-        StyledRect {
++        Item {
+             Layout.fillWidth: true
+             Layout.fillHeight: true
+ 
+-            radius: Tokens.rounding.large
+-            color: Colours.tPalette.m3surfaceContainerLow
+-
+             NotifDock {
+                 objectName: "sidebarNotifications"
+ 
+@@ -31,12 +28,9 @@ Item {
+             }
+         }
+ 
+-        StyledRect {
++        Rule {
+             Layout.topMargin: Tokens.padding.large - layout.spacing
+             Layout.fillWidth: true
+-            implicitHeight: 1
+-
+-            color: Colours.tPalette.m3outlineVariant
+         }
+     }
+ }
+diff --git a/modules/sidebar/Notif.qml b/modules/sidebar/Notif.qml
+index 0f94f24..9a3ce73 100644
+--- a/modules/sidebar/Notif.qml
++++ b/modules/sidebar/Notif.qml
+@@ -21,10 +21,8 @@ StyledRect {
+     implicitHeight: nonAnimHeight
+ 
+     radius: Tokens.rounding.medium
+-    color: {
+-        const c = root.modelData?.urgency === "critical" ? Colours.palette.m3secondaryContainer : Colours.layer(Colours.palette.m3surfaceContainerHigh, 2);
+-        return expanded ? c : Qt.alpha(c, 0);
+-    }
++    border.width: expanded ? 1 : 0
++    border.color: root.modelData?.urgency === "critical" ? Colours.palette.m3error : Colours.palette.m3outlineVariant
+ 
+     state: expanded ? "expanded" : ""
+ 
+diff --git a/modules/sidebar/NotifActionList.qml b/modules/sidebar/NotifActionList.qml
+index 8c7a8b1..d4fc53a 100644
+--- a/modules/sidebar/NotifActionList.qml
++++ b/modules/sidebar/NotifActionList.qml
+@@ -122,8 +122,9 @@ Item {
+                     implicitHeight: actionInner.implicitHeight + Tokens.padding.small
+ 
+                     Layout.preferredWidth: implicitWidth + (actionStateLayer.pressed ? Tokens.padding.large : 0)
+-                    radius: actionStateLayer.pressed ? Tokens.rounding.medium / 2 : Tokens.rounding.medium
+-                    color: Colours.layer(Colours.palette.m3surfaceContainerHighest, 4)
++                    radius: Tokens.rounding.small
++                    border.width: 1
++                    border.color: Colours.palette.m3outlineVariant
+ 
+                     Timer {
+                         id: copyTimer
+diff --git a/modules/sidebar/NotifDock.qml b/modules/sidebar/NotifDock.qml
+index 8f013f8..a1dc46d 100644
+--- a/modules/sidebar/NotifDock.qml
++++ b/modules/sidebar/NotifDock.qml
+@@ -182,18 +182,10 @@ Item {
+         active: opacity > 0
+ 
+         sourceComponent: IconButton {
+-            id: clearBtn
+-
++            type: IconButton.Tonal
+             icon: "clear_all"
+             font: Tokens.font.icon.large
+             onClicked: clearTimer.start()
+-
+-            Elevation {
+-                anchors.fill: parent
+-                radius: parent.radius
+-                z: -1
+-                level: clearBtn.stateLayer.containsMouse ? 4 : 3
+-            }
+         }
+ 
+         Behavior on scale {
+diff --git a/modules/sidebar/NotifGroup.qml b/modules/sidebar/NotifGroup.qml
+index b2ac4ab..69262f6 100644
+--- a/modules/sidebar/NotifGroup.qml
++++ b/modules/sidebar/NotifGroup.qml
+@@ -57,8 +57,14 @@ StyledRect {
+     implicitHeight: nonAnimHeight
+ 
+     clip: true
+-    radius: Tokens.rounding.large
+-    color: Colours.layer(Colours.palette.m3surfaceContainer, 2)
++
++    Rule {
++        anchors.left: parent.left
++        anchors.top: parent.top
++        anchors.bottom: parent.bottom
++        implicitWidth: 2
++        color: root.urgency === NotificationUrgency.Critical ? Colours.palette.m3error : root.urgency === NotificationUrgency.Low ? Colours.palette.m3outlineVariant : Colours.palette.m3primary
++    }
+ 
+     Behavior on implicitHeight {
+         Anim {}
+@@ -102,7 +108,7 @@ StyledRect {
+                 ColouredIcon {
+                     implicitSize: Math.round(TokenConfig.sizes.notifs.image * 0.6)
+                     source: Quickshell.iconPath(root.appIcon)
+-                    colour: root.urgency === NotificationUrgency.Critical ? Colours.palette.m3onError : root.urgency === NotificationUrgency.Low ? Colours.palette.m3onSurface : Colours.palette.m3onSecondaryContainer
++                    colour: root.urgency === NotificationUrgency.Critical ? Colours.palette.m3error : root.urgency === NotificationUrgency.Low ? Colours.palette.m3onSurface : Colours.palette.m3secondary
+                     layer.enabled: root.appIcon.endsWith("symbolic")
+                 }
+             }
+@@ -112,15 +118,14 @@ StyledRect {
+ 
+                 MaterialIcon {
+                     text: Icons.getNotifIcon(root.activeNotifs[0]?.summary, root.urgency)
+-                    color: root.urgency === NotificationUrgency.Critical ? Colours.palette.m3onError : root.urgency === NotificationUrgency.Low ? Colours.palette.m3onSurface : Colours.palette.m3onSecondaryContainer
++                    color: root.urgency === NotificationUrgency.Critical ? Colours.palette.m3error : root.urgency === NotificationUrgency.Low ? Colours.palette.m3onSurface : Colours.palette.m3secondary
+                     fontStyle: Tokens.font.icon.medium
+                 }
+             }
+ 
+             ClipRect {
+                 anchors.fill: parent
+-                color: root.urgency === NotificationUrgency.Critical ? Colours.palette.m3error : root.urgency === NotificationUrgency.Low ? Colours.layer(Colours.palette.m3surfaceContainerHigh, 3) : Colours.palette.m3secondaryContainer
+-                radius: Tokens.rounding.full
++                radius: Tokens.rounding.small
+ 
+                 Loader {
+                     asynchronous: true
+@@ -140,14 +145,14 @@ StyledRect {
+                     implicitWidth: Tokens.sizes.notifs.badge
+                     implicitHeight: Tokens.sizes.notifs.badge
+ 
+-                    color: root.urgency === NotificationUrgency.Critical ? Colours.palette.m3error : root.urgency === NotificationUrgency.Low ? Colours.palette.m3surfaceContainerHigh : Colours.palette.m3secondaryContainer
++                    color: Colours.palette.m3surface
+                     radius: Tokens.rounding.full
+ 
+                     ColouredIcon {
+                         anchors.centerIn: parent
+                         implicitSize: Math.round(Tokens.sizes.notifs.badge * 0.6)
+                         source: Quickshell.iconPath(root.appIcon)
+-                        colour: root.urgency === NotificationUrgency.Critical ? Colours.palette.m3onError : root.urgency === NotificationUrgency.Low ? Colours.palette.m3onSurface : Colours.palette.m3onSecondaryContainer
++                        colour: root.urgency === NotificationUrgency.Critical ? Colours.palette.m3error : root.urgency === NotificationUrgency.Low ? Colours.palette.m3onSurface : Colours.palette.m3secondary
+                         layer.enabled: root.appIcon.endsWith("symbolic")
+                     }
+                 }
+@@ -190,11 +195,10 @@ StyledRect {
+                     implicitWidth: expandBtn.implicitWidth + Tokens.padding.large
+                     implicitHeight: groupCount.implicitHeight + Tokens.padding.extraSmall
+ 
+-                    color: root.urgency === NotificationUrgency.Critical ? Colours.palette.m3error : Colours.layer(Colours.palette.m3surfaceContainerHigh, 3)
+-                    radius: Tokens.rounding.full
++                    radius: Tokens.rounding.small
+ 
+                     StateLayer {
+-                        color: root.urgency === NotificationUrgency.Critical ? Colours.palette.m3onError : Colours.palette.m3onSurface
++                        color: root.urgency === NotificationUrgency.Critical ? Colours.palette.m3error : Colours.palette.m3onSurface
+                         onClicked: root.toggleExpand(!root.expanded)
+                     }
+ 
+@@ -210,14 +214,14 @@ StyledRect {
+                             Layout.leftMargin: Tokens.padding.extraSmall / 2
+                             animate: true
+                             text: root.notifCount
+-                            color: root.urgency === NotificationUrgency.Critical ? Colours.palette.m3onError : Colours.palette.m3onSurfaceVariant
++                            color: root.urgency === NotificationUrgency.Critical ? Colours.palette.m3error : Colours.palette.m3onSurfaceVariant
+                             font: Tokens.font.body.small
+                         }
+ 
+                         MaterialIcon {
+                             Layout.rightMargin: -Tokens.padding.extraSmall / 2
+                             text: "expand_more"
+-                            color: root.urgency === NotificationUrgency.Critical ? Colours.palette.m3onError : Colours.palette.m3onSurfaceVariant
++                            color: root.urgency === NotificationUrgency.Critical ? Colours.palette.m3error : Colours.palette.m3onSurfaceVariant
+                             rotation: root.expanded ? 180 : 0
+                             Layout.topMargin: root.expanded ? -Math.floor(Tokens.padding.extraSmall) : 0
+ 
+diff --git a/modules/utilities/RecordingDeleteModal.qml b/modules/utilities/RecordingDeleteModal.qml
+index cc22e59..8534b64 100644
+--- a/modules/utilities/RecordingDeleteModal.qml
++++ b/modules/utilities/RecordingDeleteModal.qml
+@@ -139,8 +139,8 @@ Loader {
+ 
+         StyledRect {
+             anchors.centerIn: parent
+-            radius: Tokens.rounding.extraLarge
+-            color: Colours.palette.m3surfaceContainerHigh
++            radius: Tokens.rounding.small
++            color: Colours.palette.m3surface
+ 
+             scale: 0
+             Component.onCompleted: scale = Qt.binding(() => root.props.recordingConfirmDelete ? 1 : 0)
+diff --git a/modules/utilities/cards/IdleInhibit.qml b/modules/utilities/cards/IdleInhibit.qml
+index 45c2f45..810c3d8 100644
+--- a/modules/utilities/cards/IdleInhibit.qml
++++ b/modules/utilities/cards/IdleInhibit.qml
+@@ -14,8 +14,6 @@ StyledRect {
+ 
+     implicitHeight: nonAnimHeight
+ 
+-    radius: Tokens.rounding.large
+-    color: Colours.tPalette.m3surfaceContainer
+     clip: true
+ 
+     RowLayout {
+@@ -27,21 +25,10 @@ StyledRect {
+         anchors.margins: Tokens.padding.large
+         spacing: Tokens.spacing.medium
+ 
+-        StyledRect {
+-            implicitWidth: implicitHeight
+-            implicitHeight: icon.implicitHeight + Tokens.padding.large
+-
+-            radius: Tokens.rounding.full
+-            color: RuntimeState.inhibitIdle ? Colours.palette.m3secondary : Colours.palette.m3secondaryContainer
+-
+-            MaterialIcon {
+-                id: icon
+-
+-                anchors.centerIn: parent
+-                text: "coffee"
+-                color: RuntimeState.inhibitIdle ? Colours.palette.m3onSecondary : Colours.palette.m3onSecondaryContainer
+-                fontStyle: Tokens.font.icon.large
+-            }
++        MaterialIcon {
++            text: "coffee"
++            color: RuntimeState.inhibitIdle ? Colours.palette.m3primary : Colours.palette.m3onSurfaceVariant
++            fontStyle: Tokens.font.icon.large
+         }
+ 
+         ColumnLayout {
+@@ -89,8 +76,9 @@ StyledRect {
+             implicitWidth: activeText.implicitWidth + Tokens.padding.medium * 2
+             implicitHeight: activeText.implicitHeight + Tokens.padding.small
+ 
+-            radius: Tokens.rounding.full
+-            color: Colours.palette.m3primary
++            radius: Tokens.rounding.small
++            border.width: 1
++            border.color: Colours.palette.m3primary
+ 
+             StyledText {
+                 id: activeText
+@@ -98,7 +86,7 @@ StyledRect {
+                 anchors.centerIn: parent
+                 // TRANSLATORS: %1 = a clock time, e.g. 14:30
+                 text: Tr.tr("Active since %1").arg(Tr.formatDateTime(new Date(RuntimeState.inhibitingIdleSince), Units.twelveHourClock ? "hh:mm a" : "hh:mm"))
+-                color: Colours.palette.m3onPrimary
++                color: Colours.palette.m3primary
+                 font: Tokens.font.body.builders.small.size(Math.round(Tokens.font.body.small.pointSize * 0.9)).build()
+             }
+         }
+diff --git a/modules/utilities/cards/Record.qml b/modules/utilities/cards/Record.qml
+index cdaaad0..ac5c881 100644
+--- a/modules/utilities/cards/Record.qml
++++ b/modules/utilities/cards/Record.qml
+@@ -19,8 +19,11 @@ StyledRect {
+ 
+     implicitHeight: layout.implicitHeight + layout.anchors.margins * 2
+ 
+-    radius: Tokens.rounding.large
+-    color: Colours.tPalette.m3surfaceContainer
++    Rule {
++        anchors.left: parent.left
++        anchors.right: parent.right
++        anchors.top: parent.top
++    }
+ 
+     Ref {
+         service: Recorder
+@@ -38,25 +41,10 @@ StyledRect {
+ 
+             spacing: Tokens.spacing.medium
+ 
+-            StyledRect {
+-                implicitWidth: implicitHeight
+-                implicitHeight: {
+-                    const h = icon.implicitHeight + Tokens.padding.small * 2;
+-                    return h - (h % 2);
+-                }
+-
+-                radius: Tokens.rounding.full
+-                color: Recorder.running ? Colours.palette.m3secondary : Colours.palette.m3secondaryContainer
+-
+-                MaterialIcon {
+-                    id: icon
+-
+-                    anchors.centerIn: parent
+-                    anchors.verticalCenterOffset: 1
+-                    text: "screen_record"
+-                    color: Recorder.running ? Colours.palette.m3onSecondary : Colours.palette.m3onSecondaryContainer
+-                    fontStyle: Tokens.font.icon.large
+-                }
++            MaterialIcon {
++                text: "screen_record"
++                color: Recorder.running ? Colours.palette.m3primary : Colours.palette.m3onSurfaceVariant
++                fontStyle: Tokens.font.icon.large
+             }
+ 
+             ColumnLayout {
+@@ -81,6 +69,7 @@ StyledRect {
+             }
+ 
+             SplitButton {
++                type: SplitButton.Tonal
+                 disabled: Recorder.running
+ 
+                 active: menuItems.find(m => root.props.recordingMode === m.icon + m.text) ?? menuItems[0]
+diff --git a/modules/utilities/cards/Toggles.qml b/modules/utilities/cards/Toggles.qml
+index 6cf1669..4c4162b 100644
+--- a/modules/utilities/cards/Toggles.qml
++++ b/modules/utilities/cards/Toggles.qml
+@@ -40,8 +40,11 @@ StyledRect {
+ 
+     implicitHeight: layout.implicitHeight + Tokens.padding.extraLargeIncreased
+ 
+-    radius: Tokens.rounding.large
+-    color: Colours.tPalette.m3surfaceContainer
++    Rule {
++        anchors.left: parent.left
++        anchors.right: parent.right
++        anchors.top: parent.top
++    }
+ 
+     ColumnLayout {
+         id: layout
+@@ -115,6 +118,7 @@ StyledRect {
+                         icon: "settings"
+                         inactiveOnColour: Colours.palette.m3onSurfaceVariant
+                         isToggle: false
++                        type: IconButton.Tonal
+                         onClicked: {
+                             root.screenState.utilities = false;
+                             WindowFactory.create();
+@@ -161,7 +165,6 @@ StyledRect {
+     }
+ 
+     component Toggle: IconButton {
+-        inactiveColour: Colours.layer(Colours.palette.m3surfaceContainerHighest, 2)
+         fillWidth: true
+         isToggle: true
+         isRound: true
+diff --git a/modules/utilities/toasts/ToastItem.qml b/modules/utilities/toasts/ToastItem.qml
+index 0b3a68e..e462331 100644
+--- a/modules/utilities/toasts/ToastItem.qml
++++ b/modules/utilities/toasts/ToastItem.qml
+@@ -4,10 +4,9 @@ import Caelestia
+ import Caelestia.Config
+ import Caelestia.I18n
+ import qs.components
+-import qs.components.effects
+ import qs.services
+ 
+-StyledRect {
++Card {
+     id: root
+ 
+     required property Toast modelData
+@@ -16,36 +15,17 @@ StyledRect {
+     anchors.right: parent.right
+     implicitHeight: layout.implicitHeight + Tokens.padding.large
+ 
+-    radius: Tokens.rounding.large
+-    color: {
++    readonly property color accent: {
+         if (root.modelData.type === Toast.Success)
+-            return Colours.palette.m3successContainer;
++            return Colours.palette.m3success;
+         if (root.modelData.type === Toast.Warning)
+             return Colours.palette.m3secondary;
+         if (root.modelData.type === Toast.Error)
+-            return Colours.palette.m3errorContainer;
+-        return Colours.palette.m3surface;
++            return Colours.palette.m3error;
++        return Colours.palette.m3outline;
+     }
+ 
+-    border.width: 1
+-    border.color: {
+-        let colour = Colours.palette.m3outlineVariant;
+-        if (root.modelData.type === Toast.Success)
+-            colour = Colours.palette.m3success;
+-        if (root.modelData.type === Toast.Warning)
+-            colour = Colours.palette.m3secondaryContainer;
+-        if (root.modelData.type === Toast.Error)
+-            colour = Colours.palette.m3error;
+-        return Qt.alpha(colour, 0.3);
+-    }
+-
+-    Elevation {
+-        anchors.fill: parent
+-        radius: parent.radius
+-        opacity: parent.opacity
+-        z: -1
+-        level: 3
+-    }
++    border.color: accent
+ 
+     RowLayout {
+         id: layout
+@@ -56,37 +36,12 @@ StyledRect {
+         anchors.rightMargin: Tokens.padding.medium
+         spacing: Tokens.spacing.medium
+ 
+-        StyledRect {
+-            radius: Tokens.rounding.large
+-            color: {
+-                if (root.modelData.type === Toast.Success)
+-                    return Colours.palette.m3success;
+-                if (root.modelData.type === Toast.Warning)
+-                    return Colours.palette.m3secondaryContainer;
+-                if (root.modelData.type === Toast.Error)
+-                    return Colours.palette.m3error;
+-                return Colours.palette.m3surfaceContainerHigh;
+-            }
+-
+-            implicitWidth: implicitHeight
+-            implicitHeight: icon.implicitHeight + Tokens.padding.large
+-
+-            MaterialIcon {
+-                id: icon
+-
+-                anchors.centerIn: parent
+-                text: root.modelData.icon
+-                color: {
+-                    if (root.modelData.type === Toast.Success)
+-                        return Colours.palette.m3onSuccess;
+-                    if (root.modelData.type === Toast.Warning)
+-                        return Colours.palette.m3onSecondaryContainer;
+-                    if (root.modelData.type === Toast.Error)
+-                        return Colours.palette.m3onError;
+-                    return Colours.palette.m3onSurfaceVariant;
+-                }
+-                fontStyle: Tokens.font.icon.builders.large.scale(1.2).build()
+-            }
++        MaterialIcon {
++            Layout.leftMargin: Tokens.padding.small
++            Layout.rightMargin: Tokens.padding.small
++            text: root.modelData.icon
++            color: root.accent
++            fontStyle: Tokens.font.icon.builders.large.scale(1.2).build()
+         }
+ 
+         ColumnLayout {
+@@ -98,15 +53,7 @@ StyledRect {
+ 
+                 Layout.fillWidth: true
+                 text: Tr.trMarked(root.modelData.title)
+-                color: {
+-                    if (root.modelData.type === Toast.Success)
+-                        return Colours.palette.m3onSuccessContainer;
+-                    if (root.modelData.type === Toast.Warning)
+-                        return Colours.palette.m3onSecondary;
+-                    if (root.modelData.type === Toast.Error)
+-                        return Colours.palette.m3onErrorContainer;
+-                    return Colours.palette.m3onSurface;
+-                }
++                color: root.accent
+                 font: Tokens.font.title.small
+                 elide: Text.ElideRight
+             }
+@@ -115,15 +62,7 @@ StyledRect {
+                 Layout.fillWidth: true
+                 textFormat: Text.StyledText
+                 text: Tr.trMarked(root.modelData.message)
+-                color: {
+-                    if (root.modelData.type === Toast.Success)
+-                        return Colours.palette.m3onSuccessContainer;
+-                    if (root.modelData.type === Toast.Warning)
+-                        return Colours.palette.m3onSecondary;
+-                    if (root.modelData.type === Toast.Error)
+-                        return Colours.palette.m3onErrorContainer;
+-                    return Colours.palette.m3onSurface;
+-                }
++                color: Colours.palette.m3onSurface
+                 opacity: 0.8
+                 elide: Text.ElideRight
+             }
+diff --git a/modules/windowinfo/Buttons.qml b/modules/windowinfo/Buttons.qml
+index f57e1e5..8b0f938 100644
+--- a/modules/windowinfo/Buttons.qml
++++ b/modules/windowinfo/Buttons.qml
+@@ -99,8 +99,8 @@ ColumnLayout {
+                     Hypr.dispatch(`hl.dsp.window.move({ window = "address:0x${root.client?.address}", workspace = "${wsId}", follow = true })`);
+                 }
+ 
+-                color: isCurrent ? Colours.tPalette.m3surfaceContainerHighest : Colours.palette.m3tertiaryContainer
+-                textColor: isCurrent ? Colours.palette.m3onSurface : Colours.palette.m3onTertiaryContainer
++                color: isCurrent ? Colours.palette.m3primary : "transparent"
++                textColor: isCurrent ? Colours.palette.m3onPrimary : Colours.palette.m3onSurface
+                 text: wsId
+                 disabled: isCurrent
+             }
+@@ -116,8 +116,6 @@ ColumnLayout {
+         spacing: root.client?.lastIpcObject.floating ? Tokens.spacing.medium : Tokens.spacing.small
+ 
+         WButton {
+-            color: Colours.palette.m3secondaryContainer
+-            textColor: Colours.palette.m3onSecondaryContainer
+             text: root.client?.lastIpcObject.floating ? Tr.tr("Tile") : Tr.tr("Float")
+             onClicked: Hypr.dispatch(`hl.dsp.window.float({ window = "address:0x${root.client?.address}" })`)
+         }
+@@ -130,16 +128,13 @@ ColumnLayout {
+             Layout.rightMargin: active ? 0 : -parent.spacing
+ 
+             sourceComponent: WButton {
+-                color: Colours.palette.m3secondaryContainer
+-                textColor: Colours.palette.m3onSecondaryContainer
+                 text: root.client?.lastIpcObject.pinned ? Tr.tr("Unpin") : Tr.tr("Pin")
+                 onClicked: Hypr.dispatch(`hl.dsp.window.pin({ window = "address:0x${root.client?.address}" })`)
+             }
+         }
+ 
+         WButton {
+-            color: Colours.palette.m3errorContainer
+-            textColor: Colours.palette.m3onErrorContainer
++            textColor: Colours.palette.m3error
+             text: Tr.tr("Kill")
+             onClicked: Hypr.dispatch(`hl.dsp.window.kill({ window = "address:0x${root.client?.address}" })`)
+         }
+@@ -152,7 +147,9 @@ ColumnLayout {
+ 
+         signal clicked
+ 
+-        radius: Tokens.rounding.medium
++        radius: Tokens.rounding.small
++        border.width: 1
++        border.color: Colours.palette.m3outlineVariant
+ 
+         Layout.fillWidth: true
+         implicitHeight: label.implicitHeight + Tokens.padding.small
+diff --git a/modules/windowinfo/Preview.qml b/modules/windowinfo/Preview.qml
+index 5f592bc..ac81ba4 100644
+--- a/modules/windowinfo/Preview.qml
++++ b/modules/windowinfo/Preview.qml
+@@ -30,7 +30,6 @@ Item {
+ 
+         implicitWidth: view.implicitWidth
+ 
+-        color: Colours.tPalette.m3surfaceContainer
+         radius: Tokens.rounding.medium
+ 
+         Loader {
+diff --git a/modules/windowinfo/WindowInfo.qml b/modules/windowinfo/WindowInfo.qml
+index a3e039e..ac11c8e 100644
+--- a/modules/windowinfo/WindowInfo.qml
++++ b/modules/windowinfo/WindowInfo.qml
+@@ -38,8 +38,6 @@ Item {
+                 Layout.fillWidth: true
+                 Layout.fillHeight: true
+ 
+-                color: Colours.tPalette.m3surfaceContainer
+-                radius: Tokens.rounding.large
+                 clip: true
+ 
+                 Details {
+@@ -47,12 +45,13 @@ Item {
+                 }
+             }
+ 
+-            StyledRect {
++            Rule {
+                 Layout.fillWidth: true
+-                Layout.preferredHeight: buttons.implicitHeight
++            }
+ 
+-                color: Colours.tPalette.m3surfaceContainer
+-                radius: Tokens.rounding.large
++            Item {
++                Layout.fillWidth: true
++                Layout.preferredHeight: buttons.implicitHeight
+ 
+                 Buttons {
+                     id: buttons

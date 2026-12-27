@@ -31,7 +31,7 @@ StyledText {
         id: hover
     }
 
-    StyledRect {
+    Card {
         id: chip
 
         parent: root.surface
@@ -39,8 +39,6 @@ StyledText {
         z: 100
         width: Math.min(full.implicitWidth, (root.surface?.width ?? 0) - 8 - Tokens.padding.small * 2) + Tokens.padding.small * 2
         height: full.implicitHeight + Tokens.padding.extraSmall * 2
-        radius: Tokens.rounding.small
-        color: Colours.palette.m3surfaceContainerHighest
         onWidthChanged: root.place()
 
         StyledText {

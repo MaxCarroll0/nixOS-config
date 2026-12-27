@@ -51,7 +51,7 @@ Item {
     readonly property real fit: Math.min(1, maxHeight / Math.max(1, layout.implicitHeight), maxWidth / Math.max(1, layout.implicitWidth))
     readonly property real rowHeight: 34
     readonly property real keyWidth: 132
-    readonly property real descWidth: 176
+    readonly property real descWidth: 206
     readonly property real sectionWidth: keyWidth + descWidth + Tokens.spacing.small + Tokens.padding.large * 2
     readonly property int heightBudget: Math.floor(maxHeight / rowHeight) - 2
     readonly property int widthBudget: Math.max(1, Math.floor(maxWidth / (sectionWidth + Tokens.spacing.medium)))
@@ -176,7 +176,7 @@ Item {
         }
     }
 
-    component Section: StyledRect {
+    component Section: Item {
         id: section
 
         property string title
@@ -184,9 +184,6 @@ Item {
 
         implicitWidth: body.implicitWidth + Tokens.padding.large * 2
         implicitHeight: body.implicitHeight + Tokens.padding.large * 2
-
-        radius: Tokens.rounding.large
-        color: Colours.tPalette.m3surfaceContainer
 
         ColumnLayout {
             id: body

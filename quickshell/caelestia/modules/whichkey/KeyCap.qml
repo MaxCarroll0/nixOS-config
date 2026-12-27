@@ -13,13 +13,15 @@ StyledRect {
     implicitHeight: label.implicitHeight + Tokens.padding.extraSmall * 2
 
     radius: Tokens.rounding.small
-    color: prominent ? Colours.palette.m3primaryContainer : Colours.tPalette.m3surfaceContainerHigh
+    color: prominent ? Colours.palette.m3primary : "transparent"
+    border.width: prominent ? 0 : 1
+    border.color: Colours.palette.m3outlineVariant
 
     StyledText {
         id: label
 
         anchors.centerIn: parent
         font: Tokens.font.mono.small
-        color: root.prominent ? Colours.palette.m3onPrimaryContainer : Colours.palette.m3onSurface
+        color: root.prominent ? Colours.palette.m3onPrimary : Colours.palette.m3onSurface
     }
 }

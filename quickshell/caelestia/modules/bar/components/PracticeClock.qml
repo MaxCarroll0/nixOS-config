@@ -22,7 +22,8 @@ StyledRect {
     implicitWidth: Tokens.sizes.bar.innerWidth
     implicitHeight: column.implicitHeight + Tokens.padding.small * 2
     radius: Tokens.rounding.full
-    color: Practice.active ? Colours.palette.m3surfaceContainerHigh : "transparent"
+    border.width: Practice.active ? 1 : 0
+    border.color: accent
 
     ColumnLayout {
         id: column
@@ -63,7 +64,6 @@ StyledRect {
                     Layout.alignment: Qt.AlignHCenter
                     implicitWidth: 6
                     implicitHeight: 6
-                    radius: 3
                     color: index < Practice.completedToday ? Colours.palette.m3primary : Colours.palette.m3outlineVariant
                 }
             }

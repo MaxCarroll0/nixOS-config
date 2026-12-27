@@ -72,7 +72,7 @@ ColumnLayout {
                 visible: implicitHeight > 0
 
                 radius: Tokens.rounding.full
-                color: active ? Colours.palette[modelData.fill] : press.containsMouse ? Colours.palette.m3surfaceContainerHighest : Colours.palette.m3surfaceContainerHigh
+                color: active ? Colours.palette[modelData.fill] : press.containsMouse ? Colours.palette.m3surfaceContainerHighest : "transparent"
                 border.width: active ? 2 : 1
                 border.color: Colours.palette.m3outlineVariant
 

@@ -146,7 +146,7 @@ Item {
             const scale = root.plotWidth / Math.max(1, to - from);
             const origin = root.plotLeft - from * scale;
             canvas.paintedSpan = [from, to, root.fleet.now];
-            ctx.font = "11px sans-serif";
+            ctx.font = `11px "${Tokens.font.mono.small.family}"`;
             ctx.textBaseline = "middle";
             rows.forEach((row, index) => {
                 const top = index * root.rowHeight;
@@ -193,7 +193,7 @@ Item {
                     open = true;
                 });
                 ctx.lineJoin = "round";
-                ctx.strokeStyle = Qt.alpha(Colours.palette.m3surfaceContainer, 0.85);
+                ctx.strokeStyle = Qt.alpha(Colours.palette.m3surface, 0.85);
                 ctx.lineWidth = 3.5;
                 ctx.stroke();
                 ctx.strokeStyle = Colours.palette.m3onSurface;

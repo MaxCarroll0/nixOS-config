@@ -87,7 +87,7 @@ Item {
         Repeater {
             model: root.modes
 
-            StyledRect {
+            Item {
                 id: section
 
                 required property var modelData
@@ -95,16 +95,14 @@ Item {
 
                 Layout.fillWidth: true
                 visible: entries.length > 0
-                implicitWidth: body.implicitWidth + Tokens.padding.large * 2
-                implicitHeight: body.implicitHeight + Tokens.padding.large * 2
-                radius: Tokens.rounding.large
-                color: Colours.tPalette.m3surfaceContainer
+                implicitWidth: body.implicitWidth + Tokens.padding.small * 2
+                implicitHeight: body.implicitHeight + Tokens.padding.small * 2
 
                 ColumnLayout {
                     id: body
 
                     anchors.fill: parent
-                    anchors.margins: Tokens.padding.large
+                    anchors.margins: Tokens.padding.small
                     spacing: Tokens.spacing.small
 
                     RowLayout {
@@ -139,10 +137,8 @@ Item {
                                 implicitWidth: root.thumbWidth
                                 implicitHeight: root.thumbHeight
 
-                                ClipRect {
+                                Item {
                                     anchors.fill: parent
-                                    radius: Tokens.rounding.medium
-                                    color: Colours.tPalette.m3surfaceContainerHigh
 
                                     Image {
                                         id: picture
@@ -171,8 +167,8 @@ Item {
                                     anchors.fill: parent
                                     radius: Tokens.rounding.medium
                                     color: "transparent"
-                                    border.width: thumb.current ? 3 : 0
-                                    border.color: Colours.palette.m3primary
+                                    border.width: thumb.current ? 3 : 1
+                                    border.color: thumb.current ? Colours.palette.m3primary : Colours.palette.m3outlineVariant
                                 }
 
                                 StateLayer {

@@ -53,8 +53,9 @@ ColumnLayout {
         Layout.topMargin: Tokens.spacing.small
         visible: Practice.active
         implicitHeight: phaseBox.implicitHeight + Tokens.padding.medium * 2
-        radius: Tokens.rounding.medium
-        color: Colours.palette.m3surfaceContainerHigh
+        radius: Tokens.rounding.small
+        border.width: 1
+        border.color: Practice.phase === "paused" ? Colours.palette.m3tertiary : Practice.reviewing ? Colours.palette.m3secondary : Colours.palette.m3primary
 
         ColumnLayout {
             id: phaseBox
@@ -111,8 +112,7 @@ ColumnLayout {
             Layout.fillWidth: true
             icon: Practice.phase === "paused" ? "play_arrow" : "pause"
             text: Practice.phase === "paused" ? "Resume" : "Pause"
-            inactiveColour: Colours.palette.m3primaryContainer
-            inactiveOnColour: Colours.palette.m3onPrimaryContainer
+            type: IconTextButton.Tonal
             verticalPadding: Tokens.padding.extraSmall
             onClicked: Practice.toggle()
         }
@@ -121,8 +121,7 @@ ColumnLayout {
             Layout.fillWidth: true
             icon: "flag"
             text: Practice.submitLabel
-            inactiveColour: Colours.palette.m3secondaryContainer
-            inactiveOnColour: Colours.palette.m3onSecondaryContainer
+            type: IconTextButton.Tonal
             verticalPadding: Tokens.padding.extraSmall
             onClicked: Practice.submit()
         }
@@ -133,8 +132,7 @@ ColumnLayout {
         visible: Practice.reviewing
         icon: "done_all"
         text: "End interview"
-        inactiveColour: Colours.palette.m3secondaryContainer
-        inactiveOnColour: Colours.palette.m3onSecondaryContainer
+        type: IconTextButton.Tonal
         verticalPadding: Tokens.padding.extraSmall
         onClicked: Practice.endInterview()
     }
@@ -144,8 +142,7 @@ ColumnLayout {
         visible: !Practice.active
         icon: "play_arrow"
         text: "Start next interview"
-        inactiveColour: Colours.palette.m3primaryContainer
-        inactiveOnColour: Colours.palette.m3onPrimaryContainer
+        type: IconTextButton.Tonal
         verticalPadding: Tokens.padding.extraSmall
         onClicked: Practice.startNext()
     }
@@ -156,8 +153,7 @@ ColumnLayout {
         icon: Practice.testing ? "hourglass_top" : "play_circle"
         text: Practice.testing ? "Running tests" : "Run visible tests"
         disabled: Practice.testing
-        inactiveColour: Colours.palette.m3tertiaryContainer
-        inactiveOnColour: Colours.palette.m3onTertiaryContainer
+        type: IconTextButton.Tonal
         verticalPadding: Tokens.padding.extraSmall
         onClicked: Practice.runTests()
     }
@@ -167,7 +163,6 @@ ColumnLayout {
         visible: Practice.testOutput !== "" && Practice.active
         implicitHeight: Math.min(220, output.implicitHeight + Tokens.padding.small * 2)
         radius: Tokens.rounding.small
-        color: Colours.palette.m3surfaceContainerLow
         border.width: 1
         border.color: Practice.testExit === 0 ? Colours.palette.m3primary : Colours.palette.m3error
         clip: true
@@ -271,9 +266,9 @@ ColumnLayout {
                 Layout.fillWidth: true
                 implicitHeight: 22
                 radius: Tokens.rounding.small
-                color: minutes <= 0 ? Colours.palette.m3surfaceContainerHigh : Qt.alpha(Colours.palette.m3primary, Math.min(1, 0.25 + minutes / 160))
-                border.width: modelData === Practice.log.today ? 2 : 0
-                border.color: Colours.palette.m3onSurface
+                color: minutes <= 0 ? "transparent" : Qt.alpha(Colours.palette.m3primary, Math.min(1, 0.25 + minutes / 160))
+                border.width: modelData === Practice.log.today ? 2 : minutes <= 0 ? 1 : 0
+                border.color: modelData === Practice.log.today ? Colours.palette.m3onSurface : Colours.palette.m3outlineVariant
 
                 StyledText {
                     anchors.centerIn: parent
@@ -287,9 +282,11 @@ ColumnLayout {
     }
 
     StyledText {
+        Layout.fillWidth: true
         Layout.bottomMargin: Tokens.padding.small
         text: "Full calendar: dashboard, Practice tab"
         color: Colours.palette.m3outline
         font: Tokens.font.body.small
+        wrapMode: Text.WordWrap
     }
 }

@@ -136,8 +136,8 @@ Item {
             spacing: Tokens.spacing.large * 2
 
             ColumnLayout {
-                Layout.preferredWidth: 430
-                Layout.maximumWidth: 430
+                Layout.preferredWidth: 490
+                Layout.maximumWidth: 490
                 Layout.alignment: Qt.AlignTop
                 spacing: Tokens.spacing.extraSmall / 2
 
@@ -840,8 +840,13 @@ Item {
         anchors.right: parent.right
         anchors.bottom: parent.bottom
         implicitHeight: footerRow.implicitHeight + Tokens.padding.medium * 2
-        radius: Tokens.rounding.extraLarge
-        color: Colours.tPalette.m3surfaceContainer
+        color: Colours.tPalette.m3surface
+
+        Rule {
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: parent.top
+        }
 
         RowLayout {
             id: footerRow
@@ -920,7 +925,7 @@ Item {
             Layout.fillWidth: true
             text: rowLabel.text
             font: Tokens.font.body.small
-            elide: Text.ElideRight
+            wrapMode: Text.Wrap
         }
 
         StyledText {
@@ -941,8 +946,10 @@ Item {
         signal clicked
 
         implicitHeight: 34
-        radius: Tokens.rounding.full
-        color: selected ? Colours.palette.m3primary : dayMouse.containsMouse ? Colours.palette.m3surfaceContainerHighest : Colours.palette.m3surfaceContainerHigh
+        radius: Tokens.rounding.small
+        color: selected ? Colours.palette.m3primary : dayMouse.containsMouse ? Colours.palette.m3surfaceContainerHighest : "transparent"
+        border.width: selected ? 0 : 1
+        border.color: Colours.palette.m3outlineVariant
 
         StyledText {
             anchors.centerIn: parent
@@ -970,8 +977,9 @@ Item {
 
         implicitWidth: segRow.implicitWidth + 4
         implicitHeight: segRow.implicitHeight + 4
-        radius: Tokens.rounding.full
-        color: Colours.palette.m3surfaceContainerHigh
+        radius: Tokens.rounding.small
+        border.width: 1
+        border.color: Colours.palette.m3outlineVariant
 
         Row {
             id: segRow
@@ -991,14 +999,14 @@ Item {
                     implicitWidth: optText.implicitWidth + Tokens.padding.large * 2
                     implicitHeight: optText.implicitHeight + Tokens.padding.small * 2
                     radius: Tokens.rounding.full
-                    color: on ? Colours.palette.m3secondaryContainer : optMouse.containsMouse ? Colours.palette.m3surfaceContainerHighest : "transparent"
+                    color: on ? Colours.palette.m3primary : optMouse.containsMouse ? Colours.palette.m3surfaceContainerHighest : "transparent"
 
                     StyledText {
                         id: optText
 
                         anchors.centerIn: parent
                         text: opt.modelData
-                        color: opt.on ? Colours.palette.m3onSecondaryContainer : Colours.palette.m3onSurfaceVariant
+                        color: opt.on ? Colours.palette.m3onPrimary : Colours.palette.m3onSurfaceVariant
                         font: Tokens.font.label.medium
                     }
 
@@ -1056,10 +1064,9 @@ Item {
         property string placeholder
         signal edited(string value)
 
-        radius: Tokens.rounding.medium
-        color: Colours.palette.m3surfaceContainerHigh
-        border.width: edit.activeFocus ? 2 : 0
-        border.color: Colours.palette.m3primary
+        radius: Tokens.rounding.small
+        border.width: 1
+        border.color: edit.activeFocus ? Colours.palette.m3primary : Colours.palette.m3outlineVariant
 
         StyledFlickable {
             id: areaFlick

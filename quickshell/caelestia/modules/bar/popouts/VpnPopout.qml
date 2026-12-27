@@ -148,7 +148,8 @@ ColumnLayout {
             StyledRect {
                 anchors.fill: parent
                 radius: Tokens.rounding.small
-                color: row.current ? Colours.palette.m3secondaryContainer : "transparent"
+                border.width: row.current ? 1 : 0
+                border.color: Colours.palette.m3primary
             }
 
             StateLayer {
@@ -198,8 +199,7 @@ ColumnLayout {
             icon: "shuffle"
             text: "Re-pick"
             disabled: root.locked || !Vpn.enabled
-            inactiveColour: Colours.palette.m3primaryContainer
-            inactiveOnColour: Colours.palette.m3onPrimaryContainer
+            type: IconTextButton.Tonal
             verticalPadding: Tokens.padding.extraSmall
             onClicked: Vpn.run("repick")
         }
@@ -210,8 +210,7 @@ ColumnLayout {
             text: "Secure Core"
             internalChecked: Vpn.secureCore
             disabled: root.locked || !Vpn.enabled || !(Vpn.secureCore || (Vpn.byCode[Vpn.country]?.secureCore ?? true))
-            inactiveColour: Colours.palette.m3secondaryContainer
-            inactiveOnColour: Colours.palette.m3onSecondaryContainer
+            type: IconTextButton.Tonal
             verticalPadding: Tokens.padding.extraSmall
             onClicked: Vpn.run("secure-core")
         }
@@ -222,8 +221,8 @@ ColumnLayout {
         icon: Vpn.enabled ? "lock_open" : "vpn_lock"
         text: Vpn.enabled ? "Disable tunnel" : "Enable tunnel"
         disabled: root.locked
-        inactiveColour: Vpn.enabled ? Colours.palette.m3errorContainer : Colours.palette.m3primary
-        inactiveOnColour: Vpn.enabled ? Colours.palette.m3onErrorContainer : Colours.palette.m3onPrimary
+        type: IconTextButton.Tonal
+        inactiveOnColour: Vpn.enabled ? Colours.palette.m3error : Colours.palette.m3primary
         verticalPadding: Tokens.padding.extraSmall
         onClicked: Vpn.run(Vpn.enabled ? "disable" : "enable")
     }

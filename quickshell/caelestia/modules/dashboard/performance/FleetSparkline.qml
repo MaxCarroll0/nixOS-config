@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Caelestia
 import Caelestia.Components
+import Caelestia.Config
 import qs.services
 
 Item {
@@ -119,7 +120,7 @@ Item {
             anchors.rightMargin: 4
             y: plot.y + plot.height * index / 2 - height / 2
             text: index === 2 ? "0" : root.graph ? root.graph.format(root.smoothMax * (1 - index / 2)) : ""
-            font.pixelSize: 9
+            font: Tokens.font.mono.builders.small.size(7).build()
             color: Colours.palette.m3onSurfaceVariant
         }
     }
@@ -129,7 +130,7 @@ Item {
         anchors.top: plot.bottom
         anchors.topMargin: 2
         text: root.graph ? `-${root.graph.span}` : ""
-        font.pixelSize: 9
+        font: Tokens.font.mono.builders.small.size(7).build()
         color: Colours.palette.m3onSurfaceVariant
     }
 
@@ -138,7 +139,7 @@ Item {
         anchors.top: plot.bottom
         anchors.topMargin: 2
         text: "now"
-        font.pixelSize: 9
+        font: Tokens.font.mono.builders.small.size(7).build()
         color: Colours.palette.m3onSurfaceVariant
     }
 }

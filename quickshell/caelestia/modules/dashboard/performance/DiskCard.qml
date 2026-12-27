@@ -6,15 +6,12 @@ import Caelestia.Config
 import qs.components
 import qs.services
 
-StyledRect {
+Item {
     id: root
 
     readonly property color accent: Colours.palette.m3secondary
     readonly property var head: ledger.head
     readonly property var shownSegments: ledger.segments.filter(segment => segment.bytes > 0).concat([{ key: "free", label: "free", color: "transparent", bytes: ledger.free, free: true }])
-
-    color: Colours.tPalette.m3surfaceContainer
-    radius: Tokens.rounding.medium
 
     implicitWidth: layout.implicitWidth + Tokens.padding.extraLarge * 2
     implicitHeight: layout.implicitHeight + Tokens.padding.large * 2

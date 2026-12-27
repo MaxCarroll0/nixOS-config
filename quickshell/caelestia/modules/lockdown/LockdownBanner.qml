@@ -66,7 +66,13 @@ Scope {
 
             anchors.fill: parent
             implicitHeight: row.implicitHeight + Tokens.padding.large * 2
-            color: Colours.tPalette.m3surfaceContainer
+            color: Colours.tPalette.m3surface
+
+            Rule {
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.top
+            }
 
             HoverHandler {
                 onHoveredChanged: if (!hovered && password.text === "")

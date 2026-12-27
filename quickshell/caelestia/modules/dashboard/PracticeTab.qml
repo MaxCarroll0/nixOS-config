@@ -65,8 +65,12 @@ Item {
 
     function heat(seconds: real): color {
         if (seconds <= 0)
-            return Colours.palette.m3surfaceContainer;
+            return "transparent";
         return Qt.alpha(Colours.palette.m3primary, Math.min(1, 0.2 + seconds / 9000));
+    }
+
+    function onHeat(seconds: real, rest: color): color {
+        return seconds > 3600 ? Colours.palette.m3onPrimary : rest;
     }
 
     Loader {
@@ -185,15 +189,15 @@ Item {
                         radius: Tokens.rounding.medium
                         opacity: modelData.inMonth ? 1 : 0.35
                         color: root.heat(day?.total ?? 0)
-                        border.width: isSelected ? 2 : isToday ? 1 : 0
-                        border.color: isSelected ? Colours.palette.m3onSurface : Colours.palette.m3primary
+                        border.width: isSelected || isToday ? 2 : 1
+                        border.color: isSelected ? Colours.palette.m3onSurface : isToday ? Colours.palette.m3primary : Colours.palette.m3outlineVariant
 
                         StyledText {
                             anchors.left: parent.left
                             anchors.top: parent.top
                             anchors.margins: Tokens.padding.small
                             text: cell.modelData.date
-                            color: cell.modelData.offDay ? Colours.palette.m3outline : Colours.palette.m3onSurface
+                            color: root.onHeat(cell.day?.total ?? 0, cell.modelData.offDay ? Colours.palette.m3outline : Colours.palette.m3onSurface)
                             font: Tokens.font.body.small
                         }
 
@@ -203,12 +207,13 @@ Item {
                             anchors.margins: Tokens.padding.small
                             visible: (cell.day?.total ?? 0) > 0
                             text: Practice.hours(cell.day?.total ?? 0)
+                            color: root.onHeat(cell.day?.total ?? 0, Colours.palette.m3onSurface)
                             font: Tokens.font.mono.small
                         }
 
                         Row {
-                            anchors.left: parent.left
-                            anchors.bottom: parent.bottom
+                            anchors.right: parent.right
+                            anchors.top: parent.top
                             anchors.margins: Tokens.padding.small
                             spacing: 3
 
@@ -220,7 +225,6 @@ Item {
 
                                     width: 8
                                     height: 8
-                                    radius: 4
                                     color: Practice.langColours[modelData.lang] ?? Colours.palette.m3primary
                                 }
                             }
@@ -304,7 +308,7 @@ Item {
             Repeater {
                 model: root.selectedDay?.sessions ?? []
 
-                StyledRect {
+                Item {
                     id: session
 
                     required property var modelData
@@ -312,8 +316,12 @@ Item {
 
                     Layout.fillWidth: true
                     implicitHeight: sessionBox.implicitHeight + Tokens.padding.medium * 2
-                    radius: Tokens.rounding.medium
-                    color: Colours.palette.m3surfaceContainerHigh
+
+                    Rule {
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.top: parent.top
+                    }
 
                     ColumnLayout {
                         id: sessionBox
@@ -331,20 +339,10 @@ Item {
                                 onTapped: session.open = !session.open
                             }
 
-                            StyledRect {
-                                implicitWidth: langLabel.implicitWidth + Tokens.padding.medium * 2
-                                implicitHeight: langLabel.implicitHeight + Tokens.padding.extraSmall * 2
-                                radius: Tokens.rounding.full
+                            StyledText {
+                                text: Practice.langNames[session.modelData.lang] ?? session.modelData.lang
                                 color: Practice.langColours[session.modelData.lang] ?? Colours.palette.m3primary
-
-                                StyledText {
-                                    id: langLabel
-
-                                    anchors.centerIn: parent
-                                    text: Practice.langNames[session.modelData.lang] ?? session.modelData.lang
-                                    color: "#111111"
-                                    font: Tokens.font.body.builders.small.weight(Font.Medium).build()
-                                }
+                                font: Tokens.font.body.builders.small.weight(Font.Bold).build()
                             }
 
                             ColumnLayout {
@@ -418,7 +416,7 @@ Item {
                     spacing: Tokens.spacing.medium
 
                     StyledText {
-                        Layout.preferredWidth: 60
+                        Layout.preferredWidth: 72
                         text: Practice.langNames[langRow.modelData.lang] ?? langRow.modelData.lang
                         font: Tokens.font.body.small
                     }
@@ -430,13 +428,12 @@ Item {
                         Rectangle {
                             width: parent.width * langRow.total / root.maxLang
                             height: parent.height
-                            radius: 5
                             color: Practice.langColours[langRow.modelData.lang] ?? Colours.palette.m3primary
                         }
                     }
 
                     StyledText {
-                        Layout.preferredWidth: 130
+                        Layout.preferredWidth: 156
                         horizontalAlignment: Text.AlignRight
                         text: `${Practice.hours(langRow.total)} · ${langRow.modelData.completed} done`
                         font: Tokens.font.mono.small
@@ -453,7 +450,7 @@ Item {
         }
     }
 
-    component Stat: StyledRect {
+    component Stat: Item {
         id: stat
 
         property string icon
@@ -462,8 +459,6 @@ Item {
 
         Layout.fillWidth: true
         implicitHeight: statCol.implicitHeight + Tokens.padding.medium * 2
-        radius: Tokens.rounding.medium
-        color: Colours.palette.m3surfaceContainerHigh
 
         ColumnLayout {
             id: statCol

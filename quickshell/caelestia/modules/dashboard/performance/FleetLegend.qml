@@ -157,14 +157,14 @@ Grid {
                 line([0.5, 3.5], c.offline, 2);
                 break;
             case "builds":
-                ctx.fillStyle = p.m3surfaceContainerHighest;
+                ctx.fillStyle = p.m3surface;
                 ctx.strokeStyle = p.m3outline;
                 ctx.beginPath();
-                ctx.roundedRect(1, 1, w - 2, h - 2, 5, 5);
+                ctx.rect(1, 1, w - 2, h - 2);
                 ctx.fill();
                 ctx.stroke();
                 ctx.fillStyle = p.m3onSurface;
-                ctx.font = "bold 8px sans-serif";
+                ctx.font = `bold 8px "${Tokens.font.mono.small.family}"`;
                 ctx.textAlign = "center";
                 ctx.textBaseline = "middle";
                 ctx.fillText("⚙", w / 2, h / 2);

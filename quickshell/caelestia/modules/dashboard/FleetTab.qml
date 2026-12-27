@@ -120,10 +120,9 @@ Item {
     }
 
     component TimeField: StyledTextField {
-        Layout.preferredWidth: 96
+        Layout.preferredWidth: 104
         verticalPadding: 2
         horizontalPadding: 6
-        radius: 4
         font: Tokens.font.body.small
     }
 

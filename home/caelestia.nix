@@ -22,19 +22,29 @@ let
           builtins.toJSON (lib.mapAttrs (_: host: host.wakes) (lib.filterAttrs (_: host: host ? wakes) facts))
         })
         readonly property var forces: (${
-          builtins.toJSON (lib.mapAttrs (_: host: host.forces) (lib.filterAttrs (_: host: host ? forces) facts))
+          builtins.toJSON (
+            lib.mapAttrs (_: host: host.forces) (lib.filterAttrs (_: host: host ? forces) facts)
+          )
         })
         readonly property var standbys: (${
           builtins.toJSON (
-            map (name: {
-              inherit name;
-              url = "http://${facts.${name}.tailscale}:9095";
-              gateway = "http://${facts.${name}.tailscale}:9093";
-            }) (lib.sort (a: b: facts.${a}.standby < facts.${b}.standby) (lib.attrNames (lib.filterAttrs (_: host: host ? standby) facts)))
+            map
+              (name: {
+                inherit name;
+                url = "http://${facts.${name}.tailscale}:9095";
+                gateway = "http://${facts.${name}.tailscale}:9093";
+              })
+              (
+                lib.sort (a: b: facts.${a}.standby < facts.${b}.standby) (
+                  lib.attrNames (lib.filterAttrs (_: host: host ? standby) facts)
+                )
+              )
           )
         })
         readonly property var guests: (${
-          builtins.toJSON (lib.mapAttrs (_: host: host.guestOf) (lib.filterAttrs (_: host: host ? guestOf) facts))
+          builtins.toJSON (
+            lib.mapAttrs (_: host: host.guestOf) (lib.filterAttrs (_: host: host ? guestOf) facts)
+          )
         })
         readonly property var sleepVerbs: (${
           builtins.toJSON (lib.mapAttrs (_: host: host.sleep) (lib.filterAttrs (_: host: host ? sleep) facts))
@@ -64,33 +74,37 @@ let
         old:
         let
           plugin = old.passthru.plugin.overrideAttrs (p: {
-            patches = (p.patches or [ ]) ++ [ ./patches/caelestia-storage-block-only.patch ];
+            patches = (p.patches or [ ]) ++ [
+              ./patches/caelestia-storage-block-only.patch
+              ./patches/caelestia-retro-plugin.patch
+            ];
           });
         in
         {
-        buildInputs = map (i: if i == old.passthru.plugin then plugin else i) old.buildInputs;
-        passthru = old.passthru // {
-          inherit plugin;
-        };
-        patches =
-          (old.patches or [ ])
-          ++ [
-            ./patches/caelestia-wm.patch
-            ./patches/caelestia-vpn.patch
-            ./patches/caelestia-click-popouts.patch
-            ./patches/caelestia-dashboard-current-tab.patch
-            ./patches/caelestia-dashboard-still-tabs.patch
-            ./patches/caelestia-agenda.patch
-          ]
-          ++ cfg.caelestia.patches;
-        postPatch = (old.postPatch or "") + ''
-          cp -r --no-preserve=mode ${../quickshell/caelestia}/. .
-          cp --no-preserve=mode ${fleetFacts} modules/dashboard/performance/FleetFacts.qml
-          sed -i 's/^        Weather.reload();/&\n        WallpaperClasses.refresh();/' shell.qml
-          sed -i 's/flickableDirection: Flickable.HorizontalFlick/&\n            interactive: false/' modules/dashboard/Content.qml
-          sed -i 's/screenState.launcher || screenState.session ? WlrKeyboardFocus.OnDemand/screenState.launcher || screenState.session || screenState.dashboard ? WlrKeyboardFocus.OnDemand/' modules/drawers/ContentWindow.qml
-        '';
-      }
+          buildInputs = map (i: if i == old.passthru.plugin then plugin else i) old.buildInputs;
+          passthru = old.passthru // {
+            inherit plugin;
+          };
+          patches =
+            (old.patches or [ ])
+            ++ [
+              ./patches/caelestia-wm.patch
+              ./patches/caelestia-vpn.patch
+              ./patches/caelestia-click-popouts.patch
+              ./patches/caelestia-dashboard-current-tab.patch
+              ./patches/caelestia-dashboard-still-tabs.patch
+              ./patches/caelestia-agenda.patch
+              ./patches/caelestia-retro.patch
+            ]
+            ++ cfg.caelestia.patches;
+          postPatch = (old.postPatch or "") + ''
+            cp -r --no-preserve=mode ${../quickshell/caelestia}/. .
+            cp --no-preserve=mode ${fleetFacts} modules/dashboard/performance/FleetFacts.qml
+            sed -i 's/^        Weather.reload();/&\n        WallpaperClasses.refresh();/' shell.qml
+            sed -i 's/flickableDirection: Flickable.HorizontalFlick/&\n            interactive: false/' modules/dashboard/Content.qml
+            sed -i 's/screenState.launcher || screenState.session ? WlrKeyboardFocus.OnDemand/screenState.launcher || screenState.session || screenState.dashboard ? WlrKeyboardFocus.OnDemand/' modules/drawers/ContentWindow.qml
+          '';
+        }
       );
 
   hyprModules = [

@@ -6,7 +6,6 @@ import Quickshell
 import Quickshell.Io
 import Caelestia.Config
 import qs.components
-import qs.components.effects
 import qs.services
 import qs.modules.drawers
 
@@ -186,21 +185,12 @@ MouseArea {
         onTriggered: root.confirming = ""
     }
 
-    Elevation {
-        anchors.fill: card
-        radius: card.radius
-        level: 2
-        visible: card.visible
-    }
-
-    StyledRect {
+    Card {
         id: card
 
         visible: root.target !== ""
         width: 360
         height: column.implicitHeight + Tokens.padding.medium * 2
-        radius: Tokens.rounding.large
-        color: Colours.palette.m3surfaceContainer
         onHeightChanged: if (visible)
             root.place()
 
@@ -228,7 +218,6 @@ MouseArea {
                 StyledRect {
                     implicitWidth: 10
                     implicitHeight: 10
-                    radius: 5
                     color: root.online ? Colours.palette.m3primary : Colours.palette.m3outline
                 }
 
@@ -254,11 +243,9 @@ MouseArea {
                 }
             }
 
-            StyledRect {
+            Rule {
                 Layout.fillWidth: true
                 Layout.topMargin: Tokens.spacing.small / 2
-                implicitHeight: 1
-                color: Colours.palette.m3outlineVariant
             }
 
             Repeater {
@@ -294,17 +281,11 @@ MouseArea {
                         anchors.rightMargin: Tokens.padding.small
                         spacing: Tokens.spacing.medium
 
-                        StyledRect {
-                            implicitWidth: 36
-                            implicitHeight: 36
-                            radius: 18
-                            color: row.armed ? Colours.palette.m3error : row.modelData.confirm ? Colours.palette.m3tertiaryContainer : Colours.palette.m3secondaryContainer
-
-                            MaterialIcon {
-                                anchors.centerIn: parent
-                                text: row.modelData.icon
-                                color: row.armed ? Colours.palette.m3onError : row.modelData.confirm ? Colours.palette.m3onTertiaryContainer : Colours.palette.m3onSecondaryContainer
-                            }
+                        MaterialIcon {
+                            Layout.preferredWidth: 36
+                            horizontalAlignment: Text.AlignHCenter
+                            text: row.modelData.icon
+                            color: row.armed ? Colours.palette.m3onErrorContainer : row.modelData.confirm ? Colours.palette.m3tertiary : Colours.palette.m3secondary
                         }
 
                         ColumnLayout {
@@ -333,7 +314,7 @@ MouseArea {
         }
     }
 
-    StyledRect {
+    Card {
         id: toast
 
         parent: root.map
@@ -344,8 +325,7 @@ MouseArea {
         anchors.bottomMargin: Tokens.padding.medium
         implicitWidth: Math.min(toastRow.implicitWidth + Tokens.padding.medium * 2, parent.width - 16)
         implicitHeight: toastRow.implicitHeight + Tokens.padding.small * 2
-        radius: height / 2
-        color: root.failed ? Colours.palette.m3errorContainer : Colours.palette.m3inverseSurface
+        border.color: root.failed ? Colours.palette.m3error : Colours.palette.m3primary
 
         RowLayout {
             id: toastRow
@@ -356,14 +336,14 @@ MouseArea {
 
             MaterialIcon {
                 text: powerAction.running ? "progress_activity" : root.failed ? "error" : "check_circle"
-                color: root.failed ? Colours.palette.m3onErrorContainer : Colours.palette.m3inverseOnSurface
+                color: root.failed ? Colours.palette.m3error : Colours.palette.m3onSurface
             }
 
             StyledText {
                 Layout.fillWidth: true
                 text: root.status
                 font: Tokens.font.body.small
-                color: root.failed ? Colours.palette.m3onErrorContainer : Colours.palette.m3inverseOnSurface
+                color: root.failed ? Colours.palette.m3error : Colours.palette.m3onSurface
                 elide: Text.ElideRight
             }
         }
