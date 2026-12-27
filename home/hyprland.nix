@@ -87,6 +87,16 @@ let
     )}
     })
 
+    local scheme = require("scheme.current")
+    hl.config({
+      ["general.border_size"] = 2,
+      ["general.col.active_border"] = "rgb(" .. scheme.primary .. ")",
+      ["decoration.shadow.color"] = "rgba(" .. scheme.primary .. "55)",
+      ["decoration.shadow.color_inactive"] = "rgba(00000030)",
+      ["decoration.dim_inactive"] = true,
+      ["decoration.dim_strength"] = 0.08,
+    })
+
     hl.env("QT_QPA_PLATFORMTHEME", "gtk3")
     hl.animation({ leaf = "workspaces", enabled = true, speed = 5, bezier = "standard", style = "slidevert" })
     hl.window_rule({ match = { class = "org.kde.ksshaskpass" }, float = true, center = true, pin = true, stay_focused = true })

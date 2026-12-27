@@ -78,7 +78,9 @@ end
 local function paint(address, on)
     local window = hl.get_window("address:" .. address)
     if not window then return end
-    hl.dispatch(hl.dsp.window.set_prop({ prop = "border_size", value = on and "0" or "unset", window = window }))
+    for _, prop in ipairs({ "active_border_color", "inactive_border_color" }) do
+        hl.dispatch(hl.dsp.window.set_prop({ prop = prop, value = on and "rgba(00000000)" or "unset", window = window }))
+    end
     hl.dispatch(hl.dsp.window.tag({ tag = (on and "+" or "-") .. "wmsel", window = window }))
 end
 

@@ -282,7 +282,7 @@ let
     && b.name != "escape-terminal";
 
   leaderLua = ''
-    local wm_border = hl.get_config("general.border_size") or 1
+    local wm_scheme = require("scheme.current")
     wm_leader_pending = false
 
     function wm_leader_ack(enter_normal)
@@ -314,7 +314,8 @@ let
     end
 
     hl.on("keybinds.submap", function(name)
-      hl.config({ ["general.border_size"] = in_apps(name) and wm_border or wm_border + 2 })
+      local colour = in_apps(name) and wm_scheme.primary or wm_scheme.onSurface
+      hl.config({ ["general.col.active_border"] = "rgb(" .. colour .. ")" })
     end)
 
     local function insert_when_fullscreen()
