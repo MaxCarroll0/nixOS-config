@@ -9,6 +9,7 @@
 (require 'liana-skill)
 (require 'liana-insert)
 (require 'liana-shell)
+(require 'liana-agent)
 (require 'liana-stubs)
 
 (defun liana-setup ()

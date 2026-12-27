@@ -87,6 +87,7 @@
        (liana-shell-refresh) "")
       ("defer" (liana-agenda-defer id (plist-get action :file) (plist-get action :title))
        (liana-shell-refresh) "")
+      ("visit" (liana-agenda-visit id (plist-get action :file) (plist-get action :title)))
       ("button" (liana-shell--said (nth 2 (assoc id liana-shell-buttons))))
       ("skill" (liana-shell--said (nth 2 (assoc id liana-shell-buttons)) 'skill))
       ("sort" (liana-shell--said #'liana-agenda-sort id))

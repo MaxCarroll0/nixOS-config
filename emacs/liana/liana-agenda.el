@@ -112,12 +112,36 @@
                                        (liana-agenda--time-of-day)))
                        " "))))
 
+(defun liana-agenda--frame ()
+  "The window I last worked in, or a new one."
+  (or (car (sort (seq-filter (lambda (frame)
+                               (and (display-graphic-p frame) (frame-visible-p frame)
+                                    (not (frame-parameter frame 'liana))))
+                             (frame-list))
+                 :key #'frame-use-time :reverse t))
+      (make-frame-on-display (liana--display))))
+
+(defun liana-agenda-visit (id file title)
+  "Show a task in Emacs and return the name of its buffer."
+  (let ((place (save-current-buffer
+                 (save-excursion (liana-agenda--goto id file title) (point-marker)))))
+    (select-frame-set-input-focus (liana-agenda--frame))
+    (switch-to-buffer (marker-buffer place))
+    (unless (<= (point-min) place (point-max)) (widen))
+    (goto-char place)
+    (set-marker place nil)
+    (org-fold-show-set-visibility 'lineage)
+    (org-fold-show-entry)
+    (recenter 2)
+    (buffer-name)))
+
 (defun liana-agenda-open ()
   (interactive)
   (liana-sync)
   (org-agenda nil "a"))
 
 (declare-function liana-sync "liana-sync")
+(declare-function liana--display "liana-capture")
 
 (provide 'liana-agenda)
 ;;; liana-agenda.el ends here

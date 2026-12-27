@@ -1,6 +1,6 @@
 # liana-window: open a Liana note window or a brainstorm with Claude, telling Emacs which window it was opened over.
 usage() {
-  echo "usage: liana-window note|scratch|chat [--resume SESSION]" >&2
+  echo "usage: liana-window note|scratch|chat [--resume SESSION]|focus BUFFER" >&2
   exit 2
 }
 
@@ -46,7 +46,24 @@ chat() {
   exec uwsm app -- kitty --class liana-chat --title brainstorm --directory "$notes" claude "$@"
 }
 
+focus() {
+  for _ in $(seq 20); do
+    address=$(hyprctl -j clients | jq -r --arg buffer "$1" \
+      '[.[] | select(.class == "emacs" and (.title | startswith($buffer)))] | min_by(.focusHistoryID).address // empty')
+    if [ -n "$address" ]; then
+      hyprctl dispatch "hl.dsp.focus({ window = \"address:$address\" })" >/dev/null
+      return
+    fi
+    sleep 0.1
+  done
+  exit 1
+}
+
 case $kind in
+focus)
+  [ $# -eq 2 ] || usage
+  focus "$2"
+  ;;
 note) open_note fleeting ;;
 scratch) open_note scratch ;;
 chat)

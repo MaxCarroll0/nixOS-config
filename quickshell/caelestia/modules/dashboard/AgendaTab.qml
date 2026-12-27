@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
+import Quickshell
 import Caelestia.Config
 import qs.components
 import qs.components.controls
@@ -53,6 +54,15 @@ Item {
     implicitHeight: layout.implicitHeight + Tokens.padding.medium * 2
 
     Component.onCompleted: Agenda.refresh()
+
+    Connections {
+        target: Agenda
+
+        function onVisited(buffer: string): void {
+            ShellState.forActive().dashboard = false;
+            Quickshell.execDetached(["liana-window", "focus", buffer]);
+        }
+    }
 
     TextMetrics {
         id: metrics
@@ -416,11 +426,12 @@ Item {
             color: task.modelData.priority === "A" ? Colours.palette.m3error : root.dim
         }
 
-        Mono {
+        Link {
             Layout.fillWidth: true
             text: task.modelData.title
-            color: task.due ? Colours.palette.m3error : Colours.palette.m3onSurface
+            color: hovered ? Colours.palette.m3primary : task.due ? Colours.palette.m3error : Colours.palette.m3onSurface
             elide: Text.ElideRight
+            onClicked: Agenda.visit(task.modelData)
         }
 
         Link {

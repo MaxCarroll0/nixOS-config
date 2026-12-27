@@ -29,12 +29,24 @@ Singleton {
             opener.running = true;
     }
 
+    signal visited(buffer: string)
+
     function act(action: var): void {
         if (actor.running)
             return;
+        actor.visiting = action.do === "visit";
         message = "";
         actor.command = ["timeout", "10", "emacsclient", "--eval", `(liana-shell-act "${Qt.btoa(JSON.stringify(action))}")`];
         actor.running = true;
+    }
+
+    function visit(item: var): void {
+        act({
+            do: "visit",
+            id: item.id,
+            file: item.file,
+            title: item.title
+        });
     }
 
     function tick(item: var): void {
@@ -65,6 +77,8 @@ Singleton {
     Process {
         id: actor
 
+        property bool visiting
+
         stdout: StdioCollector {
             id: answer
         }
@@ -78,7 +92,11 @@ Singleton {
                 return;
             }
             try {
-                root.message = JSON.parse(answer.text);
+                const said = JSON.parse(answer.text);
+                if (visiting)
+                    root.visited(said);
+                else
+                    root.message = said;
             } catch (e) {
                 root.message = "";
             }

@@ -46,6 +46,14 @@ in
         ];
         text = builtins.readFile ../pkgs/liana-window.sh;
       })
+      (pkgs.writeShellApplication {
+        name = "liana-notes";
+        runtimeInputs = with pkgs; [
+          coreutils
+          jq
+        ];
+        text = builtins.readFile ../pkgs/liana-notes.sh;
+      })
       (pkgs.aspellWithDicts (d: [
         d.en
         d.en-computers
