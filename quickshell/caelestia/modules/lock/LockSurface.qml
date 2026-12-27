@@ -51,6 +51,15 @@ WlSessionLockSurface {
         pam.passwd.start();
     }
 
+    function handleMediaKey(event: KeyEvent): bool {
+        const key = [previousKey, playKey, nextKey].find(k => k.key === event.key);
+        if (!key || !Players.active)
+            return false;
+        if (key.enabled && !event.isAutoRepeat)
+            key.clicked();
+        return true;
+    }
+
     contentItem.Config.screen: screen?.name ?? ""
     contentItem.Tokens.screen: screen?.name ?? ""
 
@@ -98,7 +107,10 @@ WlSessionLockSurface {
         anchors.margins: 50
         focus: true
 
-        Keys.onPressed: event => root.pam.handleKey(event)
+        Keys.onPressed: event => {
+            if (!root.handleMediaKey(event))
+                root.pam.handleKey(event);
+        }
 
         Column {
             visible: !!Weather.cc
@@ -223,9 +235,10 @@ WlSessionLockSurface {
 
         Column {
             visible: !!Players.active
-            anchors.bottom: parent.bottom
-            anchors.right: parent.right
-            width: root.sideWidth
+            anchors.top: panel.bottom
+            anchors.topMargin: root.inputHeight * 3
+            anchors.horizontalCenter: parent.horizontalCenter
+            width: root.inputWidth
             spacing: 8
 
             Field {
@@ -243,20 +256,29 @@ WlSessionLockSurface {
                 spacing: 8
 
                 MediaKey {
-                    text: "Previous"
+                    id: previousKey
+
+                    key: Qt.Key_Left
+                    text: "← Previous"
                     enabled: Players.active?.canGoPrevious ?? false
                     onClicked: Players.active?.previous()
                 }
 
                 MediaKey {
-                    text: Players.active?.isPlaying ? "Pause" : "Play"
+                    id: playKey
+
+                    key: Qt.Key_Down
+                    text: Players.active?.isPlaying ? "↓ Pause" : "↓ Play"
                     primary: true
                     enabled: Players.active?.canTogglePlaying ?? false
                     onClicked: Players.active?.togglePlaying()
                 }
 
                 MediaKey {
-                    text: "Next"
+                    id: nextKey
+
+                    key: Qt.Key_Right
+                    text: "Next →"
                     enabled: Players.active?.canGoNext ?? false
                     onClicked: Players.active?.next()
                 }
@@ -345,6 +367,7 @@ WlSessionLockSurface {
     component MediaKey: Field {
         id: mediaKey
 
+        required property int key
         property bool primary
 
         signal clicked
