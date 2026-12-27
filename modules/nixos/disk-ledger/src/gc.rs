@@ -49,19 +49,26 @@ impl Layout {
     }
 }
 
+#[derive(Default, Clone)]
+pub struct Abandoned {
+    pub names: Vec<String>,
+    pub freed: u64,
+    pub occupied: u64,
+}
+
 #[derive(Default)]
 pub struct LinkScan {
     pub entries: Vec<(u64, [u8; 32])>,
     pub strays: Vec<(String, u64)>,
     pub complete: bool,
-    pub invalid: Vec<(String, u64)>,
+    pub invalid: Abandoned,
     pub seconds: f64,
 }
 
-pub fn scan_invalid(store: &str, state: &str) -> Vec<(String, u64)> {
-    static SIZES: OnceLock<Mutex<HashMap<String, u64>>> = OnceLock::new();
+pub fn scan_invalid(store: &str, state: &str) -> Abandoned {
+    static MEASURED: OnceLock<Mutex<Abandoned>> = OnceLock::new();
     let Some(dir) = sys::open_dir(store) else {
-        return Vec::new();
+        return Abandoned::default();
     };
     let mut names: Vec<String> = Vec::new();
     let complete = sys::read_names(dir, |name, _| {
@@ -72,7 +79,7 @@ pub fn scan_invalid(store: &str, state: &str) -> Vec<(String, u64)> {
         format!("{state}/db/db.sqlite"),
         OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
     ) else {
-        return Vec::new();
+        return Abandoned::default();
     };
     let valid: rusqlite::Result<HashSet<String>> = db
         .prepare("select path from ValidPaths")
@@ -82,52 +89,98 @@ pub fn scan_invalid(store: &str, state: &str) -> Vec<(String, u64)> {
                 .collect()
         });
     let (true, Ok(valid)) = (complete, valid) else {
-        return Vec::new();
+        return Abandoned::default();
     };
-    let present: HashSet<&str> = names.iter().map(String::as_str).collect();
-    let mut sizes = locked(SIZES.get_or_init(Default::default));
+    let Ok(rooted) = temp_roots(state) else {
+        return Abandoned::default();
+    };
+    let rooted: HashSet<Key> = rooted.into_iter().collect();
     let mut found = Vec::new();
     for name in &names {
         let logical = format!("{LOGICAL}{name}");
-        if hash_part(&logical).is_none()
-            || name.ends_with(".lock")
-            || present.contains(format!("{name}.lock").as_str())
-            || valid.contains(&logical)
-        {
+        if name.ends_with(".lock") || valid.contains(&logical) {
+            continue;
+        }
+        if !is_temp_dir(name) && key(&logical).is_none_or(|hash| rooted.contains(&hash)) {
             continue;
         }
         let physical = format!("{store}/{name}");
-        if sys::lstat(&physical).is_none_or(|entry| entry.mtime != 1) {
+        if lock_abandoned(&physical, name).is_none() {
             continue;
         }
-        let bytes = *sizes
-            .entry(name.clone())
-            .or_insert_with(|| unshared_bytes(std::path::Path::new(&physical)));
-        found.push((name.clone(), bytes));
+        found.push(name.clone());
     }
-    sizes.retain(|name, _| present.contains(name.as_str()));
-    found
+    found.sort_unstable();
+    let mut measured = locked(MEASURED.get_or_init(Default::default));
+    if measured.names != found {
+        *measured = measure_together(store, found);
+    }
+    measured.clone()
 }
 
-fn unshared_bytes(path: &std::path::Path) -> u64 {
-    use std::os::unix::fs::MetadataExt;
-    let Ok(info) = std::fs::symlink_metadata(path) else {
-        return 0;
-    };
-    let own = if info.is_file() && info.nlink() > 2 {
-        0
+fn is_temp_dir(name: &str) -> bool {
+    name.starts_with("tmp-")
+}
+
+fn lock_abandoned(physical: &str, name: &str) -> Option<Option<std::fs::File>> {
+    let (target, kind) = if is_temp_dir(name) {
+        (physical.to_string(), libc::O_DIRECTORY)
     } else {
-        info.blocks() * 512
+        (format!("{physical}.lock"), 0)
     };
-    if !info.is_dir() {
-        return own;
+    let file = match std::fs::File::options()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | kind)
+        .open(target)
+    {
+        Ok(file) => file,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Some(None),
+        Err(_) => return None,
+    };
+    (unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0)
+        .then_some(Some(file))
+}
+
+fn measure_together(store: &str, names: Vec<String>) -> Abandoned {
+    let mut links: HashMap<(u64, u64), (u64, u64, u64)> = HashMap::new();
+    let mut found = Abandoned::default();
+    let mut stack: Vec<std::path::PathBuf> = names
+        .iter()
+        .map(|name| std::path::Path::new(store).join(name))
+        .collect();
+    while let Some(path) = stack.pop() {
+        use std::os::unix::fs::MetadataExt;
+        let Ok(info) = std::fs::symlink_metadata(&path) else {
+            continue;
+        };
+        let bytes = info.blocks() * 512;
+        if info.is_dir() || info.nlink() == 1 {
+            found.occupied += bytes;
+            found.freed += bytes;
+        } else {
+            let seen = links
+                .entry((info.dev(), info.ino()))
+                .or_insert((0, info.nlink(), bytes));
+            seen.0 += 1;
+        }
+        if info.is_dir() {
+            stack.extend(
+                std::fs::read_dir(&path)
+                    .into_iter()
+                    .flatten()
+                    .flatten()
+                    .map(|entry| entry.path()),
+            );
+        }
     }
-    own + std::fs::read_dir(path)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .map(|entry| unshared_bytes(&entry.path()))
-        .sum::<u64>()
+    for (inside, all, bytes) in links.into_values() {
+        found.occupied += bytes;
+        if all <= inside + 1 {
+            found.freed += bytes;
+        }
+    }
+    found.names = names;
+    found
 }
 
 pub fn scan_links(path: &str) -> LinkScan {
@@ -972,14 +1025,19 @@ impl Session {
     fn drop_invalid(&mut self, name: &str) -> bool {
         let logical = format!("{LOGICAL}{name}");
         let temp = locked(&self.shared).temp.clone();
-        if name.contains('/') || name.ends_with(".lock") || self.cause(&logical, &temp).is_some() {
+        if name.contains('/') || name.ends_with(".lock") {
+            return false;
+        }
+        if !is_temp_dir(name) && self.cause(&logical, &temp).is_some() {
             return false;
         }
         let links = self.links;
         let collector = self.collector();
         let physical = format!("{}/{name}", collector.store);
-        if std::path::Path::new(&format!("{physical}.lock")).exists()
-            || sys::lstat(&physical).is_none_or(|entry| entry.mtime != 1)
+        let Some(_lock) = lock_abandoned(&physical, name) else {
+            return false;
+        };
+        if sys::lstat(&physical).is_none()
             || collector
                 .db
                 .query_row(
@@ -1278,8 +1336,28 @@ mod tests {
     }
 
     #[test]
+    fn links_shared_only_among_leftovers_are_freed() {
+        let base = std::env::temp_dir().join(format!("ledger-measure-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        for dir in ["a", "b", "kept", ".links"] {
+            std::fs::create_dir_all(base.join(dir)).unwrap();
+        }
+        for (name, others) in [("inside", ["b", ".links"].as_slice()), ("shared", &["kept", ".links"])] {
+            std::fs::write(base.join("a").join(name), "x".repeat(8192)).unwrap();
+            for other in others {
+                std::fs::hard_link(base.join("a").join(name), base.join(other).join(name)).unwrap();
+            }
+        }
+        let found = measure_together(base.to_str().unwrap(), vec!["a".into(), "b".into()]);
+        let shared = sys::lstat(base.join("a/shared").to_str().unwrap()).unwrap().blocks;
+        assert!(shared >= 8192);
+        assert_eq!(found.occupied - found.freed, shared);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
     #[ignore]
-    fn invalid_paths_are_found_and_dropped_unless_locked_or_valid() {
+    fn invalid_paths_are_found_and_dropped_unless_held_or_valid() {
         let base = std::env::temp_dir().join(format!("ledger-invalid-{}", std::process::id()));
         let root = base.join("root").to_string_lossy().into_owned();
         let _ = std::fs::remove_dir_all(&base);
@@ -1291,26 +1369,58 @@ mod tests {
             assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
             String::from_utf8(output.stdout).unwrap().trim().to_string()
         };
-        let (stray, locked, valid) = (add("stray"), add("locked"), add("valid"));
+        let (stray, stale, locked) = (add("stray"), add("stale"), add("locked"));
+        let (rooted, valid) = (add("rooted"), add("valid"));
         let store = format!("{root}/nix/store");
         let state = format!("{root}/nix/var/nix");
         let db = Connection::open(format!("{state}/db/db.sqlite")).unwrap();
-        for path in [&stray, &locked] {
+        for path in [&stray, &stale, &locked, &rooted] {
             db.execute("delete from ValidPaths where path = ?", [path]).unwrap();
         }
         drop(db);
-        std::fs::write(format!("{root}{locked}.lock"), "").unwrap();
+        let hold = |path: String| {
+            let file = std::fs::File::open(path).unwrap();
+            assert_eq!(unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX) }, 0);
+            file
+        };
+        for path in [&stale, &locked] {
+            std::fs::write(format!("{root}{path}.lock"), "").unwrap();
+        }
+        let _ = std::fs::remove_dir_all(format!("{state}/temproots"));
+        std::fs::create_dir_all(format!("{state}/temproots")).unwrap();
+        std::fs::write(format!("{state}/temproots/1"), format!("{rooted}\0")).unwrap();
+        std::fs::write(format!("{state}/temproots/2"), format!("{stray}\0")).unwrap();
+        for dir in ["tmp-1-1", "tmp-2-2"] {
+            std::fs::create_dir_all(format!("{store}/{dir}")).unwrap();
+            std::fs::write(format!("{store}/{dir}/x"), "x".repeat(8192)).unwrap();
+        }
+        let _held = [
+            hold(format!("{root}{locked}.lock")),
+            hold(format!("{state}/temproots/1")),
+            hold(format!("{store}/tmp-1-1")),
+        ];
         let name = |path: &str| path.strip_prefix(LOGICAL).unwrap().to_string();
         let found = scan_invalid(&store, &state);
-        assert_eq!(found.iter().map(|entry| entry.0.clone()).collect::<Vec<_>>(), vec![name(&stray)]);
-        assert!(found[0].1 >= 4096);
-        let layout = Layout { store, state, links_index: None };
-        let session = Session::open(&layout, &[], &[name(&stray), name(&locked), name(&valid)]).unwrap();
-        assert_eq!(session.report.invalid, 1);
+        let names: HashSet<String> = found.names.iter().cloned().collect();
+        assert_eq!(names, HashSet::from([name(&stray), name(&stale), "tmp-2-2".to_string()]));
+        assert!(found.freed >= 3 * 4096);
+        assert_eq!(found.freed, found.occupied);
+        let layout = Layout { store: store.clone(), state, links_index: None };
+        let asked: Vec<String> = [&stray, &stale, &locked, &rooted, &valid]
+            .into_iter()
+            .map(|path| name(path))
+            .chain(["tmp-1-1".to_string(), "tmp-2-2".to_string()])
+            .collect();
+        let session = Session::open(&layout, &[], &asked).unwrap();
+        assert_eq!(session.report.invalid, 3);
         drop(session);
-        assert!(!std::path::Path::new(&format!("{root}{stray}")).exists());
-        assert!(std::path::Path::new(&format!("{root}{locked}")).exists());
-        assert!(std::path::Path::new(&format!("{root}{valid}")).exists());
+        for gone in [format!("{root}{stray}"), format!("{root}{stale}"), format!("{store}/tmp-2-2")] {
+            assert!(!std::path::Path::new(&gone).exists(), "{gone}");
+        }
+        for path in [&locked, &rooted, &valid] {
+            assert!(std::path::Path::new(&format!("{root}{path}")).exists(), "{path}");
+        }
+        assert!(std::path::Path::new(&format!("{store}/tmp-1-1")).exists());
         let _ = std::process::Command::new("chmod").args(["-R", "u+w"]).arg(&base).status();
         let _ = std::fs::remove_dir_all(&base);
     }

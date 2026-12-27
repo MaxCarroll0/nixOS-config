@@ -52,6 +52,8 @@ fn store_report(args: &[String]) -> i32 {
         "registered_bytes": index.registered_bytes(),
         "orphan_bytes": index.orphan_bytes,
         "orphans": index.orphan_count,
+        "invalid_bytes": index.invalid.freed,
+        "invalid": index.invalid.names,
         "stale_links": index.stale_links,
         "links_dir_bytes": index.links_blocks,
         "dead_paths": dead.len(),

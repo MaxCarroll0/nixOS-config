@@ -1145,7 +1145,7 @@ impl Ledger {
             "recent",
             slots.iter().map(|slot| self.store.size(*slot) as i64).sum(),
         );
-        *sums.entry("dead").or_insert(0) += (self.store.orphan_bytes + self.store.invalid_bytes) as i64;
+        *sums.entry("dead").or_insert(0) += (self.store.orphan_bytes + self.store.invalid.freed) as i64;
         self.sums = sums;
         self.model_version += 1;
     }
@@ -1247,7 +1247,11 @@ impl Ledger {
             root - nix - home - tmp - swap - elsewhere - (extra - extra_home - extra_tmp),
         );
         parts.insert("swap", swap);
-        parts.insert("building", store_total - store_dirs);
+        let unregistered = store_total - store_dirs;
+        parts.insert(
+            "building",
+            (unregistered - self.store.invalid.occupied as i64).max(0),
+        );
         parts.insert(
             "metadata",
             nix - store_total + store_dirs + self.store.links_blocks as i64,
@@ -2816,7 +2820,22 @@ impl Ledger {
                 let members = self.members("segment:recent");
                 self.path_rows(&members, "segment:recent", false, false)
             }
-            "building" => self.dir_rows("/nix/store", "store"),
+            "building" => {
+                let abandoned: HashSet<String> = self
+                    .store
+                    .invalid
+                    .names
+                    .iter()
+                    .map(|name| format!("/nix/store/{name}"))
+                    .collect();
+                let mut rows = self.dir_rows("/nix/store", "store");
+                rows.retain(|row| {
+                    !row.get("path")
+                        .and_then(Value::as_str)
+                        .is_some_and(|path| abandoned.contains(path))
+                });
+                rows
+            }
             "metadata" => {
                 let mut rows = self.dir_rows("/nix", "files");
                 rows.push(row(
@@ -2965,16 +2984,16 @@ impl Ledger {
                         false,
                     ));
                 }
-                if key == "dead" && self.store.invalid_bytes != 0 {
+                if key == "dead" && self.store.invalid.freed != 0 {
                     rows.push(row(
                         "meta:invalid".into(),
                         "store paths missing from the nix database".into(),
                         "/nix/store".into(),
-                        self.store.invalid_bytes as i64,
+                        self.store.invalid.freed as i64,
                         0,
                         format!(
-                            "{} paths left by an interrupted deletion, freed with the next deletion",
-                            self.store.invalid.len()
+                            "{} paths left by interrupted builds, copies or deletions, freed with the next deletion",
+                            self.store.invalid.names.len()
                         ),
                         true,
                         self.cut_rank >= 0,
@@ -3815,7 +3834,7 @@ impl Ledger {
             invalid: if self.session_open {
                 Vec::new()
             } else {
-                self.store.invalid.clone()
+                self.store.invalid.names.clone()
             },
             scope: self.model.scope(),
             level,
@@ -4114,9 +4133,10 @@ impl Ledger {
                     .slot(&found)
                     .map(|slot| store.get(slot).alive)
                     .unwrap_or(false)
-                    && !store_dirty.contains_key(&found)
                 {
-                    store_dirty.insert(found, clock());
+                    store_dirty.entry(found).or_insert_with(clock);
+                } else if links_dirty.is_none() {
+                    *links_dirty = Some(clock());
                 }
             }
         });

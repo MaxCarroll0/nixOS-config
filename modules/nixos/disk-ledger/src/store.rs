@@ -71,8 +71,7 @@ pub struct Store {
     pub orphan_bytes: u64,
     pub orphan_count: u64,
     pub orphans: Vec<String>,
-    pub invalid_bytes: u64,
-    pub invalid: Vec<String>,
+    pub invalid: gc::Abandoned,
     pub stale_links: u64,
     pub links_blocks: u64,
     pub walked: u64,
@@ -373,8 +372,7 @@ impl Store {
             orphan_bytes: 0,
             orphan_count: 0,
             orphans: Vec::new(),
-            invalid_bytes: 0,
-            invalid: Vec::new(),
+            invalid: gc::Abandoned::default(),
             stale_links: 0,
             links_blocks: 0,
             walked: 0,
@@ -544,6 +542,9 @@ impl Store {
         let mut found = Vec::new();
         for file in files.flatten() {
             let name = file.file_name().to_string_lossy().into_owned();
+            if !std::path::Path::new(&format!("/proc/{name}")).exists() {
+                continue;
+            }
             let Ok(mut handle) = std::fs::File::open(file.path()) else {
                 continue;
             };
@@ -1051,8 +1052,7 @@ impl Store {
         self.orphan_bytes = orphan_bytes;
         self.orphan_count = orphans.len() as u64;
         self.orphans = orphans;
-        self.invalid_bytes = scan.invalid.iter().map(|entry| entry.1).sum();
-        self.invalid = scan.invalid.iter().map(|entry| entry.0.clone()).collect();
+        self.invalid = scan.invalid.clone();
         self.stale_links = stale;
     }
 
