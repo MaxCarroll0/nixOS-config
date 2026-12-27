@@ -110,22 +110,40 @@
    (replace-regexp-in-string "\\`\\*+ *\\(?:TODO\\)?" ""
                              (buffer-substring-no-properties (point-min) (point-max)))))
 
+(defun liana--repair-capture-heading (class)
+  "Make the first line a heading again after a save stripped its last space."
+  (goto-char (point-min))
+  (cond ((looking-at (if (equal class "task") "\\*+\\(?: TODO\\)?\\([^* \n]\\)" "\\*+\\([^* \n]\\)"))
+         (goto-char (match-beginning 1))
+         (insert " "))
+        ((looking-at "\\*+$") (goto-char (match-end 0)) (insert " "))
+        ((not (org-at-heading-p)) (insert "* ")))
+  (goto-char (point-min)))
+
 (defun liana--finish-capture ()
   "Add class, ID and context once the text is written, or drop an empty note."
   (when-let* ((class (org-capture-get :liana-class)))
     (cond (org-note-abort)
           ((liana--capture-empty-p) (setq org-note-abort t))
           (t (save-excursion
-               (goto-char (point-min))
-               (unless (org-at-heading-p) (outline-next-heading))
+               (liana--repair-capture-heading class)
                (liana-stamp class (org-capture-get :liana-context)))))))
 
 (defun liana--capture-done ()
   (setq org-note-abort nil)
   (liana--close-frame))
 
+(defun liana--keep-out-later-entries ()
+  "End the capture before the last newline, so text added to the file stays outside."
+  (when-let* ((end (org-capture-get :end-marker)))
+    (set-marker-insertion-type end nil))
+  (when (and (= (point-max) (1+ (buffer-size)))
+             (eq (char-before (point-max)) ?\n))
+    (narrow-to-region (point-min) (1- (point-max)))))
+
 (defun liana--start-capture ()
   (when (org-capture-get :liana-class)
+    (liana--keep-out-later-entries)
     (org-capture-put
      :liana-context (or liana--pending-context
                         (liana-context nil (org-capture-get :original-buffer))))
@@ -294,6 +312,7 @@
 (defun liana--close-frame (&rest _)
   "Close the selected frame when it was opened for one note."
   (when (and (frame-parameter nil 'liana) (cdr (frame-list)))
+    (set-frame-parameter nil 'liana nil)
     (delete-frame)))
 
 (defun liana--save-closing-frame (frame)
@@ -311,13 +330,26 @@
       (getenv "WAYLAND_DISPLAY")
       (user-error "No graphical display for a note window")))
 
+(defun liana--open-note-frame (kind)
+  "The frame still writing a note of KIND, or nil."
+  (seq-find (lambda (frame)
+              (and (equal kind (frame-parameter frame 'liana))
+                   (with-current-buffer (window-buffer (frame-selected-window frame))
+                     (or (bound-and-true-p org-capture-mode) liana-scratch-mode))))
+            (frame-list)))
+
 (defun liana-open-frame (kind &optional window)
-  "Open a floating frame for KIND, \"fleeting\" or \"scratch\", over WINDOW."
+  "Open a floating frame for KIND, \"fleeting\" or \"scratch\", or focus the open one."
+  (if-let* ((frame (liana--open-note-frame kind)))
+      (progn (select-frame-set-input-focus frame) t)
+    (liana--make-note-frame kind window)))
+
+(defun liana--make-note-frame (kind window)
   (let* ((buffer (window-buffer (frame-selected-window)))
          (liana--pending-context (liana-context window buffer))
          (frame (make-frame-on-display
                  (liana--display)
-                 `((title . ,liana-frame-title) (liana . t)
+                 `((title . ,liana-frame-title) (liana . ,kind)
                    (width . 90) (height . 18) (minibuffer . t)
                    (menu-bar-lines . 0) (tool-bar-lines . 0)
                    (vertical-scroll-bars) (internal-border-width . 14)

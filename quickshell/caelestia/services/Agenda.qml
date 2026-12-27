@@ -94,7 +94,10 @@ Singleton {
         onFileChanged: reload()
         onLoaded: {
             try {
-                root.data = JSON.parse(text());
+                const next = JSON.parse(text());
+                if (root.data !== null && next.time > root.data.time)
+                    root.reachable = true;
+                root.data = next;
             } catch (e) {}
         }
     }
