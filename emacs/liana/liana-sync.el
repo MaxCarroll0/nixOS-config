@@ -123,7 +123,7 @@ fi
   (setq liana-sync--timer nil)
   (cond
    ((not (liana-sync-available-p)) nil)
-   ((process-live-p liana-sync--process) (setq liana-sync--again t) nil)
+   (liana-sync--process (setq liana-sync--again t) nil)
    (t
     (let ((default-directory liana-directory)
           (process-environment (liana-sync--environment keep-conflict)))
@@ -155,17 +155,19 @@ fi
              (process-lines-ignore-status "git" "-c" "core.quotePath=false"
                                           "diff" "--name-only" "--diff-filter=U")))))
 
+(defun liana-sync--wait ()
+  "Wait until the running sync, if any, has been dealt with."
+  (while liana-sync--process (accept-process-output nil 0.05)))
+
 (defun liana-sync-resolve ()
   "Show the two versions of a note, to be combined and saved."
   (interactive)
   (unless (liana-sync--undecided)
-    (while (process-live-p liana-sync--process)
-      (accept-process-output liana-sync--process 0.1))
-    (let ((process (liana-sync 'keep-conflict)))
-      (while (process-live-p process) (accept-process-output process 0.1))))
+    (liana-sync--wait)
+    (liana-sync 'keep-conflict)
+    (liana-sync--wait))
   (if-let* ((file (car (liana-sync--undecided))))
       (progn
-        (liana-sync-refresh-buffers)
         (find-file file)
         (goto-char (point-min))
         (smerge-mode 1)
@@ -183,7 +185,7 @@ fi
            (liana-sync-soon 1))))
 
 (defun liana-sync--after-index (_path _count)
-  (unless (or (timerp liana-sync--timer) (process-live-p liana-sync--process))
+  (unless (or (timerp liana-sync--timer) liana-sync--process)
     (liana-sync-soon)))
 
 (defun liana-sync--after-sleep (starting)
