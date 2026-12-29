@@ -514,9 +514,13 @@ in
         key = "g";
         desc = "grab";
         keys = grouped "shell" {
-          grab-screenshot-region = sub "r" (shell "screenshot") "screenshot region or window";
-          grab-screenshot-frozen = sub "f" (shell "screenshotFreeze") "screenshot region of a frozen screen";
-          grab-screenshot-output = sub "o" "hl.dsp.exec_cmd(\"caelestia screenshot\")" "screenshot output";
+          grab-screenshot-region = typing (sub "r" (shell "screenshot") "screenshot region or window");
+          grab-screenshot-frozen = typing (
+            sub "f" (shell "screenshotFreeze") "screenshot region of a frozen screen"
+          );
+          grab-screenshot-output = typing (
+            sub "o" "hl.dsp.exec_cmd(\"caelestia screenshot\")" "screenshot output"
+          );
         };
       };
 
