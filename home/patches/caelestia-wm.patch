@@ -15,7 +15,7 @@ index 5dd8b64..a293922 100644
                  anchors.centerIn: parent
                  anchors.verticalCenterOffset: 1
 -                text: moving ? Math.round(root.value * 100) : root.icon
-+                text: moving ? Math.round(root.shown * 100) : root.icon
++                text: moving ? SliderCurve.percent(root.shown) : root.icon
                  color: Colours.palette.m3inverseOnSurface
                  font: moving ? Tokens.font.body.small : Tokens.font.icon.medium
  
@@ -158,6 +158,15 @@ diff --git a/modules/bar/popouts/AudioPopout.qml b/modules/bar/popouts/AudioPopo
 index d9a0728..5aee2bc 100644
 --- a/modules/bar/popouts/AudioPopout.qml
 +++ b/modules/bar/popouts/AudioPopout.qml
+@@ -77,7 +77,7 @@ Item {
+ 
+         StyledText {
+             Layout.topMargin: Tokens.spacing.medium
+-            text: Audio.muted ? Tr.tr("Volume (muted)") : Tr.tr("Volume (%1%)").arg(Math.round(Audio.volume * 100))
++            text: Audio.muted ? Tr.tr("Volume (muted)") : Tr.tr("Volume (%1%)").arg(SliderCurve.percent(Audio.volume))
+             font: Tokens.font.body.builders.medium.weight(Font.Medium).build()
+         }
+ 
 @@ -97,8 +97,8 @@ Item {
                  anchors.right: parent.right
                  implicitHeight: parent.implicitHeight
@@ -372,7 +381,7 @@ index f53d072..6c3333e 100644
              label: Tr.trCtx("Output", "audio output")
 -            valueLabel: Strings.percentOne(value)
 -            value: Audio.volume
-+            valueLabel: Strings.percentOne(Audio.volume)
++            valueLabel: `${SliderCurve.percent(Audio.volume)}%`
 +            value: SliderCurve.position(Audio.volume, 1)
              enabled: !Audio.muted
 -            onMoved: v => Audio.setVolume(v)
@@ -386,7 +395,7 @@ index f53d072..6c3333e 100644
              label: Tr.trCtx("Input", "audio input")
 -            valueLabel: Strings.percentOne(value)
 -            value: Audio.sourceVolume
-+            valueLabel: Strings.percentOne(Audio.sourceVolume)
++            valueLabel: `${SliderCurve.percent(Audio.sourceVolume)}%`
 +            value: SliderCurve.position(Audio.sourceVolume, 1)
              enabled: !Audio.sourceMuted
 -            onMoved: v => Audio.setSourceVolume(v)
@@ -407,7 +416,7 @@ index fb4bc9d..09ca45a 100644
                  label: Audio.getStreamName(stream.modelData)
 -                valueLabel: Strings.percentOne(value)
 -                value: stream.modelData?.audio?.volume ?? 0
-+                valueLabel: Strings.percentOne(Audio.getStreamVolume(stream.modelData))
++                valueLabel: `${SliderCurve.percent(Audio.getStreamVolume(stream.modelData))}%`
 +                value: SliderCurve.position(Audio.getStreamVolume(stream.modelData), 1)
                  enabled: !stream.modelData?.audio?.muted
 -                onMoved: v => Audio.setStreamVolume(stream.modelData, v)
@@ -515,12 +524,12 @@ index c83d80a..e733c9c 100644
  
      function incrementVolume(amount: real): void {
 -        setVolume(volume + (amount || GlobalConfig.services.audioIncrement));
-+        setVolume(amount ? volume + amount : Math.max(volume * 1.25, volume + 0.01));
++        setVolume(amount ? volume + amount : Math.max(volume * 1.25, volume + 0.001));
      }
  
      function decrementVolume(amount: real): void {
 -        setVolume(volume - (amount || GlobalConfig.services.audioIncrement));
-+        setVolume(amount ? volume - amount : Math.min(volume / 1.25, volume - 0.01));
++        setVolume(amount ? volume - amount : Math.min(volume / 1.25, volume - 0.001));
      }
  
      function setSourceVolume(newVolume: real): void {
