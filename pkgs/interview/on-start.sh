@@ -5,4 +5,4 @@ systemctl --user stop interview-claude.service 2>/dev/null || true
 systemd-run --user --collect --quiet --unit=interview-claude \
   --working-directory="$INTERVIEW_REPO" \
   kitty --class interview-claude --title interviewer claude "/interview"
-interview-emacs-frame --reuse "$@" || true
+interview-emacs-frame "$@" || true

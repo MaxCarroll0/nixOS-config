@@ -16,11 +16,22 @@
         (set-window-buffer (split-window-right) buffer))
       (select-window main))))
 
+(defun interview--session-frames ()
+  (seq-filter (lambda (frame) (frame-parameter frame 'interview-session)) (frame-list)))
+
+(defun interview--session-root (dir)
+  (file-name-as-directory (file-truename dir)))
+
+(defun interview--session-frame (dir)
+  (let ((root (interview--session-root dir)))
+    (seq-find (lambda (frame) (equal (frame-parameter frame 'interview-session) root))
+              (interview--session-frames))))
+
 (defun interview--graphical-frame ()
-  (if (window-system (selected-frame))
-      (selected-frame)
-    (seq-find (lambda (frame) (and (window-system frame) (frame-visible-p frame)))
-              (frame-list))))
+  (or (car (interview--session-frames))
+      (and (window-system (selected-frame)) (selected-frame))
+      (seq-find (lambda (frame) (and (window-system frame) (frame-visible-p frame)))
+                (frame-list))))
 
 (defun interview-compile (dir command)
   (when-let* ((frame (interview--graphical-frame)))
@@ -38,8 +49,29 @@
     (compile command)))
 
 (defun interview-open-session (prompt main)
-  (when-let* ((frame (interview--graphical-frame)))
-    (select-frame-set-input-focus frame))
-  (interview--layout main (lambda () (find-file-noselect prompt))))
+  (let* ((root (interview--session-root (file-name-directory main)))
+         (frame (or (interview--session-frame root) (selected-frame))))
+    (set-frame-parameter frame 'interview-session root)
+    (dolist (other (remq frame (interview--session-frames)))
+      (delete-frame other t))
+    (select-frame-set-input-focus frame)
+    (interview--layout main (lambda () (find-file-noselect prompt)))))
+
+(defun interview--buffer-path (buffer)
+  (with-current-buffer buffer
+    (or buffer-file-name
+        (and (derived-mode-p 'dired-mode 'compilation-mode) default-directory))))
+
+(defun interview-close-session (dir)
+  (let ((root (interview--session-root dir))
+        (kill-buffer-query-functions nil))
+    (when-let* ((frame (interview--session-frame root)))
+      (delete-frame frame t))
+    (dolist (buffer (buffer-list))
+      (when-let* (((buffer-live-p buffer))
+                  (path (interview--buffer-path buffer))
+                  ((string-prefix-p root (file-truename path))))
+        (with-current-buffer buffer (set-buffer-modified-p nil))
+        (kill-buffer buffer)))))
 
 (provide 'interview)

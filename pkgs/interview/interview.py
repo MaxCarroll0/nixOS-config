@@ -123,6 +123,7 @@ def base_config() -> dict:
         "on_resume": None,
         "on_complete": None,
         "on_close": None,
+        "on_abandon": None,
         "on_start": None,
         "days": ["Mon", "Tue", "Wed", "Thu", "Fri"],
         "from": "",
@@ -297,6 +298,12 @@ def run_hook(command: list[str] | None) -> None:
         subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
 
 
+def run_session_hook(name: str, session: str) -> None:
+    hook = config()[name]
+    if hook:
+        run_hook([*hook, session])
+
+
 def git(repo: Path, *args: str, check: bool = False) -> subprocess.CompletedProcess:
     return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True, check=check)
 
@@ -458,9 +465,7 @@ def finish(cur: dict, at: float, event: str, reason: str) -> None:
 def close_windows(ended: dict) -> None:
     ENDED.unlink(missing_ok=True)
     emit(ended, "REVIEW_OVER", "closed")
-    hook = config()["on_close"]
-    if hook:
-        run_hook([*hook, ended["dir"]])
+    run_session_hook("on_close", ended["dir"])
 
 
 def last_ended() -> dict | None:
@@ -1081,6 +1086,7 @@ def cmd_abandon(args) -> int:
         emit(cur, "ABANDONED", args.reason)
         save_current(None)
         run_hook(config()["on_complete"])
+        run_session_hook("on_abandon", cur["dir"])
         return f"abandoned {cur['id']}; not counted, a new interview can start"
     return mutate(abandon)
 

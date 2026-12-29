@@ -10,4 +10,4 @@ if ! hyprctl clients -j | jq -e 'any(.[]; .class == "interview-claude")' >/dev/n
     --working-directory="$INTERVIEW_REPO" \
     kitty --class interview-claude --title interviewer claude "/interview"
 fi
-interview-emacs-frame --reuse || true
+interview-emacs-frame || true

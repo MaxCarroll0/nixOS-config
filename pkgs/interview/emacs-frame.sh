@@ -1,12 +1,4 @@
-# interview Emacs frame: show the session's prompt and solution on the main daemon (with --reuse, in a frame already on this workspace), restarting it when it does not answer.
-frame=(-c)
-if [ "${1:-}" = --reuse ]; then
-  shift
-  workspace=$(hyprctl activeworkspace -j | jq .id)
-  if hyprctl clients -j | jq -e --argjson ws "$workspace" 'any(.[]; .class == "emacs" and .workspace.id == $ws)' >/dev/null; then
-    frame=()
-  fi
-fi
+# interview Emacs frame: show the session's prompt and solution in the session's own frame on the main daemon, restarting it when it does not answer.
 elisp() { printf '"%s"' "$(printf %s "$1" | sed 's/[\\"]/\\&/g')"; }
 if [ $# -ge 2 ]; then
   prompt=$1 main=$2
@@ -17,14 +9,16 @@ else
   [ -e "$prompt" ] || prompt=$dir/PROMPT.md
   main=$(jq -r 'select(.phase != "idle") | .main // empty' <<<"$status")
 fi
+load="(load $(elisp "$INTERVIEW_EL") nil t)"
 show=()
 if [ -n "$main" ]; then
-  show=(--eval "(progn (load $(elisp "$INTERVIEW_EL") nil t) (interview-open-session $(elisp "$prompt") $(elisp "$main")))")
+  show=(--eval "(progn $load (interview-open-session $(elisp "$prompt") $(elisp "$main")))")
 fi
 alive() { timeout 3 emacsclient --eval t >/dev/null 2>&1; }
 open() {
-  if [ ${#frame[@]} -eq 0 ] && [ ${#show[@]} -eq 0 ]; then
-    return 0
+  local frame=(-c)
+  if [ -n "$main" ] && [ "$(timeout 3 emacsclient --eval "(progn $load (and (interview--session-frame $(elisp "$(dirname "$main")")) t))")" = t ]; then
+    frame=()
   fi
   timeout 10 emacsclient "${frame[@]}" -n "${show[@]}" >/dev/null 2>&1
 }
@@ -39,7 +33,6 @@ for _ in $(seq 30); do
   alive && break
   sleep 1
 done
-frame=(-c)
 if open; then
   exit 0
 fi

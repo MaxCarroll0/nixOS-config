@@ -38,7 +38,15 @@ let
     };
 
   emacsFrame = script [ ] "emacs-frame";
-  hook = name: lib.getExe (script [ emacsFrame ] name);
+  emacsClose = script [ ] "emacs-close";
+  hook =
+    name:
+    lib.getExe (
+      script [
+        emacsFrame
+        emacsClose
+      ] name
+    );
 
   planWeek = pkgs.writeShellApplication {
     name = "interview-plan-week";
@@ -107,6 +115,7 @@ in
     on_complete = [ (hook "on-end") ];
     on_start = [ (hook "on-start") ];
     on_close = [ (hook "on-close") ];
+    on_abandon = [ (lib.getExe emacsClose) ];
     example = {
       days = [
         "Mon"
