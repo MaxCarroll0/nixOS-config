@@ -254,7 +254,9 @@
 
 (defun liana-agenda--finish-log ()
   "Write the log line that Org would leave until after my next command."
-  (when (and (memq 'org-add-log-note post-command-hook) (memq org-log-note-how '(time state)))
+  (when (and (or (memq 'org-add-log-note post-command-hook)
+                 (memq 'org-add-log-note (default-value 'post-command-hook)))
+             (memq org-log-note-how '(time state)))
     (org-add-log-note)))
 
 (defmacro liana-agenda--edit (place &rest body)
@@ -273,6 +275,14 @@ PLACE holds the arguments of `liana-agenda--goto'."
   "Whether the repeating task at point was already done today."
   (string-prefix-p (concat "[" (liana-day)) (or (org-entry-get (point) "LAST_REPEAT") "")))
 
+(defun liana-agenda--forget-repeat ()
+  "Take today's completion out of the log of the task at point."
+  (save-excursion
+    (when (re-search-forward (format "^[ \t]*- State \"DONE\" .*\\[%s[^]\n]*\\]\n" (liana-day))
+                             (save-excursion (outline-next-heading) (point)) t)
+      (replace-match "")
+      (org-remove-empty-drawer-at (1- (point))))))
+
 (defun liana-agenda--undo-repeat ()
   "Bring the repeating task at point back to today."
   (let ((today (liana-day)))
@@ -280,7 +290,8 @@ PLACE holds the arguments of `liana-agenda--goto'."
       (org-schedule nil (string-join (delq nil (list today (liana-agenda--time-of-day))) " ")))
     (when (string-match-p "[+]" (or (org-entry-get (point) "DEADLINE") ""))
       (org-deadline nil today))
-    (org-entry-delete (point) "LAST_REPEAT")))
+    (org-entry-delete (point) "LAST_REPEAT")
+    (liana-agenda--forget-repeat)))
 
 (defun liana-agenda-tick (id file title &optional pos)
   "Mark a task done, or open again when it already is."

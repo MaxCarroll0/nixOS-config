@@ -12,12 +12,15 @@ RowLayout {
     readonly property var record: Agenda.themes
     readonly property var themes: record?.themes ?? []
     readonly property var selectedDay: record?.days[calendar.selected] ?? null
-    readonly property var monthTotals: {
+    readonly property date today: record?.today ? new Date(record.today + "T12:00") : new Date()
+    readonly property bool now: bar.month.getMonth() === today.getMonth() && bar.month.getFullYear() === today.getFullYear()
+    readonly property var span: now ? Array.from({
+        length: 30
+    }, (_, i) => Qt.formatDate(new Date(today.getFullYear(), today.getMonth(), today.getDate() - i), "yyyy-MM-dd")) : calendar.cells.filter(c => c.inMonth).map(c => c.key)
+    readonly property var totals: {
         const sums = {};
-        for (const cell of calendar.cells) {
-            if (!cell.inMonth)
-                continue;
-            for (const part of record?.days[cell.key]?.themes ?? [])
+        for (const day of span) {
+            for (const part of record?.days[day]?.themes ?? [])
                 sums[part.tag] = (sums[part.tag] ?? 0) + part.minutes;
         }
         return [...themes.map(t => t.tag), ""].filter(tag => tag !== "" || sums[""]).map(tag => ({
@@ -25,7 +28,7 @@ RowLayout {
                     minutes: sums[tag] ?? 0
                 }));
     }
-    readonly property real most: Math.max(1, ...monthTotals.map(t => t.minutes))
+    readonly property real most: Math.max(1, ...totals.map(t => t.minutes))
 
     function title(tag: string): string {
         return themes.find(t => t.tag === tag)?.title ?? "no theme";
@@ -115,12 +118,12 @@ RowLayout {
         spacing: Tokens.spacing.medium
 
         StyledText {
-            text: "This month"
+            text: root.now ? "Last 30 days" : "This month"
             font: Tokens.font.body.builders.large.weight(Font.Medium).build()
         }
 
         Repeater {
-            model: root.monthTotals
+            model: root.totals
 
             RowLayout {
                 id: total
