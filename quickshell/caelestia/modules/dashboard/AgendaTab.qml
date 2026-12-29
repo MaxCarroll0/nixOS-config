@@ -207,7 +207,9 @@ Item {
                         Repeater {
                             model: group.folded ? [] : group.modelData.items
 
-                            Task {}
+                            Task {
+                                grouped: !["Next", "Someday"].includes(group.modelData.name)
+                            }
                         }
                     }
                 }
@@ -358,6 +360,7 @@ Item {
         id: line
 
         property string category
+        property bool grouped
         property bool lit
         default property alias content: row.data
 
@@ -377,6 +380,7 @@ Item {
             spacing: root.ch
 
             Mono {
+                visible: !line.grouped
                 Layout.preferredWidth: root.ch * 11
                 Layout.alignment: Qt.AlignTop
                 text: line.category ? `${line.category}:` : ""
@@ -426,6 +430,7 @@ Item {
         }
 
         Mono {
+            visible: !task.grouped || text !== ""
             Layout.preferredWidth: root.ch * 12
             text: task.modelData.time || task.modelData.extra
             color: task.due ? Colours.palette.m3error : Colours.palette.m3onSurfaceVariant

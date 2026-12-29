@@ -63,7 +63,7 @@
               :pos (point)
               :file buffer-file-name
               :title (org-link-display-format (org-get-heading t t t t))
-              :todo (or (org-get-todo-state) "")
+              :todo (if (equal "repeated" type) "DONE" (or (org-get-todo-state) ""))
               :done (if (or (org-entry-is-done-p) (equal "repeated" type)) t :false)
               :kind (cond ((not (string-prefix-p "todo" type)) "today")
                           ((equal "NEXT" (org-get-todo-state)) "next")
