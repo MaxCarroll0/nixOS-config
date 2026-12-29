@@ -6,9 +6,10 @@ while [ $# -gt 0 ]; do
   case $1 in
     --first) mode=first ;;
     --lockdown) mode=lockdown ;;
+    --ota) mode=ota ;;
     --host) host=$2; shift ;;
     --port) port=$2; shift ;;
-    *) echo "usage: esp-waker-flash [--first|--lockdown] [--host HOST] [--port PORT]" >&2; exit 2 ;;
+    *) echo "usage: esp-waker-flash [--ota|--first|--lockdown] [--host HOST] [--port PORT]" >&2; exit 2 ;;
   esac
   shift
 done
@@ -27,7 +28,26 @@ out=$work/bundle
 mkdir -m 700 "$keys" "$out"
 
 secret() { sops -d --extract "[\"$1\"]" @secrets@; }
+sign() { $py -m espsecure sign_data --version 2 --keyfile "$keys/signing.pem" --output "$2" "$1" >/dev/null; }
 secret esp-waker-signing-key > "$keys/signing.pem"
+
+if [ "$mode" = ota ]; then
+  sign @firmware@/esp_waker.bin "$keys/app.bin"
+  build=$(od -An -tx1 -j176 -N4 @firmware@/esp_waker.bin | tr -d ' \n')
+  curl --fail-with-body -sS -m 300 -H 'Expect:' -H 'Content-Type: application/octet-stream' \
+    --data-binary "@$keys/app.bin" "http://@espIp@/ota"
+  running=
+  for _ in $(seq 60); do
+    sleep 5
+    running=$(curl -s -m 4 "http://@espIp@/health" | jq -r .build 2>/dev/null) || continue
+    case $running in
+      "$build"*) echo "esp-waker-flash: running build $build"; exit 0 ;;
+    esac
+  done
+  echo "esp-waker-flash: build $build did not come up; it runs ${running:-nothing reachable}" >&2
+  exit 1
+fi
+
 secret esp-waker-flash-key | base64 -d > "$keys/flash.key"
 secret esp-waker-nvs-keys | base64 -d > "$keys/nvs_keys.bin"
 [ "$(stat -c %s "$keys/flash.key")" = 64 ] || { echo "esp-waker-flash: flash key is not 64 bytes" >&2; exit 1; }
@@ -45,7 +65,6 @@ unset psk tskey
 $py @idf@/components/nvs_flash/nvs_partition_generator/nvs_partition_gen.py \
   encrypt "$keys/waker.csv" "$out/waker.bin" 0x6000 --inputkey "$keys/nvs_keys.bin" --outdir "$keys" >/dev/null
 
-sign() { $py -m espsecure sign_data --version 2 --keyfile "$keys/signing.pem" --output "$2" "$1" >/dev/null; }
 encrypt() { $py -m espsecure encrypt_flash_data --aes_xts --keyfile "$keys/flash.key" --address "$1" --output "$3" "$2" >/dev/null; }
 
 sign @firmware@/bootloader/bootloader.bin "$keys/bootloader.bin"
@@ -56,8 +75,10 @@ encrypt 0x10000 @firmware@/partition_table/partition-table.bin "$out/partitions.
 encrypt 0x17000 "$keys/nvs_keys.bin" "$out/nvs_keys.bin"
 encrypt 0x20000 "$keys/app.bin" "$out/app.bin"
 head -c $((0x6000)) /dev/zero | tr '\0' '\377' > "$out/blank.bin"
+head -c $((0x2000)) "$out/blank.bin" > "$keys/otadata.bin"
+encrypt 0x206000 "$keys/otadata.bin" "$out/otadata.bin"
 
-images="0x0 bootloader.bin 0x10000 partitions.bin 0x17000 nvs_keys.bin 0x20000 app.bin 0x200000 waker.bin"
+images="0x0 bootloader.bin 0x10000 partitions.bin 0x17000 nvs_keys.bin 0x20000 app.bin 0x200000 waker.bin 0x206000 otadata.bin"
 [ "$mode" = update ] || images="$images 0x11000 blank.bin"
 
 if [ "$mode" = lockdown ]; then

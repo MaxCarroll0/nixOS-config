@@ -331,6 +331,7 @@
           inherit (inputs) microlink;
           piIp = facts.pi.tailscale;
           piUrl = "https://pi.taild5b88a.ts.net";
+          espIp = facts.esp.tailscale;
           tangClients = facts.pi.lan;
           vip = facts.pi.serviceAddress;
           desktopMac = facts.desktopnew.mac;

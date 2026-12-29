@@ -7,9 +7,11 @@
   writeShellApplication,
   sops,
   jq,
+  curl,
   ssh-to-age,
   piIp,
   piUrl,
+  espIp,
   tangClients,
   desktopMac,
   vip,
@@ -75,14 +77,15 @@ writeShellApplication {
   excludeShellChecks = [ "SC2029" ];
   runtimeInputs = [
     esp-idf
+    curl
     jq
     sops
     ssh-to-age
   ];
   text =
     builtins.replaceStrings
-      [ "@firmware@" "@idf@" "@secrets@" "@ssid@" ]
-      [ "${firmware}" "${esp-idf}" "${../../secrets/secrets.yaml}" ssid ]
+      [ "@firmware@" "@idf@" "@secrets@" "@ssid@" "@espIp@" ]
+      [ "${firmware}" "${esp-idf}" "${../../secrets/secrets.yaml}" ssid espIp ]
       (builtins.readFile ./flash.sh);
   passthru = { inherit firmware; };
 }

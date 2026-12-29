@@ -21,8 +21,10 @@
 #include "nvs_flash.h"
 #include "esp_partition.h"
 
+#include "esp_app_desc.h"
 #include "microlink.h"
 #include "microlink_internal.h"
+#include "ota.h"
 #include "tang.h"
 
 static const char *TAG = "waker";
@@ -332,12 +334,12 @@ static esp_err_t health_get(httpd_req_t *req) {
     if (!from_tailnet(req)) return refuse(req);
     struct in_addr bcast, self = {0};
     lan_broadcast(&bcast, &self);
-    char body[512];
+    char body[640];
     snprintf(body, sizeof(body),
-             "{\"lan_ip\":\"%s\",\"uptime_s\":%lld,\"rssi\":%d,\"pi_online\":%s,\"pi_alive\":%s,\"route\":%s,\"vip_packets\":%u,"
+             "{\"build\":\"%s\",\"slot\":\"%s\",\"lan_ip\":\"%s\",\"uptime_s\":%lld,\"rssi\":%d,\"pi_online\":%s,\"pi_alive\":%s,\"route\":%s,\"vip_packets\":%u,"
              "\"drill_s\":%lld,\"wake_line\":%s,\"safe_asserted\":%s,\"safe_reboots\":%lu,\"forcing\":%s,"
              "\"forced_offs\":%lu,\"force_drop_ms\":%lld,\"quiet_s\":%lld}\n",
-             inet_ntoa(self), now_ms() / 1000, rssi(), pi_online ? "true" : "false", pi_alive() ? "true" : "false",
+             esp_app_get_elf_sha256_str(), ota_slot(), inet_ntoa(self), now_ms() / 1000, rssi(), pi_online ? "true" : "false", pi_alive() ? "true" : "false",
              ml->routes_enabled ? "true" : "false", atomic_load(&vip_packets), drill_left_s(),
              wake_line() ? "true" : "false", safe_asserted() ? "true" : "false", (unsigned long)safe_reboots,
              atomic_load(&forcing) ? "true" : "false", (unsigned long)forced_offs, force_drop_ms, quiet_left_s());
@@ -446,6 +448,15 @@ static esp_err_t drill_post(httpd_req_t *req) {
     return httpd_resp_sendstr(req, "drilling\n");
 }
 
+static esp_err_t ota_post(httpd_req_t *req) {
+    if (!from_tailnet(req)) return refuse(req);
+    if (atomic_load(&forcing) || safe_held) {
+        httpd_resp_set_status(req, "409 Conflict");
+        return httpd_resp_sendstr(req, "busy with the pi\n");
+    }
+    return ota_receive(req);
+}
+
 static void http_start(void) {
     httpd_config_t cfg = HTTPD_DEFAULT_CONFIG();
     cfg.lru_purge_enable = true;
@@ -464,6 +475,7 @@ static void http_start(void) {
         {.uri = "/force-off/" CONFIG_WAKER_PI_NAME, .method = HTTP_POST, .handler = force_off_post},
         {.uri = "/force-safe/" CONFIG_WAKER_PI_NAME, .method = HTTP_POST, .handler = force_safe_post},
         {.uri = "/drill", .method = HTTP_POST, .handler = drill_post},
+        {.uri = "/ota", .method = HTTP_POST, .handler = ota_post},
     };
     for (size_t i = 0; i < sizeof(uris) / sizeof(uris[0]); i++) httpd_register_uri_handler(server, &uris[i]);
     tang_register(server);
@@ -535,6 +547,7 @@ static void parse_mac(const char *s, uint8_t out[6]) {
 void app_main(void) {
     pins_init();
     pulse_lock = xSemaphoreCreateMutex();
+    ota_guard();
 
     esp_err_t err = nvs_flash_init();
     if (err == ESP_ERR_NVS_NO_FREE_PAGES || err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
@@ -579,6 +592,7 @@ void app_main(void) {
     char ip[16];
     microlink_ip_to_str(microlink_get_vpn_ip(ml), ip);
     ESP_LOGI(TAG, "tailnet up as %s", ip);
+    ota_confirm();
 
     xTaskCreate(control_task, "waker_ctl", 4096, NULL, 5, NULL);
 }

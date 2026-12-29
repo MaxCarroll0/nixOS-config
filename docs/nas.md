@@ -1261,7 +1261,9 @@ with the signing key, flash key and NVS key held only in sops (`esp-waker-signin
 `esp-waker-flash-key`, `esp-waker-nvs-keys`). JTAG is fused off and the ROM runs secure
 download mode, which accepts flash writes but never reads, so the Tang keys and Wi-Fi
 credentials cannot be dumped. `esp-waker-flash` signs and encrypts on a sops recipient and
-ships only ciphertext to the host the ESP is plugged into (`--host pi`); `--first` also blanks
+ships only ciphertext to the host the ESP is plugged into (`--host pi`); `--ota` instead sends
+the signed app to the ESP over the tailnet, with no USB, and the ESP returns to its previous
+firmware if the new one does not rejoin the tailnet within 5 minutes; `--first` also blanks
 the default NVS, which regenerates the Tang keys and needs a reseal; `--lockdown` burns the
 eFuses once, after a typed confirmation.
 
