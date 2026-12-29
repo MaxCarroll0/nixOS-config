@@ -514,7 +514,7 @@ task, unless PLAIN."
           header-line-format
           (propertize (if liana-scratch-mode
                           "Scratchpad for today.  C-c C-c saves and closes"
-                        "C-c C-c saves, C-c C-k discards.  C-RET: write a note inside this one, or turn the selection into notes")
+                        "C-c C-c saves, C-c C-k discards.  C-RET: write new embedded note")
                       'face '(:inherit shadow :height 0.9)))))
 
 (defun liana--dress-window ()

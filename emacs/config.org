@@ -10254,7 +10254,7 @@ Citations run on the built-in =org-cite= with =citar= for completion; =citar-vul
     ("m" "embed a note"          liana-embed)
     ("M" "show or hide embeds"   liana-toggle-embeds)]
    ["This note: sort"
-    ("s" "write a note inside (C-RET)" liana-new-embedded)
+    ("s" "write new embedded note (C-RET)" liana-new-embedded)
     ("p" "make it a lasting note" liana-promote)
     ("K" "make a loose task a note" liana-note-here)
     ("k" "move to the task list" liana-route-to-task)
