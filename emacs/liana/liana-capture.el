@@ -386,10 +386,8 @@
    (encode-coding-string
     (concat
      "This is a brainstorm: open-ended thinking that belongs to no project.\n"
-     "The current directory holds my Liana notes (Org files). The emacs MCP server reaches my "
-     "running Emacs, where the liana-* functions read and write them: liana-explore-words and "
-     "liana-explore-meaning search, liana-create makes a note, liana-add-heading adds a "
-     "fleeting note or task. Notes are mine: propose changes and make them once I agree here.\n"
+     "The liana skill reaches my notes, and the current directory holds them. Answer in a few "
+     "sentences: this is a conversation.\n"
      "I was in:\n"
      (mapconcat (lambda (field) (format "%s: %s\n" (car field) (cdr field)))
                 (liana-context (liana-decode-window encoded)
