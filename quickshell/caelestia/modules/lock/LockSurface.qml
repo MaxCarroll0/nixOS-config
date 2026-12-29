@@ -28,11 +28,11 @@ WlSessionLockSurface {
     readonly property var allGroups: {
         const groups = new Map();
         for (const n of Notifs.notClosed) {
-            const group = groups.get(n.appName);
+            const group = groups.get(n.group);
             const critical = n.urgency === NotificationUrgency.Critical;
             if (!group) {
-                groups.set(n.appName, {
-                    app: n.appName,
+                groups.set(n.group, {
+                    app: n.group,
                     latest: n,
                     count: 1,
                     critical

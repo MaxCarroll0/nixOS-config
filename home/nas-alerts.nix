@@ -23,30 +23,36 @@ let
       state=''${RUNTIME_DIRECTORY:-/tmp}/last
       previous=$(cat "$state" 2>/dev/null || echo "")
 
+      notify() {
+        notify-send -a NAS -h string:x-canonical-private-synchronous:nas-alerts "$@"
+      }
+
       # An unreachable pi is the alert Grafana can never send, because Grafana is on the pi.
       if ! curl -fsS --max-time ${toString cfg.timeoutSeconds} \
              "${cfg.url}/api/health" -o /dev/null 2>/dev/null; then
         current="unreachable"
         if [ "$previous" != "$current" ]; then
-          notify-send -u critical -a NAS "NAS unreachable" \
+          notify -u critical "NAS unreachable" \
             "${cfg.url} is not responding. The pi may be down; the array is not being versioned or synced."
         fi
         printf '%s' "$current" > "$state"
         exit 0
       fi
 
-      firing=$(curl -fsS --max-time ${toString cfg.timeoutSeconds} \
+      if ! firing=$(curl -fsS --max-time ${toString cfg.timeoutSeconds} \
         "${cfg.url}/api/alertmanager/grafana/api/v2/alerts" 2>/dev/null \
         | jq -r '[.[] | select(.status.state == "active")
-                      | .labels.alertname] | sort | unique | join(", ")' 2>/dev/null || echo "")
+                      | .labels.alertname] | sort | unique | join(", ")' ); then
+        exit 0
+      fi
 
       current=''${firing:-none}
       if [ "$current" != "$previous" ]; then
         if [ "$current" = "none" ]; then
           [ -n "$previous" ] && [ "$previous" != "none" ] \
-            && notify-send -u normal -a NAS "NAS alerts cleared" "Nothing is firing."
+            && notify -u normal "NAS alerts cleared" "Nothing is firing."
         else
-          notify-send -u critical -a NAS "NAS alert" "$current"
+          notify -u critical "NAS alert" "$current"
         fi
       fi
       printf '%s' "$current" > "$state"

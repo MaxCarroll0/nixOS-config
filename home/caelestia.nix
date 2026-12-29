@@ -97,6 +97,7 @@ let
               ./patches/caelestia-retro.patch
               ./patches/caelestia-dashboard-tab-spacing.patch
               ./patches/caelestia-lock-wallpaper.patch
+              ./patches/caelestia-notif-groups.patch
             ]
             ++ cfg.caelestia.patches;
           postPatch = (old.postPatch or "") + ''

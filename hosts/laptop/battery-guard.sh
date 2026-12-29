@@ -6,7 +6,7 @@ state=/run/battery-guard
 mkdir -p "$state"
 
 notify() {
-  systemd-run --quiet --collect --machine=max@ --user "$(command -v notify-send)" -u "$1" -a battery "$2" "$3" || true
+  systemd-run --quiet --collect --machine=max@ --user "$(command -v notify-send)" -u "$1" -a battery -h string:x-canonical-private-synchronous:battery "$2" "$3" || true
 }
 
 bat=$(echo /sys/class/power_supply/BAT*)

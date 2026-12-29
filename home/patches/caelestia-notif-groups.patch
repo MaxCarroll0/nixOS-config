@@ -1,0 +1,347 @@
+--- a/modules/lock/NotifDock.qml
++++ b/modules/lock/NotifDock.qml
+@@ -83,7 +83,7 @@
+ 
+             model: ScriptModel {
+                 values: {
+-                    const list = Notifs.notClosed.map(n => [n.appName, null]);
++                    const list = Notifs.notClosed.map(n => [n.group, null]);
+                     return [...new Map(list).keys()];
+                 }
+             }
+--- a/modules/lock/NotifGroup.qml
++++ b/modules/lock/NotifGroup.qml
+@@ -15,7 +15,7 @@
+ 
+     required property string modelData
+ 
+-    readonly property list<var> notifs: Notifs.list.filter(notif => notif.appName === modelData)
++    readonly property list<var> notifs: Notifs.list.filter(notif => notif.group === modelData)
+     readonly property var props: {
+         let img = "";
+         let icon = "";
+--- a/modules/sidebar/NotifDockList.qml
++++ b/modules/sidebar/NotifDockList.qml
+@@ -36,14 +36,7 @@
+     removeDuration: Tokens.anim.durations.normal
+ 
+     model: ScriptModel {
+-        values: {
+-            const map = new Map();
+-            for (const n of Notifs.notClosed)
+-                map.set(n.appName, null);
+-            for (const n of Notifs.list)
+-                map.set(n.appName, null);
+-            return [...map.keys()];
+-        }
++        values: Notifs.groups
+     }
+ 
+     delegate: Component {
+@@ -105,7 +98,7 @@
+                 repeat: true
+                 triggeredOnStart: true
+                 onTriggered: {
+-                    const notifs = Notifs.notClosed.filter(n => n.appName === notif.modelData);
++                    const notifs = Notifs.notClosed.filter(n => n.group === notif.modelData);
+                     if (notifs.length === 0) {
+                         stop();
+                         return;
+--- a/modules/sidebar/NotifDock.qml
++++ b/modules/sidebar/NotifDock.qml
+@@ -32,7 +32,7 @@
+         anchors.right: parent.right
+         anchors.margins: Tokens.padding.extraSmall
+ 
+-        implicitHeight: Math.max(count.implicitHeight, titleText.implicitHeight)
++        implicitHeight: Math.max(count.implicitHeight, titleText.implicitHeight, orderButton.implicitHeight)
+ 
+         StyledText {
+             id: count
+@@ -62,7 +62,7 @@
+ 
+             anchors.verticalCenter: parent.verticalCenter
+             anchors.left: count.right
+-            anchors.right: parent.right
++            anchors.right: orderButton.left
+             anchors.leftMargin: Tokens.spacing.extraSmall
+ 
+             // TRANSLATORS: the count itself is rendered separately, immediately to the left
+@@ -71,6 +71,43 @@
+             font: Tokens.font.label.large
+             elide: Text.ElideRight
+         }
++
++        StyledRect {
++            id: orderButton
++
++            anchors.verticalCenter: parent.verticalCenter
++            anchors.right: parent.right
++            implicitWidth: orderRow.implicitWidth + Tokens.padding.medium * 2
++            implicitHeight: orderRow.implicitHeight + Tokens.padding.extraSmall
++            radius: Tokens.rounding.small
++            visible: root.notifCount > 0
++
++            StateLayer {
++                onClicked: Notifs.cycleOrder()
++            }
++
++            RowLayout {
++                id: orderRow
++
++                anchors.centerIn: parent
++                spacing: Tokens.spacing.extraSmall
++
++                MaterialIcon {
++                    text: "sort"
++                    color: Colours.palette.m3onSurfaceVariant
++                }
++
++                StyledText {
++                    text: ({
++                            newest: Tr.tr("Newest"),
++                            urgent: Tr.tr("Urgent"),
++                            largest: Tr.tr("Largest")
++                        })[Notifs.order]
++                    color: Colours.palette.m3onSurfaceVariant
++                    font: Tokens.font.body.small
++                }
++            }
++        }
+     }
+ 
+     ClipRect {
+@@ -158,7 +195,7 @@
+                 return;
+             }
+ 
+-            Notifs.closeMany(Notifs.notClosed.filter(n => n.appName === first.appName));
++            Notifs.closeMany(Notifs.notClosed.filter(n => n.group === first.group));
+         }
+     }
+ 
+--- a/modules/sidebar/NotifGroup.qml
++++ b/modules/sidebar/NotifGroup.qml
+@@ -18,7 +18,7 @@
+     required property Flickable container
+     required property ScreenState screenState
+ 
+-    readonly property list<var> notifs: Notifs.list.filter(n => n.appName === modelData)
++    readonly property list<var> notifs: Notifs.list.filter(n => n.group === modelData)
+     readonly property list<var> activeNotifs: notifs.filter(n => !n.closed)
+     readonly property int notifCount: activeNotifs.length
+     readonly property string image: activeNotifs.find(n => n.image.length > 0)?.image ?? ""
+@@ -231,6 +231,16 @@
+                         }
+                     }
+                 }
++
++                HeaderButton {
++                    icon: Notifs.isMuted(root.modelData) ? "notifications_off" : "notifications"
++                    onClicked: Notifs.toggleMuted(root.modelData)
++                }
++
++                HeaderButton {
++                    icon: "close"
++                    onClicked: Notifs.closeGroup(root.modelData)
++                }
+             }
+ 
+             NotifGroupList {
+@@ -245,4 +255,27 @@
+             }
+         }
+     }
++
++    component HeaderButton: StyledRect {
++        id: button
++
++        property alias icon: buttonIcon.text
++
++        signal clicked
++
++        implicitWidth: implicitHeight
++        implicitHeight: buttonIcon.implicitHeight + Tokens.padding.extraSmall
++        radius: Tokens.rounding.small
++
++        StateLayer {
++            onClicked: button.clicked()
++        }
++
++        MaterialIcon {
++            id: buttonIcon
++
++            anchors.centerIn: parent
++            color: Colours.palette.m3onSurfaceVariant
++        }
++    }
+ }
+--- a/modules/sidebar/Notif.qml
++++ b/modules/sidebar/Notif.qml
+@@ -60,7 +60,7 @@
+         anchors.left: parent.left
+ 
+         width: parent.width
+-        text: root.modelData?.summary ?? ""
++        text: root.modelData?.title ?? ""
+         color: root.modelData?.urgency === "critical" ? Colours.palette.m3onSecondaryContainer : Colours.palette.m3onSurface
+         elide: Text.ElideRight
+         wrapMode: Text.WordWrap
+@@ -74,7 +74,7 @@
+         anchors.left: parent.left
+ 
+         visible: false
+-        text: root.modelData?.summary ?? ""
++        text: root.modelData?.title ?? ""
+     }
+ 
+     WrappedLoader {
+@@ -87,7 +87,7 @@
+         anchors.leftMargin: Tokens.spacing.small
+ 
+         sourceComponent: StyledText {
+-            text: String(root.modelData?.body ?? "").replace(/\n/g, " ")
++            text: String(root.modelData?.detail ?? "").replace(/\n/g, " ")
+             color: root.modelData?.urgency === "critical" ? Colours.palette.m3secondary : Colours.palette.m3outline
+             elide: Text.ElideRight
+         }
+@@ -134,7 +134,7 @@
+ 
+             Layout.fillWidth: true
+             textFormat: Text.MarkdownText
+-            text: String(root.modelData?.body ?? "").replace(/(.)\n(?!\n)/g, "$1\n\n") || Tr.tr("No body here! :/")
++            text: String(root.modelData?.detail ?? "").replace(/(.)\n(?!\n)/g, "$1\n\n") || Tr.tr("No body here! :/")
+             color: root.modelData?.urgency === "critical" ? Colours.palette.m3secondary : Colours.palette.m3outline
+             wrapMode: Text.WordWrap
+ 
+--- a/services/NotifData.qml
++++ b/services/NotifData.qml
+@@ -46,6 +46,11 @@
+     property string appIcon
+     property string appName
+     property string image
++    readonly property string group: appName === "kitty" && summary === "Claude Code" ? "Claude Code" : appName === "notify-send" && summary ? summary : appName
++    readonly property string stackTag: hints?.["x-canonical-private-synchronous"] ?? hints?.["x-dunst-stack-tag"] ?? ""
++    readonly property string session: group === "Claude Code" ? body.match(/^(.+?) needs your input\b/)?.[1] ?? "" : ""
++    readonly property string title: session || summary
++    readonly property string detail: session ? body.slice(session.length + 1) : body
+     property var hints // Hints are not persisted across restarts
+     property real expireTimeout: GlobalConfig.notifs.defaultExpireTimeout
+     property int urgency: NotificationUrgency.Normal
+@@ -213,6 +218,14 @@
+             close();
+     }
+ 
++    function replaces(older: NotifData): bool {
++        if (stackTag && stackTag === older.stackTag)
++            return true;
++        if (older.session && body.startsWith(`${older.session} `))
++            return true;
++        return summary === older.summary && body === older.body;
++    }
++
+     function close(): void {
+         closed = true;
+         if (locks.size === 0 && Notifs.list.includes(this)) {
+@@ -244,5 +257,9 @@
+                     text: a.text,
+                     invoke: () => a.invoke()
+                 }));
++
++        if (urgency !== NotificationUrgency.Critical && Notifs.isMuted(group))
++            popup = false;
++        Notifs.replaceOlder(this);
+     }
+ }
+--- a/services/Notifs.qml
++++ b/services/Notifs.qml
+@@ -22,6 +22,53 @@
+ 
+     property bool loaded
+ 
++    readonly property list<string> orders: ["newest", "urgent", "largest"]
++    readonly property string order: orders.includes(prefs.order) ? prefs.order : "newest"
++    readonly property list<string> groups: {
++        const stats = new Map();
++        for (const n of [...notClosed, ...list]) {
++            const seen = stats.get(n.group);
++            if (!seen)
++                stats.set(n.group, {
++                    place: stats.size,
++                    count: n.closed ? 0 : 1,
++                    urgency: n.closed ? -1 : n.urgency
++                });
++            else if (!n.closed) {
++                seen.count += 1;
++                seen.urgency = Math.max(seen.urgency, n.urgency);
++            }
++        }
++        const names = [...stats.keys()];
++        if (order === "urgent")
++            names.sort((a, b) => stats.get(b).urgency - stats.get(a).urgency || stats.get(a).place - stats.get(b).place);
++        else if (order === "largest")
++            names.sort((a, b) => stats.get(b).count - stats.get(a).count || stats.get(a).place - stats.get(b).place);
++        return names;
++    }
++
++    function cycleOrder(): void {
++        prefs.order = orders[(orders.indexOf(order) + 1) % orders.length];
++    }
++
++    function isMuted(group: string): bool {
++        return prefs.muted.includes(group);
++    }
++
++    function toggleMuted(group: string): void {
++        prefs.muted = isMuted(group) ? prefs.muted.filter(g => g !== group) : [...prefs.muted, group];
++    }
++
++    function closeGroup(group: string): void {
++        closeMany(notClosed.filter(n => n.group === group));
++    }
++
++    function replaceOlder(latest: NotifData): void {
++        const older = notClosed.filter(n => n !== latest && n.group === latest.group && latest.replaces(n));
++        if (older.length > 0)
++            closeMany(older);
++    }
++
+     function hasFullscreen(): bool {
+         for (const monitor of Hypr.monitors.values) {
+             if (monitor?.activeWorkspace?.toplevels.values.some(t => t.lastIpcObject.fullscreen > 1))
+@@ -114,6 +161,20 @@
+     }
+ 
+     FileView {
++        path: `${Paths.state}/notif-prefs.json`
++        printErrors: false
++        blockLoading: true
++        onAdapterUpdated: writeAdapter()
++
++        JsonAdapter {
++            id: prefs
++
++            property string order: "newest"
++            property list<string> muted: []
++        }
++    }
++
++    FileView {
+         id: storage
+ 
+         printErrors: false
+@@ -163,6 +224,14 @@
+             root.closeMany(root.list.slice());
+         }
+ 
++        function clearGroup(group: string): void {
++            root.closeGroup(group);
++        }
++
++        function groups(): string {
++            return root.groups.join("\n");
++        }
++
+         function isDndEnabled(): bool {
+             return PersistentState.doNotDisturb;
+         }
