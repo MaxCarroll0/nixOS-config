@@ -1,0 +1,28 @@
+--- a/modules/dashboard/Content.qml
++++ b/modules/dashboard/Content.qml
+@@ -70,6 +70,12 @@
+                 iconName: "hub",
+                 text: Tr.tr("Fleet"),
+                 enabled: true
++            },
++            {
++                component: agentsComponent,
++                iconName: "smart_toy",
++                text: Tr.tr("Agents"),
++                enabled: true
+             }
+         ];
+         return allTabs.filter(tab => tab.enabled);
+@@ -243,6 +249,12 @@
+                 FleetTab {}
+             }
+ 
++            Component {
++                id: agentsComponent
++
++                AgentsTab {}
++            }
++
+             Behavior on contentX {
+                 Anim {}
+             }
