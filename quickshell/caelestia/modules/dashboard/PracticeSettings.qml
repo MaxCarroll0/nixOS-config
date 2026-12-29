@@ -102,7 +102,6 @@ Item {
         }
 
         function onSettingsSavedChanged(): void {
-            password.text = "";
             root.revert();
         }
     }
@@ -165,14 +164,14 @@ Item {
 
                             StyledText {
                                 Layout.fillWidth: true
-                                text: "Interview days"
+                                text: "Planned days"
                                 font: Tokens.font.body.small
                             }
 
                             StyledText {
                                 text: {
                                     const n = root.draft?.days?.length ?? 0;
-                                    return n ? `${n} a week` : "none: interviews off";
+                                    return n ? `${n} a week` : "none: no new problems";
                                 }
                                 color: (root.draft?.days?.length ?? 0) ? Colours.palette.m3outline : Colours.palette.m3error
                                 font: Tokens.font.label.small
@@ -200,18 +199,7 @@ Item {
                 }
 
                 TextFieldRow {
-                    label: "Starts at"
-                    subtext: "When lockdown and auto start begin"
-                    smallField: true
-                    placeholderText: "HH:MM"
-                    value: root.draft?.start ?? ""
-                    validate: /^([01]\d|2[0-3]):[0-5]\d$/
-                    errorText: "Use HH:MM, such as 05:00"
-                    field.isError: !field.valid
-                    onValueEdited: v => root.set("start", v)
-                }
-
-                TextFieldRow {
+                    last: true
                     label: "First day"
                     subtext: "Empty means already in force"
                     smallField: true
@@ -224,36 +212,22 @@ Item {
                     onValueEdited: v => root.set("from", v)
                 }
 
-                ToggleRow {
-                    text: "Start automatically"
-                    subtext: "When you are at the keyboard"
-                    checked: root.draft?.auto_start ?? true
-                    onToggled: root.set("auto_start", checked)
-                }
-
-                ToggleRow {
-                    last: true
-                    text: "Lockdown"
-                    subtext: "Apps and root blocked until done"
-                    checked: root.draft?.lockdown ?? true
-                    onToggled: root.set("lockdown", checked)
-                }
-
                 SectionHeader {
-                    text: "Timing"
+                    text: "Goal and timing"
                 }
 
                 StepperRow {
                     first: true
-                    label: "Questions required"
+                    label: "Daily goal"
                     subtext: `Of ${root.enabledTracks} offered a day`
                     from: 1
-                    to: Math.max(1, root.enabledTracks)
+                    to: root.draft ? Math.max(1, root.enabledTracks) : 12
                     value: root.draft?.required_per_day ?? 2
                     onMoved: v => root.set("required_per_day", Math.round(v))
                 }
 
                 StepperRow {
+                    last: true
                     label: "Coding"
                     subtext: "Minutes, pauses excluded"
                     from: 5
@@ -261,27 +235,6 @@ Item {
                     stepSize: 5
                     value: root.draft?.coding_minutes ?? 45
                     onMoved: v => root.set("coding_minutes", Math.round(v))
-                }
-
-                StepperRow {
-                    label: "Break"
-                    subtext: "Minutes between interviews"
-                    from: 0
-                    to: 240
-                    stepSize: 5
-                    value: root.draft?.break_minutes ?? 5
-                    onMoved: v => root.set("break_minutes", Math.round(v))
-                }
-
-                StepperRow {
-                    last: true
-                    label: "Snooze"
-                    subtext: "Minutes after pressing Later"
-                    from: 1
-                    to: 240
-                    stepSize: 5
-                    value: root.draft?.snooze_minutes ?? 10
-                    onMoved: v => root.set("snooze_minutes", Math.round(v))
                 }
 
                 SectionHeader {
@@ -333,8 +286,8 @@ Item {
                             spacing: Tokens.spacing.medium
 
                             RowLabel {
-                                text: "Mandatory tracks"
-                                subtext: "Which tracks the required questions come from each day"
+                                text: "Track order"
+                                subtext: "Which track Start next picks first"
                             }
 
                             Item {
@@ -365,7 +318,7 @@ Item {
 
                         RowLabel {
                             text: "Review sections"
-                            subtext: "One heading per line in each review file; it must be filled in before the next interview or the unlock"
+                            subtext: "One heading per line in each review file; it must be filled in before the next interview"
                         }
 
                         Area {
@@ -882,25 +835,14 @@ Item {
                 onClicked: root.revert()
             }
 
-            StyledTextField {
-                id: password
-
-                Layout.preferredWidth: 230
-                verticalPadding: Tokens.padding.small
-                placeholderText: "Lockdown password"
-                leadingIcon: "key"
-                echoMode: TextInput.Password
-                onAccepted: save.clicked()
-            }
-
             TextButton {
                 id: save
 
                 text: Practice.settingsBusy ? "Saving…" : "Save"
-                disabled: !root.dirty || !password.text || Practice.settingsBusy
+                disabled: !root.dirty || Practice.settingsBusy
                 onClicked: {
                     if (!disabled)
-                        Practice.saveSettings(password.text, root.draft);
+                        Practice.saveSettings(root.draft);
                 }
             }
 

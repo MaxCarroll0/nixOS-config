@@ -6,7 +6,6 @@ import datetime as dt
 import fcntl
 import fnmatch
 import hashlib
-import hmac
 import re
 import json
 import math
@@ -35,9 +34,7 @@ EVENTS = STATE / "events.jsonl"
 ENDED = STATE / "ended.json"
 LOG = STATE / "log.jsonl"
 LOCK = STATE / "lock"
-SNOOZE = STATE / "snooze"
 SETTINGS = STATE / "settings.json"
-LOCKDOWN_PROFILES = Path(os.environ.get("LOCKDOWN_CONFIG") or env_dir("XDG_CONFIG_HOME", ".config") / "lockdown/profiles.json")
 
 WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 DIFFICULTIES = ["easy", "easy-medium", "medium", "medium-hard", "hard"]
@@ -119,7 +116,6 @@ def base_config() -> dict:
         "interviewer": "",
         "track_choice": "balanced",
         "review_sections": ["Mistakes", "Further optimisation"],
-        "lockdown": True,
         "tracks": [],
         "example": {},
         "on_pause": None,
@@ -127,26 +123,20 @@ def base_config() -> dict:
         "on_complete": None,
         "on_close": None,
         "on_start": None,
-        "auto": {"enabled": False, "days": ["Mon", "Tue", "Wed", "Thu", "Fri"], "start": "05:00", "break_minutes": 5, "snooze_minutes": 15},
+        "days": ["Mon", "Tue", "Wed", "Thu", "Fri"],
+        "from": "",
     }
     with contextlib.suppress(FileNotFoundError):
-        loaded = json.loads(CONFIG_PATH.read_text())
-        cfg.update({**loaded, "auto": {**cfg["auto"], **loaded.get("auto", {})}})
+        cfg.update(json.loads(CONFIG_PATH.read_text()))
     cfg["tracks"] = normal_tracks(cfg["tracks"])
     return cfg
 
 
 def editable(cfg: dict) -> dict:
-    auto = cfg["auto"]
     return {
-        "days": [d for d in WEEKDAYS if d in auto["days"]],
-        "start": auto["start"],
-        "from": auto.get("from") or "",
-        "auto_start": bool(auto.get("enabled")),
-        "lockdown": bool(cfg.get("lockdown", True)),
+        "days": [d for d in WEEKDAYS if d in cfg["days"]],
+        "from": cfg["from"] or "",
         "coding_minutes": cfg["coding_minutes"],
-        "break_minutes": auto["break_minutes"],
-        "snooze_minutes": auto["snooze_minutes"],
         "required_per_day": cfg["required_per_day"],
         "context": cfg.get("context", ""),
         "interviewer": cfg.get("interviewer", ""),
@@ -157,12 +147,7 @@ def editable(cfg: dict) -> dict:
 
 
 def overlay(cfg: dict, settings: dict) -> dict:
-    auto = cfg["auto"]
-    for key, target in (("days", "days"), ("start", "start"), ("from", "from"), ("auto_start", "enabled"),
-                        ("break_minutes", "break_minutes"), ("snooze_minutes", "snooze_minutes")):
-        if key in settings:
-            auto[target] = settings[key]
-    for key in ("lockdown", "coding_minutes", "required_per_day", "context", "interviewer", "track_choice", "review_sections"):
+    for key in ("days", "from", "coding_minutes", "required_per_day", "context", "interviewer", "track_choice", "review_sections"):
         if key in settings:
             cfg[key] = settings[key]
     if "tracks" in settings:
@@ -170,31 +155,18 @@ def overlay(cfg: dict, settings: dict) -> dict:
     return cfg
 
 
-def lockdown_password(cfg: dict) -> str | None:
-    try:
-        return json.loads(LOCKDOWN_PROFILES.read_text())[cfg["auto"]["lockdown_profile"]]["password"]
-    except (OSError, KeyError, TypeError, json.JSONDecodeError):
-        return None
-
-
-def sign(password: str, settings: dict) -> str:
-    return hmac.new(password.encode(), json.dumps(settings, sort_keys=True).encode(), hashlib.sha256).hexdigest()
-
-
-def stored_settings(cfg: dict) -> dict:
+def stored_settings() -> dict:
     try:
         doc = json.loads(SETTINGS.read_text())
     except (FileNotFoundError, json.JSONDecodeError):
         return {}
-    password = lockdown_password(cfg)
-    if not password or not isinstance(doc, dict) or not hmac.compare_digest(str(doc.get("signature", "")), sign(password, doc.get("settings", {}))):
-        return {}
-    return doc["settings"]
+    settings = doc.get("settings") if isinstance(doc, dict) else None
+    return settings if isinstance(settings, dict) else {}
 
 
 def config() -> dict:
     cfg = base_config()
-    stored = stored_settings(cfg)
+    stored = stored_settings()
     cfg = overlay(cfg, stored)
     cfg["configured"] = bool(stored)
     return cfg
@@ -542,15 +514,15 @@ def schedule() -> dict:
 
 
 def interview_day(at: float) -> bool:
-    auto = config()["auto"]
+    cfg = config()
     moment = dt.datetime.fromtimestamp(at)
-    if auto.get("from") and moment.date().isoformat() < auto["from"]:
+    if cfg["from"] and moment.date().isoformat() < cfg["from"]:
         return False
-    return moment.strftime("%a") in auto["days"]
+    return moment.strftime("%a") in cfg["days"]
 
 
 def schedule_slots(cfg: dict) -> dict[str, list[dict]]:
-    first = cfg["auto"].get("from") or ""
+    first = cfg["from"] or ""
     tracks = active_tracks(cfg)
     out = {t["name"]: [] for t in tracks}
     for date, day in sorted(schedule().items()):
@@ -738,8 +710,8 @@ def plan_today(at: float) -> list[dict]:
     return out
 
 
-def pick(at: float, choice: str | None, required_only: bool = False) -> tuple[str, str, str] | str:
-    wanted = ("pending",) if required_only else ("pending", "optional", "off")
+def pick(at: float, choice: str | None) -> tuple[str, str, str] | str:
+    wanted = ("pending", "optional", "off")
     plan = [p for p in plan_today(at) if p["status"] in wanted]
     if choice:
         plan = [p for p in plan if choice in (p["track"], p["lang"])]
@@ -748,7 +720,7 @@ def pick(at: float, choice: str | None, required_only: bool = False) -> tuple[st
         if p["problem"]:
             return p["track"], p["lang"], p["problem"]
     if not plan:
-        return f"nothing {'due' if required_only else 'open'} today{' for ' + choice if choice else ''}; see `interview today`"
+        return f"nothing open today{' for ' + choice if choice else ''}; see `interview today`"
     return f"no problem scheduled for {plan[0]['track']} ({plan[0]['lang']}); add one to schedule.toml or pass LANG PROBLEM"
 
 
@@ -796,11 +768,11 @@ def status_dict(at: float) -> dict:
 
 
 def status_line(s: dict) -> str:
-    head = f"[interview clock {s['now']}] today {s['completed_today']}/{s['required_per_day']} required interviews done."
+    head = f"[interview clock {s['now']}] today {s['completed_today']}/{s['required_per_day']} interviews done towards the daily goal."
     if s["phase"] == "idle":
         if not s["interview_day"]:
-            return f"[interview clock {s['now']}] No interviews today; nothing is due."
-        blank = "".join(f" Review {r} is still the blank template: it must be filled in before the next interview or the unlock." for r in s["unreviewed"])
+            return f"[interview clock {s['now']}] No interview running; nothing is planned today."
+        blank = "".join(f" Review {r} is still the blank template: it must be filled in before the next interview." for r in s["unreviewed"])
         return head + " No interview running." + blank
     where = f"{s['lang']} {s['problem']} ({s['dir']})"
     if s.get("untimed"):
@@ -841,7 +813,7 @@ their complexity) and a review template appear here. During review, ~interview s
 the full hidden output and ~interview hint --all~ the whole ladder with its follow-ups. The review
 has no time limit: End interview counts it at once; the interviewer then writes the records, or
 you fill in the review file yourself. It must differ from its template before the next interview
-starts or the day unlocks.
+starts.
 """
 
 
@@ -954,96 +926,6 @@ def cmd_start(args) -> int:
             run_hook([*hook, str(doc(dest, "PROMPT")), str(dest / main_file(cur["lang"]))])
         else:
             open_files(dest, cur["lang"])
-    return 0
-
-
-def unlocked_today(cfg: dict) -> bool:
-    profile = cfg["auto"].get("lockdown_profile")
-    if not profile:
-        return False
-    try:
-        out = subprocess.run([cfg["auto"].get("lockdown", "lockdown"), "status", "--json"], capture_output=True, text=True, timeout=10).stdout
-        return bool(json.loads(out).get(profile, {}).get("override"))
-    except (OSError, subprocess.TimeoutExpired, json.JSONDecodeError):
-        return False
-
-
-def auto_due(at: float) -> str | None:
-    cfg = config()
-    auto = cfg["auto"]
-    moment = dt.datetime.fromtimestamp(at)
-    if not auto.get("enabled"):
-        return "automatic start is off"
-    if auto.get("from") and moment.date().isoformat() < auto["from"]:
-        return f"interviews begin on {auto['from']}"
-    if moment.strftime("%a") not in auto["days"]:
-        return f"no interviews on {moment.strftime('%A')}"
-    if moment.strftime("%H:%M") < auto["start"]:
-        return f"interviews start at {auto['start']}"
-    if load_current():
-        return "an interview is running"
-    done = completed_on(day_of(at))
-    if len({e["track"] for e in done}) >= auto.get("count", cfg["required_per_day"]):
-        return "today's interviews are done"
-    if done:
-        last = max(dt.datetime.fromisoformat(e["end"]).timestamp() for e in done)
-        wait = last + auto["break_minutes"] * 60 - at
-        if wait > 0:
-            return f"break: next interview in {round(wait / 60)} minutes"
-    if unlocked_today(cfg):
-        return "unlocked with the password today"
-    return None
-
-
-def snoozed(at: float) -> bool:
-    try:
-        return at < float(SNOOZE.read_text())
-    except (FileNotFoundError, ValueError):
-        return False
-
-
-def ask(cfg: dict, track: str, lang: str, problem: str) -> bool:
-    command = [cfg["auto"].get("notify", "notify-send"), "--app-name=interview", "--urgency=critical", "--wait",
-               "--action=start=Start", "--action=later=Later",
-               "Interview due", f"{lang} {problem}: " + ("start it, untimed?" if track_minutes(cfg, track, 'coding_minutes') == 0 else f"start the {track_minutes(cfg, track, 'coding_minutes')}-minute clock?")]
-    try:
-        answer = subprocess.run(command, capture_output=True, text=True).stdout.strip()
-    except OSError:
-        return False
-    return answer == "start"
-
-
-def cmd_auto(args) -> int:
-    cfg = config()
-    if not cfg["configured"]:
-        if args.verbose:
-            print(f"not starting: {NOT_SET_UP}")
-        return 0
-    at = now()
-    with locked():
-        reason = auto_due(at)
-    if reason is None and snoozed(at):
-        reason = "prompt snoozed"
-    chosen = pick(at, None, required_only=True) if reason is None else reason
-    if isinstance(chosen, str):
-        if args.verbose:
-            print(f"not starting: {chosen}")
-        return 0
-    track, lang, problem = chosen
-    if not ask(cfg, track, lang, problem):
-        SNOOZE.write_text(str(now() + cfg["auto"]["snooze_minutes"] * 60))
-        print(f"declined; asking again in {cfg['auto']['snooze_minutes']} minutes")
-        return 0
-    with locked():
-        started = begin(now(), lang, problem, track=track)
-    if isinstance(started, str):
-        print(started, file=sys.stderr)
-        return 1
-    cur, dest = started
-    print(f"started {cur['id']}: {dest}")
-    hook = cfg["on_start"]
-    if hook:
-        run_hook([*hook, str(doc(dest, "PROMPT")), str(dest / main_file(cur["lang"]))])
     return 0
 
 
@@ -2007,7 +1889,7 @@ def cmd_today(args) -> int:
         print(json.dumps(plan))
         return 0
     if not interview_day(at):
-        print(f"no interviews required on {dt.datetime.fromtimestamp(at).strftime('%A')}; any open problem can still be started")
+        print(f"nothing planned on {dt.datetime.fromtimestamp(at).strftime('%A')}; any open problem can still be started")
     tw = max([5] + [len(p["track"]) for p in plan])
     lw = max([4] + [len(p["lang"]) for p in plan])
     for p in plan:
@@ -2015,7 +1897,7 @@ def cmd_today(args) -> int:
         for b in p["backlog"]:
             print(f"{'':{tw}} {b['lang']:{lw}} {'backlog':9} {b['problem']} (planned {b['date']})")
     done = sum(1 for p in plan if p["status"] == "done")
-    print(f"{done}/{config()['required_per_day']} required done")
+    print(f"{done}/{config()['required_per_day']} of the daily goal done")
     return 0
 
 
@@ -2046,18 +1928,6 @@ def cmd_brief(args) -> int:
         return 1
     print(brief_text(cfg, track))
     return 0
-
-
-def cmd_check_day(args) -> int:
-    if not config()["configured"]:
-        print(NOT_SET_UP, file=sys.stderr)
-        return 1
-    today = day_of(now())
-    done = len({e["track"] for e in completed_on(today)})
-    blank = unreviewed_on(today)
-    for review in blank:
-        print(f"{review} is still the blank template; fill it in to unlock", file=sys.stderr)
-    return 0 if done >= config()["required_per_day"] and not blank else 1
 
 
 def problems_list() -> list[dict]:
@@ -2162,9 +2032,6 @@ def check_settings(raw: dict, known: dict) -> tuple[dict, list[str]]:
     days = raw.get("days")
     if need(isinstance(days, list) and all(d in WEEKDAYS for d in days), "days: a list of Mon, Tue, Wed, Thu, Fri, Sat, Sun"):
         out["days"] = [d for d in WEEKDAYS if d in days]
-    start = raw.get("start")
-    if need(isinstance(start, str) and re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", start) is not None, "start: HH:MM, 24-hour"):
-        out["start"] = start
     first = raw.get("from", "")
     valid_first = isinstance(first, str)
     if valid_first and first:
@@ -2174,13 +2041,9 @@ def check_settings(raw: dict, known: dict) -> tuple[dict, list[str]]:
             valid_first = False
     if need(valid_first, "from: empty or an ISO date such as 2026-11-23"):
         out["from"] = first
-    for key in ("auto_start", "lockdown"):
-        if need(isinstance(raw.get(key), bool), f"{key}: true or false"):
-            out[key] = raw[key]
-    for key, low, high in (("coding_minutes", 5, 240), ("break_minutes", 0, 240), ("snooze_minutes", 1, 240)):
-        value = raw.get(key)
-        if need(isinstance(value, int) and not isinstance(value, bool) and low <= value <= high, f"{key}: a whole number from {low} to {high}"):
-            out[key] = value
+    coding = raw.get("coding_minutes")
+    if need(isinstance(coding, int) and not isinstance(coding, bool) and 5 <= coding <= 240, "coding_minutes: a whole number from 5 to 240"):
+        out["coding_minutes"] = coding
     for key in ("context", "interviewer"):
         text = raw.get(key, "")
         if need(isinstance(text, str) and len(text) <= TEXT_LIMIT, f"{key}: text of at most {TEXT_LIMIT} characters"):
@@ -2250,20 +2113,13 @@ def check_settings(raw: dict, known: dict) -> tuple[dict, list[str]]:
     return out, errors
 
 
-def read_password() -> str:
-    if sys.stdin.isatty():
-        import getpass
-        return getpass.getpass("password: ")
-    return sys.stdin.readline().rstrip("\n")
-
-
 def cmd_settings(args) -> int:
     base = base_config()
     if args.action == "example":
         print(json.dumps(editable(overlay(base_config(), base["example"])), indent=2))
         return 0
     if args.action == "show":
-        stored = stored_settings(base)
+        stored = stored_settings()
         cfg = overlay(base_config(), stored or base["example"])
         doc = {
             "settings": editable(cfg),
@@ -2278,10 +2134,10 @@ def cmd_settings(args) -> int:
             print(json.dumps(doc))
         else:
             s = doc["settings"]
-            print(f"days {' '.join(s['days']) or 'none'} from {s['start']}{', starting ' + s['from'] if s['from'] else ''}; auto start {'on' if s['auto_start'] else 'off'}; lockdown {'on' if s['lockdown'] else 'off'}")
-            print(f"{s['coding_minutes']} min coding, review until ended, {s['break_minutes']} min break; {s['required_per_day']} of {len([t for t in s['tracks'] if t['enabled']])} questions required")
+            print(f"new problems planned for {' '.join(s['days']) or 'no days'}{', starting ' + s['from'] if s['from'] else ''}")
+            print(f"{s['coding_minutes']} min coding, review until ended; daily goal {s['required_per_day']} of {len([t for t in s['tracks'] if t['enabled']])} questions")
             print("always: " + " ".join(doc["rules"]))
-            print(f"mandatory tracks chosen: {s['track_choice']}")
+            print(f"track order: {s['track_choice']}")
             print(f"style: {s['context'] or '(none)'}")
             print(f"interviewer: {s['interviewer'] or '(none)'}")
             print(f"review sections: {', '.join(s['review_sections'])}")
@@ -2291,17 +2147,6 @@ def cmd_settings(args) -> int:
                 print(f"  memory: {t['memory'] or '(none)'}")
                 print(f"  interviewer: {t['interviewer'] or '(none)'}")
             print("settings: " + ("customised in the desktop UI" if doc["customised"] else "NOT SET UP, the above is the reference example and nothing is in force"))
-        return 0
-    password = lockdown_password(base)
-    if not password:
-        print("no lockdown password is configured, so settings cannot be changed", file=sys.stderr)
-        return 1
-    attempt = read_password()
-    if not hmac.compare_digest(attempt, password):
-        print("wrong password", file=sys.stderr)
-        return 1
-    if args.action == "verify":
-        print("password accepted")
         return 0
     if args.action == "reset":
         SETTINGS.unlink(missing_ok=True)
@@ -2319,7 +2164,7 @@ def cmd_settings(args) -> int:
         return 2
     STATE.mkdir(parents=True, exist_ok=True)
     tmp = SETTINGS.with_suffix(".tmp")
-    tmp.write_text(json.dumps({"settings": settings, "signature": sign(password, settings)}, indent=2))
+    tmp.write_text(json.dumps({"settings": settings}, indent=2))
     tmp.replace(SETTINGS)
     print("settings saved")
     return 0
@@ -2415,8 +2260,8 @@ def main() -> int:
     p.add_argument("--track", help="count the interview toward this track")
     p.set_defaults(fn=cmd_start)
 
-    p = sub.add_parser("settings", help="show the schedule, tracks and context; changing them needs the lockdown password on the first stdin line")
-    p.add_argument("action", nargs="?", default="show", choices=["show", "example", "verify", "set", "reset"])
+    p = sub.add_parser("settings", help="show the planned days, tracks and context; set reads the new settings as JSON on stdin")
+    p.add_argument("action", nargs="?", default="show", choices=["show", "example", "set", "reset"])
     p.add_argument("--json", action="store_true")
     p.set_defaults(fn=cmd_settings)
 
@@ -2453,9 +2298,6 @@ def main() -> int:
     p = sub.add_parser("brief", help="the interviewer instructions, memory rules and review sections for a track (default: the running one)")
     p.add_argument("track", nargs="?")
     p.set_defaults(fn=cmd_brief)
-
-    p = sub.add_parser("check-day")
-    p.set_defaults(fn=cmd_check_day)
 
     p = sub.add_parser("ramp", help="per ramp track: the comfortable, stretch and floor difficulty from past attempts, and the targets for the next slots")
     p.add_argument("track", nargs="?")
@@ -2517,10 +2359,6 @@ def main() -> int:
     p.add_argument("dir")
     p.add_argument("what", choices=["prompt", "code", "review", "revisit"])
     p.set_defaults(fn=cmd_open)
-
-    p = sub.add_parser("auto", help="if an interview is due, ask with a notification and start it only on Start; run by the shell while the candidate is at the keyboard")
-    p.add_argument("--verbose", action="store_true")
-    p.set_defaults(fn=cmd_auto)
 
     p = sub.add_parser("daemon")
     p.set_defaults(fn=cmd_daemon)

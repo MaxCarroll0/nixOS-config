@@ -1,8 +1,11 @@
-# interview Emacs frame: show the session's prompt and solution on the main daemon (in the existing frame with --reuse), restarting it when it does not answer.
+# interview Emacs frame: show the session's prompt and solution on the main daemon (with --reuse, in a frame already on this workspace), restarting it when it does not answer.
 frame=(-c)
 if [ "${1:-}" = --reuse ]; then
-  frame=()
   shift
+  workspace=$(hyprctl activeworkspace -j | jq .id)
+  if hyprctl clients -j | jq -e --argjson ws "$workspace" 'any(.[]; .class == "emacs" and .workspace.id == $ws)' >/dev/null; then
+    frame=()
+  fi
 fi
 elisp() { printf '"%s"' "$(printf %s "$1" | sed 's/[\\"]/\\&/g')"; }
 if [ $# -ge 2 ]; then

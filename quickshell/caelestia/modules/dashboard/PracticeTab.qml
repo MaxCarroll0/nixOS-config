@@ -149,7 +149,7 @@ Item {
                 Stat {
                     icon: "event_available"
                     value: `${root.monthStats.days}`
-                    label: "days unlocked"
+                    label: "goal days"
                 }
             }
 
@@ -251,7 +251,7 @@ Item {
             }
 
             StyledText {
-                text: root.selectedDay ? `${Practice.hours(root.selectedDay.total)} total · ${root.selectedDay.completed} of ${Practice.required} required interviews` : "No practice logged"
+                text: root.selectedDay ? `${Practice.hours(root.selectedDay.total)} total · ${root.selectedDay.completed} of ${Practice.required} for the daily goal` : "No practice logged"
                 color: Colours.palette.m3onSurfaceVariant
                 font: Tokens.font.body.small
             }

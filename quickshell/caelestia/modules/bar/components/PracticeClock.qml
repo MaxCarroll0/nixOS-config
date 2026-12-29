@@ -16,7 +16,7 @@ StyledRect {
             return Colours.palette.m3error;
         if (Practice.phase === "coding")
             return Colours.palette.m3primary;
-        return Practice.locked ? Colours.palette.m3error : Colours.palette.m3onSurfaceVariant;
+        return Colours.palette.m3onSurfaceVariant;
     }
 
     implicitWidth: Tokens.sizes.bar.innerWidth
@@ -33,7 +33,7 @@ StyledRect {
 
         MaterialIcon {
             Layout.alignment: Qt.AlignHCenter
-            text: Practice.phase === "paused" ? "pause_circle" : Practice.phase === "review" ? "rate_review" : Practice.phase === "coding" ? "timer" : Practice.locked ? "lock_clock" : "school"
+            text: Practice.phase === "paused" ? "pause_circle" : Practice.phase === "review" ? "rate_review" : Practice.phase === "coding" ? "timer" : "school"
             color: root.accent
             animate: true
         }

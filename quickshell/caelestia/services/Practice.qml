@@ -3,16 +3,14 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
-import Quickshell.Wayland
 
 Singleton {
     id: root
 
     readonly property string stateDir: `${Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state"}/interview`
-    readonly property string runtimeDir: Quickshell.env("XDG_RUNTIME_DIR") || "/run/user/1000"
 
     property var current: null
-    property var lockdown: null
+    property var plan: []
     property var log: ({
             today: "",
             required_per_day: 2,
@@ -42,7 +40,24 @@ Singleton {
     readonly property int required: log.required_per_day ?? 2
     readonly property real todaySeconds: today?.total ?? 0
     readonly property bool testing: tests.running
-    readonly property bool locked: lockdown !== null
+    readonly property var questions: {
+        const out = [];
+        for (const row of plan) {
+            if (row.problem && !["done", "abandoned", "coding", "paused", "review"].includes(row.status))
+                out.push({
+                    track: row.track,
+                    lang: row.lang,
+                    problem: row.problem
+                });
+            for (const b of row.backlog)
+                out.push({
+                    track: row.track,
+                    lang: b.lang,
+                    problem: b.problem
+                });
+        }
+        return out;
+    }
     readonly property bool submitting: submitter.running
     property real submitStarted
     readonly property string submitLabel: submitting ? `Running hidden tests ${Math.floor(Math.max(0, now - submitStarted) / 60)}:${String(Math.floor(Math.max(0, now - submitStarted) % 60)).padStart(2, "0")}` : "Submit"
@@ -142,6 +157,10 @@ Singleton {
         command(["start", "--open"]);
     }
 
+    function startQuestion(question: var): void {
+        command(["start", question.lang, question.problem, "--track", question.track, "--again", "--open"]);
+    }
+
     function submit(): void {
         if (submitter.running || !current)
             return;
@@ -175,23 +194,17 @@ Singleton {
             logProc.running = true;
         if (!settingsShow.running)
             settingsShow.running = true;
+        if (!planProc.running)
+            planProc.running = true;
     }
 
-    function saveSettings(password: string, next: var): void {
-        settingsCall(["set"], `${password}\n${JSON.stringify(next)}`);
-    }
-
-    function resetSettings(password: string): void {
-        settingsCall(["reset"], `${password}\n`);
-    }
-
-    function settingsCall(action: list<string>, input: string): void {
+    function saveSettings(next: var): void {
         if (settingsProc.running)
             return;
         settingsMessage = "";
         settingsFailed = false;
-        settingsProc.input = input;
-        settingsProc.command = ["interview", "settings", ...action];
+        settingsProc.input = JSON.stringify(next);
+        settingsProc.command = ["interview", "settings", "set"];
         settingsProc.running = true;
     }
 
@@ -295,6 +308,19 @@ Singleton {
         }
     }
 
+    Process {
+        id: planProc
+
+        command: ["interview", "today", "--json"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    root.plan = JSON.parse(text);
+                } catch (e) {}
+            }
+        }
+    }
+
     FileView {
         id: currentFile
 
@@ -317,19 +343,6 @@ Singleton {
         }
     }
 
-    FileView {
-        id: lockdownFile
-
-        path: `${root.runtimeDir}/lockdown/active.json`
-        printErrors: false
-        onLoaded: {
-            try {
-                root.lockdown = JSON.parse(text());
-            } catch (e) {}
-        }
-        onLoadFailed: root.lockdown = null
-    }
-
     Timer {
         interval: 1000
         running: true
@@ -338,32 +351,6 @@ Singleton {
         onTriggered: {
             root.now = Date.now() / 1000;
             currentFile.reload();
-            lockdownFile.reload();
-        }
-    }
-
-    IdleMonitor {
-        id: presence
-
-        timeout: 120
-        respectInhibitors: false
-    }
-
-    Process {
-        id: autoStart
-
-        command: ["interview", "auto"]
-        onExited: currentFile.reload()
-    }
-
-    Timer {
-        interval: 30000
-        running: !presence.isIdle && !root.active
-        repeat: true
-        triggeredOnStart: true
-        onTriggered: {
-            if (!autoStart.running)
-                autoStart.running = true;
         }
     }
 

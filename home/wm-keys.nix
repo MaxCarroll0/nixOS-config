@@ -273,14 +273,6 @@ let
 
   leaderKey = "code:66";
 
-  lockdownKept =
-    b:
-    !(lib.elem b.group [
-      "launch"
-      "session"
-    ])
-    && b.name != "escape-terminal";
-
   leaderLua = ''
     local wm_scheme = require("scheme.current")
     wm_leader_pending = false
@@ -310,7 +302,7 @@ let
     end
 
     local function in_apps(name)
-      return name == nil or name == "" or name == "default" or name == "reset" or (wm_app_submaps or {})[name] == true
+      return name == nil or name == "" or name == "default" or name == "reset"
     end
 
     hl.on("keybinds.submap", function(name)
@@ -654,9 +646,7 @@ let
     else
       throw "toElisp: unsupported value";
 
-  helpJson = pkgs.writeText "wm-help.json" (
-    builtins.toJSON (helpData // { lockdown = cfg.lockdownHelp; })
-  );
+  helpJson = pkgs.writeText "wm-help.json" (builtins.toJSON helpData);
 
   keysEl = pkgs.writeText "wm-keys.el" ''
     ;;; wm-keys.el --- generated from local.wm.keys -*- lexical-binding: t; -*-
@@ -780,18 +770,6 @@ in
       readOnly = true;
       description = "Generated Lua bind fragment, loaded with dofile.";
     };
-
-    lockdownBinds = lib.mkOption {
-      type = lib.types.listOf (lib.types.attrsOf lib.types.str);
-      readOnly = true;
-      description = "Root bindings as key spec and Lua bind line, without launchers or the session menu, for lockdown submaps.";
-    };
-
-    lockdownHelp = lib.mkOption {
-      type = lib.types.listOf (lib.types.attrsOf lib.types.str);
-      default = [ ];
-      description = "Lockdown submap keys listed in the keybind reference under group lockdown.";
-    };
   };
 
   config = {
@@ -830,25 +808,6 @@ in
     ];
 
     local.wm.bindsFile = bindsLua;
-    local.wm.lockdownBinds =
-      map (b: {
-        key = keySpec b;
-        lua = bindLine b;
-      }) (lib.filter lockdownKept (named cfg.keys))
-      ++ lib.mapAttrsToList (name: s: {
-        key = keySpec s;
-        lua = entryLine s name;
-      }) chordSubmaps
-      ++ [
-        {
-          key = leaderKey;
-          lua = "hl.bind(${luaStr leaderKey}, wm_leader, { description = \"NORMAL state\" })";
-        }
-        {
-          key = "SUPER+escape";
-          lua = "hl.bind(\"SUPER+escape\", ${submapTo "normal"}, { description = \"NORMAL state\" })";
-        }
-      ];
     local.wm.panicCommand = "${wmPanic}/bin/wm-panic";
     home.packages = lib.mkIf cfg.enable [
       emacsCall

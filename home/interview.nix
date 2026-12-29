@@ -1,4 +1,4 @@
-# Weekday interview practice: the interview clock daemon, its hooks, and the lockdown profile that enforces it.
+# Interview practice: the interview clock daemon, its hooks and keys, and the weekly problem planner.
 
 {
   config,
@@ -23,7 +23,6 @@ let
     pkgs.writeShellApplication {
       name = "interview-${name}";
       runtimeInputs = [
-        config.services.lockdown.package
         interview
         emacs
         pkgs.coreutils
@@ -34,7 +33,6 @@ let
       ++ inputs;
       runtimeEnv = {
         INTERVIEW_REPO = repo;
-        INTERVIEW_WORKSPACE = "interview";
         INTERVIEW_EL = "${../pkgs/interview/interview.el}";
         TUTOR_SCRATCH = "${tutorEmacsState}/scratch";
       };
@@ -73,18 +71,30 @@ let
     text = builtins.readFile ../pkgs/interview/plan-week.sh;
   };
 
-  lockdown = lib.getExe config.services.lockdown.package;
   interviewExe = lib.getExe interview;
+
+  key = name: command: desc: {
+    mods = "SUPER";
+    key = name;
+    owner = "hyprland";
+    dispatch = "hl.dsp.exec_cmd(\"${command}\")";
+    inherit desc;
+    group = "shell";
+    checkpoint = false;
+  };
 in
 {
-  imports = [ ./lockdown.nix ];
-
   home.packages = [
     interview
     emacsFrame
   ];
 
   programs.direnv.config.whitelist.prefix = [ "${repo}/sessions" ];
+
+  local.wm.keys = {
+    interview-toggle = key "F5" "${interviewExe} toggle" "pause or resume the interview clock";
+    interview-reopen = key "F6" (hook "reopen") "reopen the interview windows";
+  };
 
   local.wm.caelestia.patches = [ ./patches/caelestia-practice.patch ];
 
@@ -110,29 +120,15 @@ in
     inherit repo;
     on_pause = [ (hook "on-pause") ];
     on_resume = [ (hook "on-resume") ];
-    on_complete = [
-      lockdown
-      "check"
-    ];
     on_start = [ (hook "on-start") ];
     on_close = [ (hook "on-close") ];
-    auto = {
-      notify = lib.getExe' pkgs.libnotify "notify-send";
-      inherit lockdown;
-      lockdown_profile = "interview";
-    };
     example = {
       days = [
         "Mon"
         "Thu"
       ];
-      start = "05:00";
       from = firstDay;
-      auto_start = false;
-      lockdown = false;
       coding_minutes = 45;
-      break_minutes = 5;
-      snooze_minutes = 15;
       required_per_day = 1;
       track_choice = "balanced";
       review_sections = [
@@ -203,121 +199,6 @@ in
       Persistent = true;
     };
     Install.WantedBy = [ "timers.target" ];
-  };
-
-  services.lockdown.profiles.interview = {
-    workspace = "interview";
-    workspaces.paused = "tutor";
-    start = "05:00";
-    from = firstDay;
-    days = [
-      1
-      2
-      4
-      5
-    ];
-    password = "c2fGUFHyYmUS3666DRKm347";
-    message = "Weekday interviews: finish two of today's three to unlock.";
-    releaseCheck = [
-      interviewExe
-      "check-day"
-    ];
-    allow = {
-      active = [
-        { class = "^emacs$"; }
-        { class = "^interview%-claude$"; }
-        { class = "^liana%-chat$"; }
-      ];
-      paused = [
-        { class = "^interview%-tutor$"; }
-        { class = "^interview%-tutor%-emacs$"; }
-        {
-          class = "^emacs$";
-          title = "^liana%-note$";
-        }
-        { class = "^liana%-chat$"; }
-      ];
-    };
-    actions = [
-      {
-        label = "Focus interviewer";
-        command = [ (hook "focus") ];
-      }
-      {
-        label = "Run tests";
-        command = [
-          (hook "bar-test")
-          "run"
-        ];
-        phases = [ "coding" ];
-      }
-      {
-        label = "Submit";
-        command = [
-          (hook "bar-test")
-          "submit"
-        ];
-        phases = [ "coding" ];
-      }
-      {
-        label = "Start next";
-        command = [
-          interviewExe
-          "start"
-          "--open"
-        ];
-      }
-      {
-        label = "Pause / resume";
-        command = [
-          interviewExe
-          "toggle"
-        ];
-      }
-      {
-        label = "End interview";
-        command = [
-          interviewExe
-          "end"
-        ];
-        phases = [ "review" ];
-      }
-    ];
-    binds = [
-      {
-        key = "SUPER+F5";
-        command = "${interviewExe} toggle";
-        description = "pause or resume the interview clock";
-        global = true;
-      }
-      {
-        key = "SUPER+F6";
-        command = hook "on-engage";
-        description = "reopen Emacs and the interviewer";
-        global = true;
-        substates = [ "active" ];
-      }
-      {
-        key = "SUPER+F6";
-        command = lib.getExe onTutor;
-        description = "reopen the tutor and its Emacs";
-        substates = [ "paused" ];
-      }
-      {
-        key = "SUPER+CTRL+ALT+r";
-        command = "${hook "emacs-restart"} main";
-        description = "restart the interview Emacs";
-        substates = [ "active" ];
-      }
-      {
-        key = "SUPER+CTRL+ALT+r";
-        command = "${hook "emacs-restart"} tutor";
-        description = "restart the tutor Emacs";
-        substates = [ "paused" ];
-      }
-    ];
-    onEngage = [ (hook "on-engage") ];
-    settingsFile = "${config.xdg.stateHome}/interview/settings.json";
   };
 
   systemd.user.services.interview-tutor-emacs = {

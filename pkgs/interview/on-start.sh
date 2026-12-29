@@ -4,8 +4,4 @@ systemctl --user stop interview-claude.service interview-tutor-emacs.service 2>/
 systemd-run --user --collect --quiet --unit=interview-claude \
   --working-directory="$INTERVIEW_REPO" \
   kitty --class interview-claude --title interviewer claude "/interview"
-if hyprctl clients -j | jq -e 'any(.[]; .class == "emacs")' >/dev/null; then
-  interview-emacs-frame --reuse "$@" || true
-else
-  interview-emacs-frame "$@" || true
-fi
+interview-emacs-frame --reuse "$@" || true

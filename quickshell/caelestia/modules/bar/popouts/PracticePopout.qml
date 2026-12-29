@@ -4,6 +4,7 @@ import QtQuick
 import QtQuick.Layouts
 import Caelestia.Config
 import qs.components
+import qs.components.containers
 import qs.components.controls
 import qs.services
 
@@ -38,12 +39,9 @@ ColumnLayout {
         Layout.fillWidth: true
         text: {
             const base = `${Practice.completedToday}/${Practice.required} today, ${Practice.hours(Practice.todaySeconds)} practised`;
-            const done = Practice.unreviewed > 0 ? `${base}. Fill in the blank review.org before the next interview` : base;
-            if (!Practice.locked)
-                return done;
-            return `${done}. Locked: ${Practice.lockdown.message || Practice.lockdown.profile}`;
+            return Practice.unreviewed > 0 ? `${base}. Fill in the blank review.org before the next interview` : base;
         }
-        color: Practice.locked ? Colours.palette.m3error : Colours.palette.m3onSurfaceVariant
+        color: Colours.palette.m3onSurfaceVariant
         font: Tokens.font.body.small
         wrapMode: Text.WordWrap
     }
@@ -145,6 +143,81 @@ ColumnLayout {
         type: IconTextButton.Tonal
         verticalPadding: Tokens.padding.extraSmall
         onClicked: Practice.startNext()
+    }
+
+    StyledText {
+        Layout.topMargin: Tokens.spacing.small
+        visible: questionList.visible
+        text: "Or pick a question"
+        color: Colours.palette.m3onSurfaceVariant
+        font: Tokens.font.body.small
+    }
+
+    StyledFlickable {
+        id: questionList
+
+        Layout.fillWidth: true
+        visible: !Practice.active && Practice.questions.length > 0
+        implicitHeight: Math.min(240, questionRows.implicitHeight)
+        contentHeight: questionRows.implicitHeight
+        clip: true
+        boundsBehavior: Flickable.StopAtBounds
+
+        StyledScrollBar.vertical: StyledScrollBar {
+            flickable: questionList
+        }
+
+        ColumnLayout {
+            id: questionRows
+
+            width: questionList.width
+            spacing: Tokens.spacing.extraSmall
+
+            Repeater {
+                model: Practice.questions
+
+                RowLayout {
+                    id: question
+
+                    required property var modelData
+
+                    Layout.fillWidth: true
+                    spacing: Tokens.spacing.extraSmall
+
+                    TapHandler {
+                        onTapped: Practice.startQuestion(question.modelData)
+                    }
+
+                    HoverHandler {
+                        id: hover
+
+                        cursorShape: Qt.PointingHandCursor
+                    }
+
+                    MaterialIcon {
+                        text: "play_arrow"
+                        color: Colours.palette.m3primary
+                    }
+
+                    ElidedText {
+                        Layout.fillWidth: true
+                        text: `${Practice.langNames[question.modelData.lang] ?? question.modelData.lang} · ${question.modelData.problem}`
+                        elide: Text.ElideRight
+                        color: hover.hovered ? Colours.palette.m3primary : Colours.palette.m3onSurface
+                        font: Tokens.font.body.small
+                    }
+                }
+            }
+        }
+    }
+
+    StyledText {
+        Layout.fillWidth: true
+        visible: Practice.lastError !== ""
+        text: Practice.lastError
+        color: Colours.palette.m3error
+        font: Tokens.font.body.small
+        wrapMode: Text.WordWrap
     }
 
     IconTextButton {

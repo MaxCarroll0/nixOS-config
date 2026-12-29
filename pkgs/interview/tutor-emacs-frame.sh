@@ -17,5 +17,5 @@ if timeout 180 systemctl --user start interview-tutor-emacs.service && open; the
   exit 0
 fi
 notify-send --urgency=critical "Tutor Emacs did not open" \
-  "journalctl --user -u interview-tutor-emacs shows why. SUPER+CTRL+ALT+R retries."
+  "journalctl --user -u interview-tutor-emacs shows why. SUPER+F6 retries."
 exit 1
