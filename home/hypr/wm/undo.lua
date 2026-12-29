@@ -1,6 +1,7 @@
 -- Undo ring: snapshots of every workspace model, relaunching windows that have gone.
 
 local model = require("wm.model")
+local float = require("wm.float")
 
 local M = { stack = {}, cursor = nil, commands = {}, pending = {}, limit = 64 }
 
@@ -31,6 +32,10 @@ local function windows_by_address()
     return by
 end
 
+local function box_key(box)
+    return box and string.format("%d,%d,%d,%d", box.at.x, box.at.y, box.size.x, box.size.y) or ""
+end
+
 local function key_of(s)
     local ids, addresses = {}, {}
     for id in pairs(s.workspaces) do ids[#ids + 1] = id end
@@ -41,7 +46,7 @@ local function key_of(s)
     for _, id in ipairs(ids) do parts[#parts + 1] = id .. "=" .. model.key(s.workspaces[id]) end
     for _, address in ipairs(addresses) do
         local info = s.windows[address]
-        parts[#parts + 1] = address .. ":" .. info.ws .. (info.floating and "f" or "t")
+        parts[#parts + 1] = address .. ":" .. info.ws .. (info.floating and "f" or "t") .. box_key(info.box)
     end
     return table.concat(parts, ";")
 end
@@ -52,7 +57,13 @@ function M.snapshot()
     s.focus = focused and focused.address
     for address, window in pairs(windows_by_address()) do
         local ws = model.ref(window.workspace)
-        s.windows[address] = { ws = ws, floating = window.floating, class = window.class, command = command_of(window) }
+        s.windows[address] = {
+            ws = ws,
+            floating = window.floating,
+            box = window.floating and window.fullscreen == 0 and float.box(window) or nil,
+            class = window.class,
+            command = command_of(window),
+        }
         if not s.workspaces[ws] then s.workspaces[ws] = model.read(ws) end
     end
     s.key = key_of(s)
@@ -102,6 +113,7 @@ local function restore(s, backend)
                 hl.dispatch(hl.dsp.focus({ window = window }))
                 hl.dispatch(hl.dsp.window.float())
             end
+            if info.box then float.place(window, info.box) end
         elseif info.command then
             M.pending[#M.pending + 1] = {
                 address = address,

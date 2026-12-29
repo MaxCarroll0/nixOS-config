@@ -3,6 +3,7 @@
 local model = require("wm.model")
 local undo = require("wm.undo")
 local keep = require("wm.keep")
+local float = require("wm.float")
 local interview = require("wm.interview")
 
 local wm = {
@@ -95,6 +96,11 @@ end
 function wm.clear_selection()
     for address in pairs(wm.selection) do set_selected(address, false) end
     wm.publish()
+end
+
+local function floating_target()
+    local window = hl.get_active_window()
+    if window and window.floating and window.fullscreen == 0 and #wm.selected() == 0 then return window end
 end
 
 local function targets(m)
@@ -416,6 +422,8 @@ local function move_horizontal(m, set, step)
 end
 
 function wm.move(direction)
+    local floating = floating_target()
+    if floating then return float.move(floating, direction) end
     local ws = workspace()
     local m = model.read(ws)
     local set = set_of(targets(m))
@@ -581,16 +589,22 @@ local function each_target(edit)
 end
 
 function wm.fill_row()
+    local floating = floating_target()
+    if floating then return float.fill(floating, { "x" }) end
     each_target(toggle_width)
 end
 
 function wm.fill_column()
+    local floating = floating_target()
+    if floating then return float.fill(floating, { "y" }) end
     each_target(function(m, address)
         if not demote(m, address) then promote(m, address) end
     end)
 end
 
 function wm.fill()
+    local floating = floating_target()
+    if floating then return float.fill(floating, { "x", "y" }) end
     each_target(function(m, address)
         local c = model.find(m, address)
         local saved = saved_for(address)
@@ -633,7 +647,20 @@ local function next_preset(width, grow)
     return nil
 end
 
+local function resize_floating(window, delta)
+    local share = float.share(window, "x")
+    local target
+    if delta == "+" or delta == "-" then
+        target = next_preset(share, delta == "+")
+    else
+        target = share + delta
+    end
+    if target then float.resize(window, "x", target) end
+end
+
 function wm.resize_column(delta)
+    local floating = floating_target()
+    if floating then return resize_floating(floating, delta) end
     local list, active = column_windows(workspace())
     local exhausted = false
     for _, window in ipairs(list) do
@@ -657,6 +684,8 @@ function wm.resize_column(delta)
 end
 
 function wm.resize_row(fraction)
+    local floating = floating_target()
+    if floating then return float.resize(floating, "y", float.share(floating, "y") + fraction) end
     local list, active = column_windows(workspace())
     local monitor = hl.get_active_monitor()
     for _, window in ipairs(list) do
@@ -866,6 +895,17 @@ function wm.undo()
     undo.undo(wm.backend)
     wm.publish()
 end
+
+local function grab(drag)
+    return function()
+        if not float.at_cursor() then return { pass_event = true } end
+        wm.checkpoint()
+        return hl.dispatch(drag)
+    end
+end
+
+hl.bind("SUPER+mouse:272", grab(hl.dsp.window.drag()), { submap_universal = true, description = "drag floating window" })
+hl.bind("SUPER+mouse:273", grab(hl.dsp.window.resize()), { submap_universal = true, description = "resize floating window" })
 
 local function mapped_window(address)
     for _, window in ipairs(hl.get_windows()) do
@@ -1150,7 +1190,10 @@ end
 
 hl.on("window.destroy", function(window)
     refocus_after_close(window)
-    if window and window.address then before_fullscreen[window.address] = nil end
+    if window and window.address then
+        before_fullscreen[window.address] = nil
+        float.forget(window.address)
+    end
     if window and window.address and wm.selection[window.address] then wm.selection[window.address] = nil end
 end)
 

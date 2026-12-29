@@ -91,6 +91,11 @@ when the window is also focused.
 | `.` | project map |
 | `SPC x c` | close the targets |
 
+A focused floating window takes the same keys: `H/J/K/L` move it by a twentieth of the work area up
+to its edges, `-` / `=` and `S--` / `S-=` resize it about its centre with the same steps, `f` fills
+and restores it, `u` undoes. In any mode, `SUPER` with the left button drags a floating window and
+with the right button resizes it from the nearest corner; tiled windows ignore both.
+
 The mouse wheel moves focus like hjkl in NORMAL, horizontally too, and an app's minimise
 button cuts its window. In the window map, `r`, `c` and `f` fill the row, column or screen and
 toggle back to the previous size. A lone column opens at half width and resizes like any other;
