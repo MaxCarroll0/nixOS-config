@@ -259,6 +259,7 @@ in
   imports = [
     ./base.nix
     ./claude.nix
+    ./agent-usage.nix
     ./emacs.nix
     ./theme.nix
     ./hyprland.nix

@@ -54,7 +54,8 @@ chat() {
       set -- --append-system-prompt "$prompt"
     fi
   fi
-  exec uwsm app -- kitty --class "$class" --title "$title" --directory "$notes" claude "$@"
+  exec uwsm app -- kitty --class "$class" --title "$title" --directory "$notes" \
+    env OTEL_RESOURCE_ATTRIBUTES="usage.category=liana/chat,usage.activity=research" claude "$@"
 }
 
 focus() {

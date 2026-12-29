@@ -87,7 +87,10 @@ JSON object, and ON-DONE the finished run."
   (let* ((session (org-id-uuid))
          (run (make-liana-run :session session :skill skill :status 'running
                               :on-text on-text :on-item on-item :on-done on-done))
-         (default-directory liana-directory))
+         (default-directory liana-directory)
+         (process-environment
+          (cons (concat "OTEL_RESOURCE_ATTRIBUTES=usage.category=liana/" skill)
+                process-environment)))
     (push run liana-runs)
     (setf (liana-run-process run)
           (make-process

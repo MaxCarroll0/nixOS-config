@@ -4,5 +4,6 @@ hyprctl clients -j | jq -r '.[] | select(.class == "interview-claude") | .pid' |
 systemctl --user stop interview-claude.service 2>/dev/null || true
 systemd-run --user --collect --quiet --unit=interview-claude \
   --working-directory="$INTERVIEW_REPO" \
-  kitty --class interview-claude --title interviewer claude "/interview"
+  kitty --class interview-claude --title interviewer \
+  env OTEL_RESOURCE_ATTRIBUTES="usage.category=interview/tutor,usage.activity=practice" claude "/interview"
 interview-emacs-frame "$@" || true

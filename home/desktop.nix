@@ -36,7 +36,10 @@ in
     enable = true;
     remote = "https://pi.taild5b88a.ts.net/jobs";
     environmentFile = "/run/secrets/jobs-worker-env";
-    environment.OLLAMA_URL = "http://127.0.0.1:11434";
+    environment = config.local.agentUsage.telemetry // {
+      OLLAMA_URL = "http://127.0.0.1:11434";
+      OTEL_RESOURCE_ATTRIBUTES = "usage.category=jobs/judge";
+    };
   };
 
   systemd.user.services.jobs-worker.Service.ExecCondition = toString (

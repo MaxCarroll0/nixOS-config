@@ -13,6 +13,7 @@ if [ ${#missing[@]} -eq 0 ]; then
 fi
 cd "$INTERVIEW_REPO"
 echo "planning ${missing[*]} as $PLAN_ACCOUNT"
+export OTEL_RESOURCE_ATTRIBUTES="usage.category=interview/planning"
 cswap run "$PLAN_ACCOUNT" -- -p "Run the plan-week skill for these interview days: ${missing[*]}. You are running unattended from a timer: do not ask questions or stop to report repo state; plan, verify and commit, then report the table." \
   --permission-mode acceptEdits \
   --allowedTools "Skill" "Bash(nix develop:*)" "Bash(git add:*)" "Bash(git commit:*)" "Bash(git status:*)" \
