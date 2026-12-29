@@ -9948,7 +9948,7 @@ Default to mononoki font
 * Liana
 
 One graph of short Org notes that I write, plus the agenda, search and assistant built on it.
-The code lives in =emacs/liana=; this section holds its settings and the =C-c n= menu.
+The code lives in =emacs/liana=; this section holds its settings and the =C-c C-n= menu.
 
 ** Feature Reference
 
@@ -10040,7 +10040,7 @@ Vulpea indexes every entry that has an ID, with its links and fields, and =fswat
 
 #+end_src
 
-Properties and context shrink to a =⋮= in the right margin, which shows them on hover; =C-c n H= unfolds them. The daily note and the task list open with only their entries showing.
+Properties and context shrink to a =⋮= in the right margin, which shows them on hover; =C-c C-n H= unfolds them. The daily note and the task list open with only their entries showing.
 
 ** Daily Agenda
 
@@ -10207,7 +10207,7 @@ Citations run on the built-in =org-cite= with =citar= for completion; =citar-vul
 
 ** Command Surface
 
-=C-c n= opens a menu of every command. =M-x liana-= offers the ones that apply where I am, as listed in =liana-commands=.
+=C-c C-n= opens a menu of every command (=SPC c n= in meow), also in Org, whose own binding it replaces; proof modes keep theirs. =M-x liana-= offers the ones that apply where I am, as listed in =liana-commands=.
 
 #+begin_src emacs-lisp
 
@@ -10270,7 +10270,11 @@ Citations run on the built-in =org-cite= with =citar= for completion; =citar-vul
     ("v" "break down a task"     liana-break-down)
     ("T" "text from a skill"     liana-insert-skill)]])
 
-(keymap-global-set "C-c n" #'liana-menu)
+(keymap-global-set "C-c C-n" #'liana-menu)
+(with-eval-after-load 'org
+  (keymap-set org-mode-map "C-c C-n" #'liana-menu))
+(with-eval-after-load 'org-agenda
+  (keymap-set org-agenda-mode-map "C-c C-n" #'liana-menu))
 
 #+end_src
 
