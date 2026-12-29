@@ -153,7 +153,7 @@
 (defun liana-agenda--rank (item)
   "Where ITEM comes: today, Next, active projects, other projects, loose, someday."
   (pcase (plist-get item :kind)
-    ("today" (list (if (eq t (plist-get item :done)) 1 0) ""))
+    ("today" (list 0 (plist-get item :file) (plist-get item :pos)))
     ("next" (list 2 ""))
     ("active" (list 3 (plist-get item :category)))
     ("open" (list (if (equal liana-agenda-loose (plist-get item :category)) 5 4)
@@ -165,8 +165,7 @@
   (if (equal "project" liana-agenda-order) items
     (sort items :key (lambda (item)
                        (if (equal "today" (plist-get item :kind))
-                           (append (list 0 (if (eq t (plist-get item :done)) 1 0) "")
-                                   (liana-agenda--sort-key item))
+                           (append (list 0 0 "") (liana-agenda--sort-key item))
                          (append (list 1 (if (equal "someday" (plist-get item :kind)) 1 0)
                                        (if (liana-agenda-sorted-p) ""
                                              (let ((theme (plist-get item :theme)))

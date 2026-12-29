@@ -16,6 +16,9 @@ Singleton {
     property var themes: null
     property bool locked: false
     property bool greeting: false
+    property bool unasked: false
+    property var greetedOn: null
+    property real changed: 0
     property real greeted: -1
     readonly property bool fullscreen: Hypr.focusedWorkspace?.toplevels.values.some(t => t.lastIpcObject.fullscreen > 1) ?? false
     readonly property bool canGreet: greeting && !locked && !fullscreen
@@ -74,8 +77,25 @@ Singleton {
         if (!screen)
             return;
         screen.dashboardTab = Config.dashboard.showDashboard ? 1 : 0;
-        screen.dashboard = true;
         greeting = false;
+        if (screen.dashboard)
+            return;
+        unasked = true;
+        greetedOn = screen;
+        screen.dashboard = true;
+    }
+
+    Connections {
+        target: root.greetedOn
+
+        function onDashboardChanged(): void {
+            if (!root.greetedOn.dashboard)
+                root.unasked = false;
+        }
+
+        function onDashboardTabChanged(): void {
+            root.unasked = false;
+        }
     }
 
     function refreshThemes(): void {
@@ -97,6 +117,7 @@ Singleton {
         if (actor.running)
             return;
         message = "";
+        unasked = false;
         actor.command = ["timeout", "10", "emacsclient", "--eval", `(liana-shell-act "${Qt.btoa(JSON.stringify(action))}")`];
         actor.running = true;
     }
@@ -112,6 +133,8 @@ Singleton {
     }
 
     function tick(item: var): void {
+        if (Date.now() - changed < 400)
+            return;
         act({
             do: "tick",
             id: item.id,
@@ -211,6 +234,9 @@ Singleton {
                 if (next.greeted > last)
                     root.greeting = true;
                 root.greeted = next.greeted ?? 0;
+                const rows = d => (d?.items ?? []).map(i => i.file + i.title + i.group).join();
+                if (rows(next) !== rows(root.data))
+                    root.changed = Date.now();
                 root.data = next;
             } catch (e) {}
         }

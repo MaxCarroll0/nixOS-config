@@ -111,7 +111,9 @@ let
             grep -q 'Agenda.locked' modules/lock/Lock.qml && grep -q 'Agenda.start' shell.qml
             sed -i 's/^    WmOverlay {}/&\n    Veil {}/; s/^import qs.modules.wmoverlay/import qs.modules.veil\n&/' shell.qml
             sed -i 's/flickableDirection: Flickable.HorizontalFlick/&\n            interactive: false/' modules/dashboard/Content.qml
-            sed -i 's/screenState.launcher || screenState.session ? WlrKeyboardFocus.OnDemand/screenState.launcher || screenState.session || screenState.dashboard ? WlrKeyboardFocus.OnDemand/' modules/drawers/ContentWindow.qml
+            sed -i 's/screenState.launcher || screenState.session ? WlrKeyboardFocus.OnDemand/screenState.launcher || screenState.session || (screenState.dashboard \&\& !Agenda.unasked) ? WlrKeyboardFocus.OnDemand/' modules/drawers/ContentWindow.qml
+            sed -i 's/if (!conf.dashboard.showOnHover && s.dashboard/& \&\& !Agenda.unasked/; s/^    HyprlandFocusGrab {$/    Shortcut {\n        sequence: "Escape"\n        enabled: root.screenState.dashboard\n        onActivated: root.screenState.dashboard = false\n    }\n\n&/' modules/drawers/ContentWindow.qml
+            [ "$(grep -c 'Agenda.unasked' modules/drawers/ContentWindow.qml)" = 2 ] && grep -q 'sequence: "Escape"' modules/drawers/ContentWindow.qml
           '';
         }
       );
