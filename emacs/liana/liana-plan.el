@@ -256,7 +256,8 @@
   "Open today's plan note."
   (interactive)
   (pop-to-buffer-same-window (liana-buffer (liana-plan-create)))
-  (liana-plan-update))
+  (liana-plan-update)
+  (goto-char (point-max)))
 
 (defun liana-plan-show ()
   "Show today's plan note in the window I last worked in and return its buffer's name."

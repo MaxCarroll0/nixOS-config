@@ -6,6 +6,18 @@
   "Claude model that runs skills."
   :type 'string :group 'liana)
 
+(defconst liana-skill-lines
+  "You are a fast line filler. Your first output token is an opening brace. Never reason, plan, weigh or check beforehand: hidden reasoning is discarded and costs me money. Follow the skill my request names and write only its lines."
+  "System prompt of skills that answer with lines to choose from.")
+
+(defconst liana-skill-prose
+  "You write into the note I am editing. Your first output token is the first word of that text. Never reason, plan or check beforehand: hidden reasoning is discarded and costs me money. Follow the skill my request names and write only the text it asks for."
+  "System prompt of skills that write text into a note.")
+
+(defconst liana-skill-settings
+  (json-serialize '(:claudeMdExcludes ["**/CLAUDE.md" "**/rules/*.md"]))
+  "Settings that leave my general rules out of skills that run in the background.")
+
 (cl-defstruct liana-run
   session skill process items (text "") (pending "") status error
   on-text on-item on-done)
@@ -81,7 +93,9 @@ JSON object, and ON-DONE the finished run."
           (make-process
            :name (concat "liana-" skill)
            :command (list "claude" "-p" "--session-id" session
-                          "--model" liana-skill-model
+                          "--model" liana-skill-model "--effort" "low"
+                          "--system-prompt" (if on-item liana-skill-lines liana-skill-prose)
+                          "--settings" liana-skill-settings
                           "--output-format" "stream-json" "--include-partial-messages"
                           "--verbose" "--tools" "" "--strict-mcp-config")
            :connection-type 'pipe

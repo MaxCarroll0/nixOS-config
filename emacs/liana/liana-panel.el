@@ -211,7 +211,7 @@
 (defun liana-panel--plan-context (panel items candidates)
   "Describe ITEMS and CANDIDATES, naming each task in PANEL."
   (let* ((planned (seq-filter (lambda (item) (and (liana-plan--open-p item) (liana-plan--planned-p item))) items))
-         (open (seq-take candidates 40))
+         (open (seq-take candidates 25))
          (tasks (append planned (mapcar #'car open)))
          (since (liana-plan-last-day))
          (rejected (seq-filter (lambda (decision) (equal "reject" (plist-get decision :choice))) (liana-decisions)))
@@ -260,7 +260,7 @@
       (let ((buffer (generate-new-buffer " *liana-evidence*")))
         (make-process
          :name "liana-evidence" :buffer buffer :noquery t :connection-type 'pipe
-         :command (append (list "bash" "-c" "s=$1; shift; for d; do bash \"$s\" \"$d\" 2>/dev/null; done" "_" script)
+         :command (append (list "bash" "-c" "s=$1; shift; for d; do bash \"$s\" --brief \"$d\" 2>/dev/null; done" "_" script)
                           (liana-panel--days-since since))
          :sentinel (lambda (process _event)
                      (unless (process-live-p process)
@@ -283,6 +283,19 @@
   (let ((value (plist-get item key)))
     (and (stringp value) (not (string-blank-p value)) (string-trim value))))
 
+(defun liana-panel--title (named)
+  (if (vulpea-note-p named) (vulpea-note-title named) (plist-get named :title)))
+
+(defun liana-panel--spell-out (panel text)
+  "TEXT with the short names Claude was given in PANEL replaced by titles."
+  (let ((case-fold-search nil))
+    (replace-regexp-in-string
+     "\\_<[TN][0-9]+\\_>"
+     (lambda (name) (if-let* ((named (cdr (assoc name (liana-panel-named panel)))))
+                        (format "\"%s\"" (liana-panel--title named))
+                      name))
+     text t t)))
+
 (defun liana-panel--already-p (panel offer)
   "Whether PANEL already holds the same task or note as OFFER."
   (seq-find (lambda (other)
@@ -302,8 +315,9 @@
     (when (and (or named text) (not (and task (liana-plan--planned-p task))))
       (let* ((offer (make-liana-offer
                      :ref (format "c%d" (length (liana-panel-items panel)))
-                     :text (cond (task (liana-panel--about task)) (note (vulpea-note-title note)) (t text))
-                     :reason (or (liana-panel--text item :reason) "") :claude t :task task :note note
+                     :text (cond (task (liana-panel--about task)) (note (vulpea-note-title note))
+                                 (t (liana-panel--spell-out panel text)))
+                     :reason (liana-panel--spell-out panel (or (liana-panel--text item :reason) "")) :claude t :task task :note note
                      :new (and (not named) (equal "suggest" (liana-panel-id panel)) text) :effort (liana-panel--text item :effort)
                      :theme (liana-panel--text item :theme) :project (liana-panel--text item :project)
                      :acts (cond (note '(("open" "open") ("reject" "no")))

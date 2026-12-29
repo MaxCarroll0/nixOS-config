@@ -10030,6 +10030,7 @@ Clocking in and straight out records that a task was worked on, a task with sub-
   (org-agenda-dim-blocked-tasks 'invisible)
   (org-agenda-window-setup 'current-window)
   (org-agenda-start-with-log-mode t)
+  (org-agenda-skip-deadline-prewarning-if-scheduled t)
   (org-extend-today-until 5)
   (org-use-effective-time t)
   (org-agenda-sort-noeffort-is-high t)
