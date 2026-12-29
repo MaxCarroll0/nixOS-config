@@ -37,8 +37,8 @@ Remote (--host): switch boot test dry-activate.
 Without --only, rebuild builds HEAD exactly, or origin/main when this clone is behind it, or
 --base REV; it refuses a commit that lacks anything landed on origin/main. Uncommitted work is
 listed and left out.
-With --only, it builds the revision the target runs (or --base REV, or the same commit as without
---only when that revision is unknown, as it always is for home) plus the uncommitted changes
+With --only, it builds the revision the target's system or home profile runs (or --base REV, or
+the same commit as without --only when that revision is unknown) plus the uncommitted changes
 under each PATH, as a snapshot commit pushed to origin as refs/snapshots/NODE/REV before
 activation, so every revision a host runs is fetchable everywhere. --note labels that snapshot.
 --supersede deploys over a revision deployed from another machine.
@@ -91,12 +91,32 @@ activating() {
   case "$action" in switch|boot|test) return 0 ;; *) return 1 ;; esac
 }
 
+homeProfile() { [ "$profile" = home ] || [ "$action" = home ]; }
+
+homeRevision() {
+  local file=.local/state/nix/profiles/home-manager/configuration-revision running
+  if [ -z "$target" ]; then
+    running=$(cat "$HOME/$file" 2>/dev/null || true)
+  else
+    running=$(timeout 20 ssh -o BatchMode=yes "$target" cat "$file" 2>/dev/null || true)
+  fi
+  [ "$running" = unknown ] || echo "$running"
+}
+
 runningRevision() {
   local running
-  if [ "$profile" = home ] || [ "$action" = home ]; then
-    return
-  fi
-  if [ -z "$target" ]; then
+  if homeProfile; then
+    running=$(homeRevision)
+    running=${running%-dirty}
+    if [ -n "$running" ] && ! git -C "$flake" cat-file -e "$running^{commit}" 2>/dev/null; then
+      git -C "$flake" fetch -q origin "+refs/snapshots/$rebuildTarget/*:refs/snapshots/$rebuildTarget/*" 2>/dev/null || true
+      if ! git -C "$flake" cat-file -e "$running^{commit}" 2>/dev/null; then
+        [ "$supersede" = 1 ] && return 0
+        echo "error: the home profile on $rebuildTarget runs $running, which neither this clone nor origin has; pass --supersede to deploy over it blind" >&2
+        return 3
+      fi
+    fi
+  elif [ -z "$target" ]; then
     running=$(nixos-version --configuration-revision 2>/dev/null || true)
   else
     git -C "$flake" fetch -q origin "+refs/deploys/$rebuildTarget:refs/remotes/deploys/$rebuildTarget" "+refs/snapshots/$rebuildTarget/*:refs/snapshots/$rebuildTarget/*" 2>/dev/null || true
@@ -136,7 +156,7 @@ done
 
 headRev=$(git -C "$flake" rev-parse HEAD)
 final=$headRev
-running=$(runningRevision || true)
+running=$(runningRevision) || { [ $? -ne 3 ] || exit 3; }
 if [ "${#onlyPaths[@]}" -eq 0 ] || [ -z "$running$baseArg" ]; then
   timeout 15 git -C "$flake" fetch -q origin main 2>/dev/null || true
   mainRev=$(git -C "$flake" rev-parse -q --verify origin/main 2>/dev/null || true)
@@ -426,6 +446,7 @@ case "$action" in
   home)
     export NIX_OBSERVER_KIND=home-rebuild
     rebuildKind=home-rebuild
+    publishSnapshot
     home-manager switch --flake "$source#max@$host" "${opts[@]}" "$@" ;;
   build|dry-build|repl)
     nixos-rebuild "$action" --flake "$source#$host" "${opts[@]}" "$@" ;;

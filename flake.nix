@@ -199,7 +199,10 @@
         }:
         home-manager.lib.homeManagerConfiguration {
           pkgs = pkgsFor system;
-          modules = [ module ];
+          modules = [
+            { home.extraBuilderCommands = "echo ${revision} > $out/configuration-revision"; }
+            module
+          ];
           extraSpecialArgs = {
             pkgs-unstable = pkgsUnstableFor system;
             curd = curd.packages.${system}.default;
