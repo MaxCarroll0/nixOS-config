@@ -6,8 +6,16 @@
 (require 'org-duration)
 (require 'calendar)
 
-(defun liana-agenda-files ()
-  "Notes that can hold a task or a date, so the rest are never opened."
+(defconst liana-agenda--dated "^\\*+ (TODO|NEXT|WAITING) |<[0-9]{4}-[0-9]{2}-[0-9]{2}")
+
+(defun liana-task-files ()
+  "Notes a task can be moved to: those with tasks, indexes, projects and the task list."
+  (cons (liana-tasks-file)
+        (delete (liana-tasks-file)
+                (liana-agenda-files (concat liana-agenda--dated "|^:CLASS: +index|^#\\+filetags:.*:project:")))))
+
+(defun liana-agenda-files (&optional pattern)
+  "Notes that can hold a task or a date, or match PATTERN, so the rest are never opened."
   (let ((default-directory liana-directory))
     (mapcar (lambda (file) (expand-file-name file liana-directory))
             (seq-filter
@@ -15,7 +23,7 @@
              (with-temp-buffer
                (call-process "rg" nil t nil "--no-config" "--files-with-matches"
                              "--sort" "path" "--glob" "*.org" "--regexp"
-                             "^\\*+ (TODO|NEXT|WAITING) |<[0-9]{4}-[0-9]{2}-[0-9]{2}" ".")
+                             (or pattern liana-agenda--dated) ".")
                (split-string (buffer-string) "\n"))))))
 
 (defvar org-agenda-show-log-scoped)

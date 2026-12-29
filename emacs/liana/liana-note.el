@@ -62,11 +62,6 @@
   (not (string-match-p "\\(?:\\`\\|/\\)\\.[^./]"
                        (file-relative-name directory liana-directory))))
 
-(defun liana--refile-files ()
-  (when (file-directory-p liana-directory)
-    (directory-files-recursively liana-directory "\\.org\\'" nil
-                                 #'liana--open-directory-p)))
-
 (defun liana-write-new-file (file text)
   "Write TEXT to FILE, refusing to replace an existing one."
   (make-directory (file-name-directory file) t)

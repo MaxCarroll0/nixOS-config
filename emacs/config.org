@@ -9955,7 +9955,7 @@ Built-in Org settings the rest assumes.
   (org-directory "~/org/roam/")
   (org-id-link-to-org-use-id 'create-if-interactive)
   (org-todo-keywords '((sequence "TODO" "NEXT" "WAITING(w)" "|" "DONE" "CANCELLED(c)")))
-  (org-refile-targets '((liana--refile-files :maxlevel . 2)))
+  (org-refile-targets '((liana-task-files :maxlevel . 2)))
   (org-log-into-drawer t)
   (org-use-fast-tag-selection nil)
   (org-complete-tags-always-offer-all-agenda-tags t))
