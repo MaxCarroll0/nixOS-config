@@ -128,16 +128,19 @@
                                                                  titles "")))))
 
 (defun liana-related ()
-  "List notes and tasks related to the note I last had open."
+  "List notes and tasks related to the note or task I was last on."
   (interactive)
   (let* ((note (or (liana-explore-current) (user-error "Open a note in Emacs first")))
-         (around (liana-explore-around note)))
-    (liana-panel--notes "related" (format "Related to \"%s\"" (vulpea-note-title note))
+         (task (liana-explore-task note))
+         (around (liana-explore-around note task)))
+    (liana-panel--notes "related" (format "Related to \"%s\"" (or task (vulpea-note-title note)))
                         "Nothing is linked to it or close in meaning."
                         (liana-panel--wanted around) "related"
-                        (format "## The note I am on: %s\n%s\n" (vulpea-note-title note)
+                        (format "%s## The note I am on: %s\n%s\n"
+                                (if task (format "## The task I am on: %s\n" task) "")
+                                (vulpea-note-title note)
                                 (liana-explore-excerpt note 1500))
-                        (lambda () (liana-explore-wider note around)))))
+                        (lambda () (liana-explore-wider note around task)))))
 
 (defun liana-replan ()
   "Ask how much time is left today."

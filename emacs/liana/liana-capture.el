@@ -56,7 +56,7 @@
 (defun liana-context-drawer (context)
   (concat ":CONTEXT:\n"
           (mapconcat (lambda (field)
-                       (format "%s: %s\n" (car field)
+                       (format "# %s: %s\n" (car field)
                                (replace-regexp-in-string "[\n\r]+" " " (cdr field))))
                      context)
           ":END:\n"))

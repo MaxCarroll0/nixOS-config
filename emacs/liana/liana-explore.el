@@ -155,8 +155,9 @@ Leave out the files in BUSY."
     (mapcar (lambda (entry) (cons (nth 1 entry) (nth 2 entry)))
             (sort found :key #'car :reverse t))))
 
-(defun liana-explore-around (note)
-  "Notes and tasks related to NOTE as (NOTE . REASON), linked ones first."
+(defun liana-explore-around (note &optional about)
+  "Notes and tasks related to NOTE as (NOTE . REASON), linked ones first.
+Those close in meaning are close to ABOUT, NOTE's title by default."
   (let* ((id (vulpea-note-id note))
          (linked (liana-explore-links id))
          (found (mapcar (lambda (other) (cons other "linked")) linked)))
@@ -169,19 +170,19 @@ Leave out the files in BUSY."
                           ((null known) (setq found (append found (list (cons other reason)))))
                           ((not (string-search reason (cdr known)))
                            (setcdr known (concat (cdr known) ", " reason))))))))
-      (add (liana-explore--near (vulpea-note-title note)) "close in meaning")
+      (add (liana-explore--near (or about (vulpea-note-title note))) "close in meaning")
       (dolist (other (seq-take linked 8))
         (add (liana-explore-links (vulpea-note-id other)) (format "through \"%s\"" (vulpea-note-title other)))))
     (seq-remove (lambda (entry) (equal (vulpea-note-path note) (vulpea-note-path (car entry)))) found)))
 
-(defun liana-explore-wider (note known)
-  "My other notes, closest in meaning to NOTE first, without those in KNOWN, as (NOTE . \"\")."
+(defun liana-explore-wider (note known &optional about)
+  "My other notes, closest in meaning to ABOUT or NOTE's title first, without those in KNOWN, as (NOTE . \"\")."
   (let ((ids (cons (vulpea-note-id note) (mapcar (lambda (entry) (vulpea-note-id (car entry))) known))))
     (mapcar (lambda (other) (cons other ""))
             (seq-remove (lambda (other) (member (vulpea-note-id other) ids))
                         (seq-uniq (append (and (liana-explore--indexed-p)
                                                (seq-filter #'liana-explore--mine-p
-                                                           (ignore-errors (liana-explore-meaning (vulpea-note-title note)))))
+                                                           (ignore-errors (liana-explore-meaning (or about (vulpea-note-title note))))))
                                           (vulpea-db-query #'liana-explore--mine-p))
                                   (lambda (a b) (equal (vulpea-note-id a) (vulpea-note-id b))))))))
 
@@ -193,6 +194,15 @@ Leave out the files in BUSY."
                   (let ((note (vulpea-db-get-by-id (or (org-entry-get-with-inheritance "ID") ""))))
                     (and note (not (member "plan" (vulpea-note-tags note))) note)))))
             (buffer-list)))
+
+(defun liana-explore-task (note)
+  "The title of the task I am on inside NOTE, if any."
+  (when-let* ((buffer (get-file-buffer (vulpea-note-path note))))
+    (with-current-buffer buffer
+      (unless (org-before-first-heading-p)
+        (save-excursion
+          (org-back-to-heading t)
+          (and (org-get-todo-state) (org-link-display-format (org-get-heading t t t t))))))))
 
 (defun liana-explore-excerpt (note &optional length)
   "The start of NOTE's text, up to LENGTH characters (300)."
