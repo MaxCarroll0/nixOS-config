@@ -342,8 +342,7 @@ task, unless PLAIN."
       (setq found (and (equal "scratch" (liana-note-class))
                        (not (member org-archive-tag (org-get-tags nil t))))))
     (unless found
-      (goto-char (point-max))
-      (unless (bolp) (insert "\n"))
+      (liana-next-entry)
       (insert "* Scratch\n")
       (forward-line -1)
       (liana-stamp "scratch" nil)
@@ -427,11 +426,17 @@ task, unless PLAIN."
              (liana-add-heading title class :body body))
       (message "Liana: made %s note \"%s\"" class title))))
 
+(defun liana-next-entry ()
+  "Move to the end of the note, one blank line after its last entry."
+  (goto-char (point-max))
+  (unless (bolp) (insert "\n"))
+  (unless (or (bobp) (save-excursion (forward-line -1) (looking-at-p "[ \t]*$"))) (insert "\n")))
+
 (cl-defun liana-add-heading (title class &key body context)
   "Add TITLE as a heading note of CLASS where that class lives; return its ID."
   (save-current-buffer
     (if (equal class "task") (liana--goto-tasks) (liana--goto-daily))
-    (unless (bolp) (insert "\n"))
+    (liana-next-entry)
     (insert "* " (if (equal class "task") "TODO " "")
             (replace-regexp-in-string "[\n\r]+" " " title) "\n")
     (unless (or (null body) (string-empty-p body))
@@ -573,11 +578,11 @@ task, unless PLAIN."
   (setq org-capture-templates
         (append
          '(("f" "fleeting" entry (function liana--goto-daily) "* %?"
-            :liana-class "fleeting")
+            :liana-class "fleeting" :empty-lines-before 1)
            ("t" "task" entry (function liana--goto-tasks) "* TODO %?"
-            :liana-class "task")
+            :liana-class "task" :empty-lines-before 1)
            ("p" "protocol (browser)" entry (function liana--goto-daily)
-            "* %:description\n%:link\n%?" :liana-class "fleeting"))
+            "* %:description\n%:link\n%?" :liana-class "fleeting" :empty-lines-before 1))
          (seq-remove (lambda (template) (member (car template) '("f" "t" "p")))
                      org-capture-templates)))
   (add-hook 'org-mode-hook #'liana--show-embedded-later)

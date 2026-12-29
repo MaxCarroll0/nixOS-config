@@ -154,6 +154,7 @@ in
                   org-ql
                   org-semantic
                   org-super-agenda
+                  org-tidy
                   org-transclusion
                   org-wc
                   transient
@@ -271,6 +272,7 @@ in
               org-edna
               org-mru-clock
               org-super-agenda
+              org-tidy
               org-wc
               org-transclusion
               citar

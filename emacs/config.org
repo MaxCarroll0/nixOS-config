@@ -43,6 +43,8 @@ Lexical binding.
   (gc-cons-percentage 0.2)
   (read-process-output-max (* 1024 1024))
   (tab-always-indent t)
+  (menu-bar-mode nil)
+  (tool-bar-mode nil)
 
   ;; Disable Ispell completion function.
   (text-mode-ispell-word-completion nil)
@@ -612,6 +614,8 @@ rebuild. Faces are set from semantic roles rather than named colours.
       (set-face-attribute 'mode-line-inactive nil
                           :background (wm-role "bg-alt") :foreground (wm-role "fg-faint"))
       (set-face-attribute 'fringe nil :background (wm-role "bg"))
+      (set-face-attribute 'scroll-bar nil
+                          :background (wm-role "bg") :foreground (wm-role "overlay"))
       (set-face-attribute 'cursor nil :background (wm-role "accent"))
       (wm-refresh-frame-borders)
       t)))
@@ -636,6 +640,7 @@ means Emacs itself has to show which frame is focused. The internal border carri
                                             (t (wm-role "border-inactive")))))))
 
 (add-to-list 'default-frame-alist '(internal-border-width . 2))
+(add-to-list 'default-frame-alist '(scroll-bar-width . 8))
 (add-function :after after-focus-change-function #'wm-refresh-frame-borders)
 
 #+end_src
@@ -10035,6 +10040,8 @@ Vulpea indexes every entry that has an ID, with its links and fields, and =fswat
 
 #+end_src
 
+Properties and context shrink to a =⋮= in the right margin, which shows them on hover; =C-c n H= unfolds them.
+
 ** Daily Agenda
 
 One agenda for the day and for the evening review: today, then the rest of those projects, then everything else, folded.
@@ -10049,6 +10056,7 @@ Clocking in and straight out records that a task was worked on, a task with sub-
   :custom
   (org-log-done 'time)
   (org-enforce-todo-dependencies t)
+  (org-cycle-separator-lines 1)
   (org-agenda-dim-blocked-tasks 'invisible)
   (org-agenda-window-setup 'current-window)
   (org-agenda-start-with-log-mode t)
@@ -10251,7 +10259,8 @@ Citations run on the built-in =org-cite= with =citar= for completion; =citar-vul
     ("k" "make it a task"        liana-route-to-task)
     ("u" "task state, blocked by" liana-todo)
     ("N" "note from this line"   liana-new-from-scratch)
-    ("w" "word count"            liana-word-count-mode)]
+    ("w" "word count"            liana-word-count-mode)
+    ("H" "show or hide properties" org-tidy-toggle)]
    ["This note: add"
     ("@" "citation"              org-cite-insert)
     ("A" "attachment"            org-attach)

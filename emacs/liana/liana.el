@@ -13,6 +13,7 @@
 (require 'liana-insert)
 (require 'liana-shell)
 (require 'liana-agent)
+(require 'liana-tidy)
 (require 'liana-stubs)
 (require 'liana-commands)
 
@@ -24,6 +25,7 @@
   (liana-theme-setup)
   (liana-plan-setup)
   (liana-commands-setup)
+  (liana-tidy-setup)
   (unless noninteractive
     (liana-sync-setup)
     (liana-explore-setup)

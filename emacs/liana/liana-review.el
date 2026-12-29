@@ -113,8 +113,7 @@ stays one, unless the tasks inside stand for it."
         (source buffer-file-name))
     (with-current-buffer (find-file-noselect (liana-tasks-file))
       (save-excursion
-        (goto-char (point-max))
-        (unless (bolp) (insert "\n"))
+        (liana-next-entry)
         (org-paste-subtree 1 text)
         (save-buffer)))
     (liana--remove-subtree)

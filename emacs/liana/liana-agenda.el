@@ -74,6 +74,20 @@
 (defun liana-agenda--late-key ()
   (list (liana-day) buffer-file-name (org-get-heading t t t t)))
 
+(defun liana-agenda--project-place ()
+  "Where the project of the task at point is: the topmost heading in its category, or its note."
+  (org-with-wide-buffer
+   (let* ((category (org-get-category))
+          (whole-note (equal category (org-get-category (point-min)))))
+     (if whole-note (goto-char (point-min))
+       (while (and (org-current-level) (> (org-current-level) 1)
+                   (equal category (save-excursion (org-up-heading-safe) (org-get-category))))
+         (org-up-heading-safe)))
+     (list :id (or (org-entry-get (point) "ID") "")
+           :pos (point)
+           :file buffer-file-name
+           :title (if whole-note category (org-link-display-format (org-get-heading t t t t)))))))
+
 (defun liana-agenda--item (entry)
   (let ((time (get-text-property 0 'time-of-day entry))
         (type (get-text-property 0 'type entry)))
@@ -97,6 +111,7 @@
               :theme (liana-theme-of (org-get-tags))
               :type type
               :category (or (get-text-property 0 'org-category entry) (org-get-category) "")
+              :project (liana-agenda--project-place)
               :extra (string-trim (replace-regexp-in-string
                                    "(.*" "" (or (get-text-property 0 'extra entry) "")))
               :tags (vconcat (seq-difference (mapcar #'substring-no-properties (org-get-tags nil t))
@@ -350,17 +365,29 @@ PLACE holds the arguments of `liana-agenda--goto'."
                  :key #'liana-agenda--last-used :reverse t))
       (make-frame-on-display (liana--display))))
 
+(defun liana-agenda--note-start (file)
+  "Move to the start of the note FILE."
+  (unless (liana-note-file-p file) (error "Not a note: %s" file))
+  (set-buffer (liana-buffer file))
+  (widen)
+  (goto-char (point-min)))
+
 (defun liana-agenda-visit (id file title &optional pos)
-  "Show a task in Emacs and return the name of its buffer."
+  "Show a task in Emacs, or the whole note FILE when POS is its start, and return its buffer's name."
   (let ((place (save-current-buffer
-                 (save-excursion (liana-agenda--goto id file title pos) (point-marker)))))
+                 (save-excursion
+                   (if (eql 1 pos) (liana-agenda--note-start file)
+                     (liana-agenda--goto id file title pos))
+                   (point-marker)))))
     (select-frame-set-input-focus (liana-agenda--frame))
     (switch-to-buffer (marker-buffer place))
     (unless (<= (point-min) place (point-max)) (widen))
     (goto-char place)
     (set-marker place nil)
-    (org-fold-show-set-visibility 'lineage)
-    (org-fold-show-entry)
+    (unless (org-before-first-heading-p)
+      (org-fold-show-set-visibility 'lineage)
+      (org-fold-show-entry)
+      (org-fold-show-children))
     (recenter 2)
     (buffer-name)))
 

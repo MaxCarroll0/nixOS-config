@@ -131,7 +131,9 @@ A note is while one of its tasks is, or always when it has none."
     ("b" "TODO (blocked) by..." liana-block)
     ("d" "DONE" liana-todo-done)
     ("c" "CANCELLED" liana-todo-cancel)
-    ("SPC" "not a task" liana-todo-none)]])
+    ("SPC" "not a task" liana-todo-none)]
+   ["With"
+    ("p" "priority" org-priority)]])
 
 ;;; Showing it
 
