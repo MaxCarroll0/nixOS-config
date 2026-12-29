@@ -2,6 +2,7 @@
 
 (require 'liana-note)
 (require 'liana-agenda)
+(require 'liana-part)
 
 (defconst liana-theme-tag "theme"
   "Tag of the tag notes that are themes.")
@@ -75,7 +76,12 @@
   "List the open tasks of THEME."
   (interactive (list (liana-theme--read "tasks of theme: ")))
   (liana-agenda-use-every-task)
-  (org-tags-view t theme))
+  (let ((org-agenda-overriding-header (format "Tasks of %s" theme))
+        (org-agenda-skip-function
+         (lambda ()
+           (unless (equal theme (liana-theme-of (liana-part-tags)))
+             (save-excursion (outline-next-heading) (point))))))
+    (org-todo-list)))
 
 ;;; Time
 
@@ -90,14 +96,6 @@
 (defun liana-theme--minutes (text)
   (condition-case nil (round (org-duration-to-minutes text)) (error 0)))
 
-(defun liana-theme--parent-p ()
-  "Whether the task at point is made of other tasks."
-  (save-excursion
-    (let ((end (save-excursion (org-end-of-subtree t t) (point))))
-      (forward-line 1)
-      (let ((case-fold-search nil))
-        (re-search-forward (concat "^\\*+ " org-todo-regexp " ") end t)))))
-
 (defun liana-theme--task ()
   "Work recorded on the heading at point: known minutes by day, and days it is only known of."
   (let ((end (save-excursion (outline-next-heading) (point)))
@@ -110,11 +108,11 @@
         (push (liana-day (org-time-string-to-time (match-string-no-properties 1))) finished)))
     (when (or known marked finished)
       (list :title (org-link-display-format (org-get-heading t t t t))
-            :tags (mapcar #'substring-no-properties (org-get-tags))
+            :tags (liana-part-tags)
             :known known
             :only (seq-remove (lambda (day) (assoc day known))
                               (delete-dups
-                               (append marked (and (not (liana-theme--parent-p)) finished))))
+                               (append marked (and (null (liana-part-ids (org-id-get))) finished))))
             :estimate (liana-theme--minutes (or (org-entry-get (point) org-effort-property) ""))))))
 
 (defun liana-theme--tasks-in (file)
@@ -164,6 +162,9 @@ Without clocked time, its estimate is shared over the days it was marked."
 (defun liana-theme-work ()
   "All recorded work, as entries with :day, :minutes, :theme and :title."
   (liana-theme-offer)
+  (liana-part-remembering (liana-theme--read-work)))
+
+(defun liana-theme--read-work ()
   (let (work)
     (dolist (file (liana-agenda-files liana-theme--work))
       (dolist (task (liana-theme--tasks-in file))

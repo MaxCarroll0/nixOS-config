@@ -5,6 +5,7 @@
 (require 'org-edna)
 (require 'transient)
 (require 'liana-note)
+(require 'liana-part)
 
 (declare-function liana-add-heading "liana-capture")
 (declare-function liana-agenda-items "liana-agenda")
@@ -17,12 +18,14 @@
 (defun liana-block--open-p ()
   "Whether the task or note at point is unfinished.
 A note is while one of its tasks is, or always when it has none."
-  (let ((heading (not (org-before-first-heading-p))) states)
-    (if (and heading (org-get-todo-state)) (not (org-entry-is-done-p))
-      (save-restriction
-        (if heading (org-narrow-to-subtree) (widen))
-        (org-map-entries (lambda () (when (org-get-todo-state) (push (org-entry-is-done-p) states)))))
-      (or (null states) (not (seq-every-p #'identity states))))))
+  (if (and (not (org-before-first-heading-p)) (org-get-todo-state)) (not (org-entry-is-done-p))
+    (pcase-let ((`(,open . ,all) (liana-part-count (org-id-get))))
+      (when (org-before-first-heading-p)
+        (org-map-entries (lambda ()
+                           (when (and (org-get-todo-state) (not (org-id-get)))
+                             (setq all (1+ all))
+                             (unless (org-entry-is-done-p) (setq open (1+ open)))))))
+      (or (zerop all) (> open 0)))))
 
 (defun org-edna-condition/liana-open? (neg)
   "Block while a target, a task or a whole note, is unfinished, or with NEG finished."

@@ -132,6 +132,7 @@
     (sort (delq nil
                 (mapcar (lambda (item)
                           (when (and (liana-plan--open-p item) (not (liana-plan--planned-p item))
+                                     (= (plist-get item :parts) (plist-get item :finished))
                                      (not (equal "someday" (plist-get item :kind))))
                             (when-let* ((scored (liana-plan--score item decisions work idle)))
                               (list item (car scored) (string-join (cdr scored) ", ")))))

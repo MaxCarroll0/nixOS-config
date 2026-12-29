@@ -30,7 +30,7 @@
 (defconst liana-unpromotable-classes '("scratch" "ai"))
 
 (defconst liana-link-kinds
-  '("relates" "informs" "follows" "supports" "contradicts" "priority"))
+  '("relates" "informs" "follows" "supports" "contradicts" "priority" "partof"))
 
 (defconst liana-quiet-tags (list "ai" "plan" org-archive-tag)
   "Tags of notes left out of ordinary search and the graph.")
@@ -483,18 +483,19 @@ Machine-written notes form their own group, last."
           (forward-line 1))))
     counts))
 
+(defun liana-lasting-note-p ()
+  "Whether this file is one note, rather than a day's entries or the task list."
+  (and buffer-file-name (liana-note-file-p)
+       (not (file-in-directory-p buffer-file-name (liana-daily-directory)))
+       (not (file-equal-p buffer-file-name (liana-tasks-file)))))
+
 (defconst liana-loose "Tasks"
   "Category of the tasks that belong to no project.")
-
-(defun liana--default-category ()
-  "What the tasks of this note belong to: its title, or nothing for a daily note."
-  (if (and buffer-file-name (file-in-directory-p buffer-file-name (liana-daily-directory))) liana-loose
-    (cadar (org-collect-keywords '("TITLE")))))
 
 (defun liana--note-buffer-setup ()
   (when (liana-note-file-p)
     (visual-line-mode 1)
-    (unless org-category (setq-local org-category (liana--default-category)))
+    (unless org-category (setq-local org-category (cadar (org-collect-keywords '("TITLE")))))
     (add-hook 'after-save-hook #'liana-atomicity-lint nil t)
     (add-hook 'after-save-hook #'liana-literature-nudge nil t)))
 

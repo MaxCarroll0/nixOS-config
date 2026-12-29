@@ -1,6 +1,7 @@
 ;;; liana-capture.el --- Fleeting notes, scratch and tasks with their context -*- lexical-binding: t; -*-
 
 (require 'liana-note)
+(require 'liana-part)
 (require 'org-capture)
 
 (declare-function liana-sync "liana-sync")
@@ -261,31 +262,25 @@ Next to a task, or in one, it is a task too.  Any other heading stays a mere sec
       (insert context))))
 
 (defun liana--take-metadata (class)
-  "Give the embedded note at point, about to leave, what the note around it records."
-  (when (liana--embedded-p)
-    (let ((metadata (save-excursion
-                      (while (org-up-heading-safe))
-                      (unless (liana--entry-top-p) (goto-char (point-min)))
-                      (liana--metadata))))
-      (liana--carry-metadata metadata class)
-      (org-set-tags (seq-union (org-get-tags nil t) (plist-get metadata :tags))))))
+  "Give the embedded note at point, about to leave, what the note it is part of records."
+  (when-let* ((_ (liana--embedded-p))
+              (whole (liana-part-of))
+              (metadata (save-current-buffer
+                          (save-excursion (org-with-wide-buffer (and (liana-part-go whole) (liana--metadata)))))))
+    (liana--carry-metadata metadata class)
+    (org-set-tags (seq-union (org-get-tags nil t) (plist-get metadata :tags)))))
 
 (defun liana--settle-embedded (&optional class plain)
-  "Give each embedded note of the entry at point an ID, and group tasks under its title.
+  "Give each embedded note of the entry at point an ID and its link to the entry.
 With CLASS, that of the entry, it also gets the metadata of the entry and becomes a
 task, unless PLAIN."
   (org-back-to-heading t)
-  (let ((title (org-get-heading t t t t)) (metadata (liana--metadata)) (top (point-marker)) tasks)
+  (let ((metadata (liana--metadata)) (top (point-marker)))
     (org-map-entries (lambda ()
-                       (unless (= (point) top)
-                         (when (liana--embedded-p)
-                           (unless (or (null class) plain (org-get-todo-state)) (org-todo "TODO"))
-                           (if class (liana--carry-metadata metadata class) (org-id-get-create)))
-                         (when (org-get-todo-state) (setq tasks t))))
+                       (when (and (/= (point) top) (liana--embedded-p))
+                         (unless (or (null class) plain (org-get-todo-state)) (org-todo "TODO"))
+                         (if class (liana--carry-metadata metadata class) (org-id-get-create))))
                      nil 'tree)
-    (when (and tasks (equal (org-get-category top)
-                            (org-with-wide-buffer (org-get-category (point-min)))))
-      (org-entry-put top "CATEGORY" title))
     (set-marker top nil)))
 
 (defun liana--show-embedded-later ()
@@ -303,6 +298,9 @@ task, unless PLAIN."
 
 (defun liana--capture-done ()
   (setq org-note-abort nil)
+  (when-let* ((buffer (org-capture-get :buffer))
+              (_ (and (org-capture-get :liana-class) (buffer-live-p buffer) (buffer-file-name buffer))))
+    (with-current-buffer buffer (vulpea-db-update-file buffer-file-name)))
   (liana--close-frame))
 
 (defun liana--keep-out-later-entries ()

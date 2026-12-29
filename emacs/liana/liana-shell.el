@@ -2,6 +2,7 @@
 
 (require 'liana-note)
 (require 'liana-agenda)
+(require 'liana-part)
 (require 'liana-panel)
 (require 'liana-skill)
 (require 'liana-stubs)
@@ -63,38 +64,66 @@
   (list (plist-get item :file) (plist-get item :pos)))
 
 (defun liana-shell--tree (items)
-  "The ITEMS of one project in the order they are written, each below the tasks it is part of."
-  (let (rows seen)
-    (dolist (item (sort items :key #'liana-shell--place))
-      (org-with-file-buffer (plist-get item :file)
-        (org-with-wide-buffer
-         (goto-char (plist-get item :pos))
-         (let ((tasks (list item)) (project (plist-get item :project)))
-           (while (org-up-heading-safe)
-             (when (org-get-todo-state)
-               (push (plist-put (liana-agenda--item
-                                 (propertize (org-get-heading) 'type "todo" 'org-hd-marker (point-marker)))
-                                :kind (plist-get item :kind))
-                     tasks)))
-           (let ((depth 0))
-             (dolist (task tasks)
-               (let ((heading (equal (liana-shell--place task) (liana-shell--place project))))
-                 (unless (member (liana-shell--place task) seen)
-                   (push (liana-shell--place task) seen)
-                   (goto-char (plist-get task :pos))
-                   (pcase-let ((`(,open . ,all) (liana-agenda--parts)))
-                     (push (liana-shell--row task depth :heading (if heading t :false)
-                                             :parts all :finished (- all open))
-                           rows)))
-                 (unless heading (setq depth (1+ depth))))))))))
-    (nreverse rows)))
+  "The ITEMS listed under one note or project, each below the notes it is part of."
+  (let ((below (make-hash-table :test #'equal)) (known (make-hash-table :test #'equal)) (group (car items)) top)
+    (dolist (item items) (puthash (liana-shell--key item) item known))
+    (cl-flet ((under (whole item)
+                (cl-pushnew item (gethash whole below) :test #'equal :key #'liana-shell--key)))
+      (dolist (item items)
+        (let ((lower item) (above (append (plist-get item :above) nil)))
+          (while (and above (not (liana-shell--project-id-p (car above) item)))
+            (let* ((id (pop above))
+                   (whole (or (gethash id known) (puthash id (liana-shell--whole id group) known))))
+              (when whole
+                (under id lower)
+                (setq lower whole))))
+          (cl-pushnew lower top :test #'equal :key #'liana-shell--key))))
+    (cl-labels ((rows (items depth)
+                  (seq-mapcat
+                   (lambda (item)
+                     (let ((parts (gethash (plist-get item :id) below))
+                           (heading (liana-shell--head-p item)))
+                       (cons (liana-shell--row item depth :heading (if heading t :false))
+                             (rows parts (if heading depth (1+ depth))))))
+                   (sort items :key #'liana-shell--place))))
+      (rows top 0))))
+
+(defun liana-shell--key (item)
+  (if (string-empty-p (plist-get item :id)) (liana-shell--place item) (plist-get item :id)))
+
+(defun liana-shell--head-p (item)
+  "Whether ITEM is the note its group is called after."
+  (equal (plist-get item :id) (plist-get (plist-get item :project) :id)))
+
+(defun liana-shell--project-id-p (id item)
+  "Whether ID is the project that ITEM is listed under, whose name is the group's."
+  (and (equal id (plist-get (plist-get item :project) :id))
+       (liana-part--project-p (liana-part-note id))))
+
+(defun liana-shell--whole (id item)
+  "The note with ID as a row beside ITEM, though it is not on the agenda itself."
+  (save-current-buffer
+    (save-excursion
+      (org-with-wide-buffer
+       (when (liana-part-go id)
+         (if (not (org-before-first-heading-p))
+             (plist-put (liana-agenda--item
+                         (propertize (org-get-heading) 'type (if (org-get-todo-state) "todo" "note")
+                                     'org-hd-marker (point-marker)))
+                        :kind (plist-get item :kind))
+           (let ((parts (liana-part-count id)))
+             (append (list :parts (cdr parts) :finished (- (cdr parts) (car parts)) :todo "" :type "note"
+                           :priority "" :effort "" :worked "" :extra "" :blocker "" :time "" :tags [] :done :false
+                           :theme "" :scheduled "" :deadline "" :kind (plist-get item :kind)
+                           :project (plist-get item :project) :category (plist-get item :category))
+                     (liana-agenda--place (liana-part-note id))))))))))
 
 (defun liana-shell-data ()
   (list :time (truncate (float-time))
         :date (liana-day)
         :ends (truncate (float-time (liana-shell--day-end)))
         :sync (symbol-name (or liana-sync-status 'unknown))
-        :items (vconcat (liana-shell--rows (liana-agenda-arrange (liana-agenda-items))))
+        :items (liana-part-remembering (vconcat (liana-shell--rows (liana-agenda-arrange (liana-agenda-items)))))
         :buttons (liana-shell--labels liana-shell-buttons)
         :sorts (liana-shell--labels liana-agenda-orders)
         :order liana-agenda-order
@@ -150,6 +179,7 @@ another window has opened."
     (pcase (plist-get action :do)
       ("tick" (prog1 (liana-agenda-tick id file title pos) (liana-shell-refresh)))
       ("defer" (prog1 (liana-agenda-defer id file title nil pos) (liana-shell-refresh)))
+      ("today" (prog1 (liana-agenda-defer id file title (liana-day) pos) (liana-shell-refresh)))
       ("visit" (concat "focus:" (liana-agenda-visit id file title pos)))
       ("button" (liana-shell--press id))
       ("skill" (liana-shell--press id t))

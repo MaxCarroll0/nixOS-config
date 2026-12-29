@@ -1,6 +1,7 @@
 ;;; liana.el --- Liana, set up as a whole -*- lexical-binding: t; -*-
 
 (require 'liana-note)
+(require 'liana-part)
 (require 'liana-capture)
 (require 'liana-review)
 (require 'liana-sync)
@@ -20,6 +21,7 @@
 (defun liana-setup ()
   "Start indexing, capture, sync and the desktop shell's data."
   (liana-note-setup)
+  (liana-part-setup)
   (liana-capture-setup)
   (liana-agenda-setup)
   (liana-theme-setup)

@@ -45,8 +45,26 @@
     (seq-some (lambda (group) (and (memq command (cdr group)) (liana-commands--in-p (car group))))
               liana-commands)))
 
+(defvar liana-commands-prefix "C-c C-n"
+  "Key of `liana-menu'.")
+
+(defun liana-commands--menu-key (command)
+  "Key of COMMAND in `liana-menu', or nil."
+  (named-let find ((layout (get 'liana-menu 'transient--layout)))
+    (cond ((and (consp layout) (plistp (cdr layout)) (eq command (plist-get (cdr layout) :command)))
+           (plist-get (cdr layout) :key))
+          ((or (vectorp layout) (proper-list-p layout)) (seq-some #'find layout)))))
+
+(defun liana-commands--annotate-key (annotate candidate)
+  "ANNOTATE the command CANDIDATE with its key, in `liana-menu' if it has no other."
+  (or (funcall annotate candidate)
+      (when-let* ((command (intern-soft candidate)) (key (liana-commands--menu-key command)))
+        (propertize (format " (%s %s)" liana-commands-prefix key) 'face 'marginalia-key))))
+
 (defun liana-commands-setup ()
-  "Offer only `liana-commands' in M-x."
+  "Offer only `liana-commands' in M-x, with their keys."
+  (with-eval-after-load 'marginalia
+    (advice-add 'marginalia-annotate-binding :around #'liana-commands--annotate-key))
   (mapatoms (lambda (symbol)
               (when (string-prefix-p "liana-" (symbol-name symbol))
                 (put symbol 'completion-predicate #'liana-command-offered-p)))))

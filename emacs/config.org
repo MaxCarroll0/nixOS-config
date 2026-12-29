@@ -10055,7 +10055,6 @@ Clocking in and straight out records that a task was worked on, a task with sub-
   :defer t
   :custom
   (org-log-done 'time)
-  (org-enforce-todo-dependencies t)
   (org-cycle-separator-lines 1)
   (org-agenda-dim-blocked-tasks 'invisible)
   (org-agenda-window-setup 'current-window)
@@ -10063,8 +10062,8 @@ Clocking in and straight out records that a task was worked on, a task with sub-
   (org-agenda-skip-deadline-prewarning-if-scheduled t)
   (org-agenda-skip-scheduled-if-done t)
   (org-agenda-skip-deadline-if-done t)
-  (org-agenda-prefix-format '((agenda . " %i %-20:c%?-12t% s") (todo . " %i %-20:c")
-                              (tags . " %i %-20:c") (search . " %i %-20:c")))
+  (org-agenda-prefix-format '((agenda . " %i %-20:(liana-agenda-label)%?-12t% s") (todo . " %i %-20:(liana-agenda-label)")
+                              (tags . " %i %-20:(liana-agenda-label)") (search . " %i %-20:c")))
   (org-extend-today-until 5)
   (org-use-effective-time t)
   (org-agenda-sort-noeffort-is-high t)
@@ -10207,7 +10206,7 @@ Citations run on the built-in =org-cite= with =citar= for completion; =citar-vul
 
 ** Command Surface
 
-=C-c C-n= opens a menu of every command (=SPC c n= in meow), also in Org, whose own binding it replaces; proof modes keep theirs. =M-x liana-= offers the ones that apply where I am, as listed in =liana-commands=.
+=C-c C-n= opens a menu of every command (=SPC c n= in meow), also in Org, whose own binding it replaces; proof modes keep theirs. =M-x= shows these keys too. =M-x liana-= offers the ones that apply where I am, as listed in =liana-commands=.
 
 #+begin_src emacs-lisp
 
