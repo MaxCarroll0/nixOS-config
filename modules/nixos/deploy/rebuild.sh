@@ -37,8 +37,9 @@ Remote (--host): switch boot test dry-activate.
 Without --only, rebuild builds HEAD exactly, or origin/main when this clone is behind it, or
 --base REV; it refuses a commit that lacks anything landed on origin/main. Uncommitted work is
 listed and left out.
-With --only, it builds the revision the target runs (or --base REV) plus the uncommitted
-changes under each PATH, as a snapshot commit pushed to origin as refs/snapshots/NODE/REV before
+With --only, it builds the revision the target runs (or --base REV, or the same commit as without
+--only when that revision is unknown, as it always is for home) plus the uncommitted changes
+under each PATH, as a snapshot commit pushed to origin as refs/snapshots/NODE/REV before
 activation, so every revision a host runs is fetchable everywhere. --note labels that snapshot.
 --supersede deploys over a revision deployed from another machine.
 EOF
@@ -135,7 +136,8 @@ done
 
 headRev=$(git -C "$flake" rev-parse HEAD)
 final=$headRev
-if [ "${#onlyPaths[@]}" -eq 0 ]; then
+running=$(runningRevision || true)
+if [ "${#onlyPaths[@]}" -eq 0 ] || [ -z "$running$baseArg" ]; then
   timeout 15 git -C "$flake" fetch -q origin main 2>/dev/null || true
   mainRev=$(git -C "$flake" rev-parse -q --verify origin/main 2>/dev/null || true)
   if [ -n "$baseArg" ]; then
@@ -150,7 +152,6 @@ if [ "${#onlyPaths[@]}" -eq 0 ]; then
     exit 2
   fi
 fi
-running=$(runningRevision || true)
 carried=()
 if [ -n "$running" ] && ! git -C "$flake" merge-base --is-ancestor "$running" "$final"; then
   mapfile -t carried < <(git -C "$flake" diff --name-only "$(git -C "$flake" merge-base "$running" "$final")" "$running")
@@ -173,8 +174,8 @@ else
       printf '  %s\n' "${carried[@]}"
     fi
     if [ -z "$base" ]; then
-      echo "warning: the revision $rebuildTarget runs is unknown here; building on HEAD" >&2
-      base=$headRev
+      echo "warning: the revision $rebuildTarget runs is unknown here; building on ${final:0:7}" >&2
+      base=$final
     fi
   fi
   echo "building on ${base:0:7} ($(git -C "$flake" log -1 --format=%s "$base"))"
