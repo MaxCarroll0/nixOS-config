@@ -6,7 +6,7 @@ usage() {
   cat <<'EOF'
 usage: deploy-status [--no-fetch] [NODE ...]
 
-One line per host: the revision it runs, how it relates to main, and any uncommitted
+One line per host for its system and one for its home: the revision it runs, how it relates to main, and any uncommitted
 snapshot it was deployed from. Sleeping hosts are reported, never woken.
 EOF
 }
@@ -32,11 +32,12 @@ online() {
     | jq -e --arg h "$1" '.Peer[] | select(.HostName == $h) | .Online' >/dev/null 2>&1
 }
 
-runningRevision() {
+runningRevisions() {
+  local query="nixos-version --configuration-revision; cat ~/.local/state/nix/profiles/home-manager/configuration-revision || echo unrecorded"
   if [ "$1" = "$self" ]; then
-    nixos-version --configuration-revision 2>/dev/null
+    bash -c "$query" 2>/dev/null
   else
-    timeout 10 ssh -o BatchMode=yes -o ConnectTimeout=5 "$1" nixos-version --configuration-revision 2>/dev/null
+    timeout 10 ssh -o BatchMode=yes -o ConnectTimeout=5 "$1" "$query" 2>/dev/null
   fi
 }
 
@@ -65,18 +66,24 @@ describe() {
   esac
 }
 
+printRevision() {
+  case "$2" in
+    "") printf '%-12s %s\n' "$1" "unreachable" ;;
+    unrecorded) printf '%-12s %s\n' "$1" "revision not recorded (deployed before homes carried one)" ;;
+    *-dirty) printf '%-12s %s\n' "$1" "DIRTY build of $(describe "${2%-dirty}"); diff unknown (deployed before snapshots)" ;;
+    *) printf '%-12s %s\n' "$1" "$(describe "$2")" ;;
+  esac
+}
+
 printf '%-12s %s\n' host running
 for node in "${nodes[@]}"; do
   if ! online "$node"; then
     printf '%-12s %s\n' "$node" "offline or asleep (not woken)"
     continue
   fi
-  rev=$(runningRevision "$node" || true)
-  case "$rev" in
-    "") printf '%-12s %s\n' "$node" "unreachable" ;;
-    *-dirty) printf '%-12s %s\n' "$node" "DIRTY build of $(describe "${rev%-dirty}"); diff unknown (deployed before snapshots)" ;;
-    *) printf '%-12s %s\n' "$node" "$(describe "$rev")" ;;
-  esac
+  { read -r system; read -r home; } < <(runningRevisions "$node") || true
+  printRevision "$node" "${system:-}"
+  [ -z "${system:-}" ] || printRevision "  home" "${home:-unrecorded}"
 done
 
 echo

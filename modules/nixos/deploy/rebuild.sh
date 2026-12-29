@@ -32,7 +32,9 @@ usage: rebuild [--local|--mixed] [--host NODE] [--profile system|home]
 remote builder wakes one, and stops with EXIT=69 naming what waits when none answers.
 
 ACTION defaults to switch. Local: switch boot test dry-activate build dry-build repl home.
-Remote (--host): switch boot test dry-activate.
+Remote (--host): switch boot test dry-activate. --profile home switches this host's home too.
+A home deploy follows the same rules as a system one: claimed, checked against what runs, published,
+verified and recorded, as refs/deploys/NODE-home.
 
 Without --only, rebuild builds HEAD exactly, or origin/main when this clone is behind it, or
 --base REV; it refuses a commit that lacks anything landed on origin/main. Uncommitted work is
@@ -70,6 +72,10 @@ done
 
 action="${1:-switch}"
 [ $# -gt 0 ] && shift
+if [ -z "$target" ] && [ "$profile" = home ]; then
+  [ "$action" = switch ] || [ "$action" = home ] || { echo "error: --profile home only switches on this host" >&2; exit 2; }
+  action=home
+fi
 extraArgs=("$@")
 
 export NIX_OBSERVER_KIND=rebuild
@@ -93,6 +99,18 @@ activating() {
 
 homeProfile() { [ "$profile" = home ] || [ "$action" = home ]; }
 
+if homeProfile; then
+  profiles=(home)
+elif [ -n "$target" ] && [ -z "$profile" ]; then
+  profiles=(system home)
+else
+  profiles=(system)
+fi
+
+deployName() {
+  if [ "$1" = home ]; then echo "$rebuildTarget-home"; else echo "$rebuildTarget"; fi
+}
+
 homeRevision() {
   local file=.local/state/nix/profiles/home-manager/configuration-revision running
   if [ -z "$target" ]; then
@@ -101,6 +119,16 @@ homeRevision() {
     running=$(timeout 20 ssh -o BatchMode=yes "$target" cat "$file" 2>/dev/null || true)
   fi
   [ "$running" = unknown ] || echo "$running"
+}
+
+activeRevision() {
+  if [ "$1" = home ]; then
+    homeRevision
+  elif [ -z "$target" ]; then
+    nixos-version --configuration-revision 2>/dev/null || true
+  else
+    onTarget 30 nixos-version --configuration-revision 2>/dev/null || true
+  fi
 }
 
 runningRevision() {
@@ -211,8 +239,7 @@ if [ "${#leftOut[@]}" -gt 0 ]; then
   echo "uncommitted work left out (add it with --only PATH):"
   printf '  %s\n' "${leftOut[@]}"
 fi
-deployRef="refs/deploys/$rebuildTarget"
-previouslyDeployed=$(git -C "$flake" rev-parse -q --verify "$deployRef" 2>/dev/null || true)
+deployRef="refs/deploys/$(deployName "${profiles[0]}")"
 if [ "$rev" != "$base" ]; then
   echo "snapshot ${rev:0:7} on ${base:0:7}:"
   git -C "$flake" diff --stat "$base" "$rev" | sed 's/^/  /'
@@ -253,14 +280,51 @@ onTarget() {
 }
 
 recordDeployed() {
-  git -C "$flake" update-ref "$deployRef" "$rev"
+  local name ref
+  name=$(deployName "$1")
+  ref=refs/deploys/$name
+  git -C "$flake" update-ref "$ref" "$rev"
   if [ "$rev" != "$base" ] && [ -n "${CLAUDE_CODE_SESSION_ID:-}" ]; then
-    git -C "$flake" update-ref "refs/sessions/$CLAUDE_CODE_SESSION_ID/$rebuildTarget" "$rev"
+    git -C "$flake" update-ref "refs/sessions/$CLAUDE_CODE_SESSION_ID/$name" "$rev"
   fi
-  if ! git -C "$flake" push -q --force origin "$rev:$deployRef" 2>/dev/null; then
-    echo "warning: could not push $deployRef to origin; other machines cannot inspect this deploy" >&2
+  if ! git -C "$flake" push -q --force origin "$rev:$ref" 2>/dev/null; then
+    echo "warning: could not push $ref to origin; other machines cannot inspect this deploy" >&2
   fi
+}
+
+verifyDeployed() {
+  local item now failed wrong=0
+  for item in "${profiles[@]}"; do
+    now=$(activeRevision "$item")
+    if [ "$now" != "$rev" ]; then
+      echo "ROLLED BACK: $(deployName "$item") runs ${now:-unknown}, expected ${rev:0:7}" >&2
+      wrong=1
+      continue
+    fi
+    recordDeployed "$item"
+    failed=$(failedUnits "$item")
+    echo "VERIFIED: $(deployName "$item") runs ${rev:0:7}${failed:+; failed units: $failed}"
+  done
   publishDeploy
+  [ "$wrong" = 0 ] || exit 4
+}
+
+failedUnits() {
+  local scope=()
+  [ "$1" = home ] && scope=(--user)
+  if [ -z "$target" ]; then
+    systemctl "${scope[@]}" --failed --no-legend --plain 2>/dev/null
+  else
+    onTarget 30 systemctl "${scope[@]}" --failed --no-legend --plain 2>/dev/null
+  fi | awk '{print $1}' | paste -sd, || true
+}
+
+checkProfiles() {
+  local item
+  git -C "$flake" fetch -q origin '+refs/deploys/*:refs/remotes/deploys/*' '+refs/snapshots/*:refs/snapshots/*' 2>/dev/null || true
+  for item in "${profiles[@]}"; do
+    check_running "$(deployName "$item")" "$(activeRevision "$item")"
+  done
 }
 
 publishDeploy() {
@@ -304,8 +368,16 @@ stopIfBuilderNeeded() {
 
 repo_git() { git -C "$flake" "$@"; }
 
+dropped() {
+  local lost=()
+  mapfile -t lost < <(repo_git diff --name-only "$(repo_git merge-base "$2" "$rev")" "$2")
+  [ "${#lost[@]}" -gt 0 ] || return 0
+  echo "warning: $1 runs ${2:0:7}, whose snapshots carry work not on ${rev:0:7}; deploying it drops it:" >&2
+  printf '  %s\n' "${lost[@]}" >&2
+}
+
 check_running() {
-  local node=$1 running=${2%-dirty} base
+  local node=$1 running=${2%-dirty} base previous
   [ -n "$running" ] && [ "$running" != "$rev" ] || return 0
   if ! repo_git cat-file -e "$running^{commit}" 2>/dev/null; then
     [ "$supersede" = 1 ] && return 0
@@ -318,7 +390,11 @@ check_running() {
     echo "note: $node runs the auto-upgrade ${running:0:7}; ${rev:0:7} replaces its inputs with its own flake.lock" >&2
   fi
   repo_git merge-base --is-ancestor "$base" "$rev" && return 0
-  [ "$running" = "$previouslyDeployed" ] && return 0
+  previous=$(repo_git rev-parse -q --verify "refs/deploys/$node" 2>/dev/null || true)
+  if [ "$running" = "$previous" ]; then
+    [ "$node" = "$(deployName "${profiles[0]}")" ] || dropped "$node" "$running"
+    return 0
+  fi
   [ "$supersede" = 1 ] && return 0
   echo "error: $node runs ${running:0:7} ($(repo_git log -1 --format=%s "$running")), which ${rev:0:7} does not descend from." >&2
   echo "  It was deployed from elsewhere. Pass --supersede to replace it, or land it first." >&2
@@ -351,8 +427,7 @@ if [ -n "$target" ]; then
 
   if activating; then
     claim_or_exit "$target"
-    git -C "$flake" fetch -q origin '+refs/deploys/*:refs/remotes/deploys/*' '+refs/snapshots/*:refs/snapshots/*' 2>/dev/null || true
-    check_running "$target" "$(onTarget 20 nixos-version --configuration-revision 2>/dev/null || true)"
+    checkProfiles
     publishSnapshot
   fi
 
@@ -379,11 +454,9 @@ eval-cache = false"
 
   rootsDir="$stateDir/roots"
   mkdir -p "$rootsDir"
-  rootProfiles=(system home)
-  [ -n "$profile" ] && rootProfiles=("$profile")
-  profilePaths=("${rootProfiles[@]/%/.path}")
+  profilePaths=("${profiles[@]/%/.path}")
   stopIfBuilderNeeded "${profilePaths[@]/#/$source#deploy.nodes.$target.profiles.}"
-  for rootProfile in "${rootProfiles[@]}"; do
+  for rootProfile in "${profiles[@]}"; do
     echo "building $target $rootProfile profile, rooted at $rootsDir/$target-$rootProfile"
     nix build --out-link "$rootsDir/$target-$rootProfile" "${opts[@]}" "$source#deploy.nodes.$target.profiles.$rootProfile.path"
   done
@@ -408,17 +481,8 @@ eval-cache = false"
   [ "$status" -eq 0 ] || exit "$status"
 
   case "$action" in
-    switch|test)
-      now=$(onTarget 30 nixos-version --configuration-revision 2>/dev/null || true)
-      failed=$(onTarget 30 systemctl --failed --no-legend --plain 2>/dev/null | awk '{print $1}' | paste -sd, || true)
-      if [ "$now" = "$rev" ]; then
-        recordDeployed
-        echo "VERIFIED: $target runs ${rev:0:7}${failed:+; failed units: $failed}"
-      else
-        echo "ROLLED BACK: $target runs ${now:-unknown}, expected ${rev:0:7}" >&2
-        exit 4
-      fi ;;
-    boot) recordDeployed; echo "STAGED: ${rev:0:7} becomes current on the next boot of $target" ;;
+    switch|test) verifyDeployed ;;
+    boot) for item in "${profiles[@]}"; do recordDeployed "$item"; done; publishDeploy; echo "STAGED: ${rev:0:7} becomes current on the next boot of $target" ;;
   esac
   if activating && [ "$rev" != "$base" ]; then
     echo "deployed snapshot ${rev:0:7} to $target; uncommitted: $(git -C "$flake" diff --shortstat "$base" "$rev")"
@@ -446,20 +510,25 @@ case "$action" in
   home)
     export NIX_OBSERVER_KIND=home-rebuild
     rebuildKind=home-rebuild
+    claim_or_exit "$host"
+    checkProfiles
     publishSnapshot
-    home-manager switch --flake "$source#max@$host" "${opts[@]}" "$@" ;;
+    home-manager switch --flake "$source#max@$host" "${opts[@]}" "$@"
+    verifyDeployed ;;
   build|dry-build|repl)
     nixos-rebuild "$action" --flake "$source#$host" "${opts[@]}" "$@" ;;
   switch|boot|test|dry-activate)
     if activating; then
       claim_or_exit "$host"
-      git -C "$flake" fetch -q origin '+refs/deploys/*:refs/remotes/deploys/*' '+refs/snapshots/*:refs/snapshots/*' 2>/dev/null || true
-      check_running "$host" "$(nixos-version --configuration-revision 2>/dev/null || true)"
+      checkProfiles
       publishSnapshot
     fi
     nixos-rebuild build --flake "$source#$host" "${opts[@]}" "$@"
     sudo nixos-rebuild "$action" --flake "$source#$host" "${opts[@]}" "$@"
-    activating && recordDeployed
+    case "$action" in
+      switch|test) verifyDeployed ;;
+      boot) recordDeployed system; publishDeploy ;;
+    esac
     if activating && [ "$rev" != "$base" ]; then
       echo "activated snapshot ${rev:0:7}; uncommitted: $(git -C "$flake" diff --shortstat "$base" "$rev")"
     fi ;;

@@ -13,6 +13,7 @@ latest snapshot deployed. Then redeploy each listed host with a plain rebuild, w
 --status prints one line per open snapshot of SESSION (default: this session):
   unlanded NODE REV PATHS   the snapshot's paths are not on origin/main
   redeploy NODE REV PATHS   landed, but NODE does not run them from main
+NODE-home is NODE's home profile: rebuild home there, or rebuild --host NODE --profile home.
 Snapshots that are landed and deployed from main are closed (their ref is deleted).
 EOF
 }
@@ -159,7 +160,7 @@ for attempt in 1 2 3; do
   fi
   mapfile -t nodes < <(printf '%s\n' "${nodes[@]}" | sort -u | grep -v '^$' || true)
   if [ "${#nodes[@]}" -gt 0 ]; then
-    echo "now rebuild each host with no --only, which builds origin/main: ${nodes[*]}"
+    echo "now rebuild each host with no --only, which builds origin/main: ${nodes[*]} (NODE-home: rebuild home)"
   fi
   exit 0
 done

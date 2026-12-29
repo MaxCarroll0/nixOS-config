@@ -303,10 +303,25 @@ let
         upgrade_home
       }
 
+      home_snapshot() {
+        local rev paths
+        rev=$(cat ~/.local/state/nix/profiles/home-manager/configuration-revision 2>/dev/null) || return 1
+        git -C "$repo" cat-file -e "$rev^{commit}" 2>/dev/null || git -C "$repo" fetch -q origin "$rev" 2>/dev/null || return 1
+        [[ "$(git -C "$repo" log -1 --format=%s "$rev")" == "snapshot: "* ]] || return 1
+        mapfile -t paths < <(git -C "$repo" diff --name-only "$rev^" "$rev")
+        ! git -C "$repo" diff --quiet "$rev" HEAD -- "''${paths[@]}"
+      }
+
       upgrade_home() {
+        if home_snapshot; then
+          echo "<4>home runs a snapshot origin/main lacks; left as it is"
+          return 0
+        fi
         nix build --no-write-lock-file -o "$state/home" "''${ovr[@]}" \
           "git+file://$repo#homeConfigurations.\"max@${hostName}\".activationPackage"
         XDG_RUNTIME_DIR=/run/user/$(id -u) "$state/home/activate"
+        git -C "$repo" push -q --force origin "HEAD:refs/deploys/${hostName}-home" \
+          || echo "<4>could not push refs/deploys/${hostName}-home"
       }
 
       if [ "$check" = 1 ]; then

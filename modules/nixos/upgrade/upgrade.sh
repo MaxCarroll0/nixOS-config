@@ -161,8 +161,18 @@ asmax nix build -o "$work/result" "${pins[@]}" "$pendingRef#nixosConfigurations.
 system=$(readlink -f "$work/result")
 
 home=""
+homeSnapshot() {
+  local rev paths
+  rev=$(on_host 'cat ~/.local/state/nix/profiles/home-manager/configuration-revision' 2>/dev/null) || return 1
+  repo_git cat-file -e "$rev^{commit}" 2>/dev/null || repo_git fetch -q origin "$rev" 2>/dev/null || return 1
+  [[ "$(repo_git log -1 --format=%s "$rev")" == "snapshot: "* ]] || return 1
+  mapfile -t paths < <(repo_git diff --name-only "$rev^" "$rev")
+  ! repo_git diff --quiet "$rev" "$new" -- "${paths[@]}"
+}
 if [ "$remote" = 1 ]; then
-  if asmax nix build -o "$work/home" "${pins[@]}" "$pendingRef#homeConfigurations.\"max@$host\".activationPackage"; then
+  if homeSnapshot; then
+    echo "<4>home on $host runs a snapshot ${new:0:7} lacks; switching the system only"
+  elif asmax nix build -o "$work/home" "${pins[@]}" "$pendingRef#homeConfigurations.\"max@$host\".activationPackage"; then
     home=$(readlink -f "$work/home")
   else
     echo "<3>home for $host does not build; switching the system only"
@@ -223,5 +233,9 @@ fi
 repo_git update-ref "refs/deploys/$host" "$new"
 repo_git push -q --force origin "$new:refs/deploys/$host" \
   || echo "<4>could not push refs/deploys/$host; other machines cannot see this upgrade"
+if [ "$remote" = 1 ] && [ "$homeDone" = 1 ]; then
+  repo_git update-ref "refs/deploys/$host-home" "$new"
+  repo_git push -q --force origin "$new:refs/deploys/$host-home" || echo "<4>could not push refs/deploys/$host-home"
+fi
 [ "$homeDone" = 1 ] && pushed
 echo "$action ${new:0:7} ($(repo_git log -1 --format=%s "$new"))"
