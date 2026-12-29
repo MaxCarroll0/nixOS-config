@@ -58,6 +58,7 @@ BUILD_DIRS = {"_build", "target", "bin", "obj", "__pycache__", ".pytest_cache", 
 REVIEW_FILES = {"review.org", "review.md", "SOLUTIONS.org", "SOLUTIONS.md", ".interview.json", "benchmarks.json"}
 EDITOR_ARTEFACTS = (".#*", "#*#", "*~", "[*]*[*]")
 EXTEND_CAP_MINUTES = 15
+EDITOR_BUILD_SECONDS = 60
 LEGACY_MAIN = {"ocaml": "solution.ml", "rust": "src/lib.rs", "c": "solution.c", "csharp": "Solution.cs", "python": "solution.py"}
 
 EVENT_GUIDE = {
@@ -919,6 +920,7 @@ def cmd_start(args) -> int:
         print(started, file=sys.stderr)
         return 1
     cur, dest = started
+    build_for_editor(cur["lang"], dest)
     print(f"started {cur['id']}: {dest}\nread {doc(dest, 'PROMPT')}, edit {dest / main_file(cur['lang'])}; {dest / 'HOWTO.org'} lists the commands")
     if args.open:
         hook = config()["on_start"]
@@ -1122,6 +1124,14 @@ def prepare_shell_later(lang: str) -> None:
     with contextlib.suppress(OSError):
         subprocess.Popen([shutil.which("interview") or os.path.abspath(sys.argv[0]), "prepare-shell", lang], stdin=subprocess.DEVNULL,
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+
+
+def build_for_editor(lang: str, session: Path) -> None:
+    if not (session / "dune-project").exists():
+        return
+    with contextlib.suppress(OSError, subprocess.TimeoutExpired):
+        subprocess.run(in_shell(Path(config()["repo"]), lang, ["dune", "build", "--root", "."]), cwd=session, stdin=subprocess.DEVNULL,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=EDITOR_BUILD_SECONDS)
 
 
 def cmd_prepare_shell(args) -> int:
@@ -2186,6 +2196,7 @@ def revisit(session: Path) -> Path:
         print(f"{dest} already exists")
         return dest
     copy_session(session, dest)
+    build_for_editor(json.loads((session / ".interview.json").read_text())["lang"], dest)
     print(f"writable copy at {dest}")
     return dest
 
