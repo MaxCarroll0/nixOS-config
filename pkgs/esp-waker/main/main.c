@@ -40,6 +40,8 @@ static const char *TAG = "waker";
 #define DISCONNECTED_RESTART_MS (10 * 60 * 1000)
 #define MAX_DRILL_S 600
 #define ALIVE_LOW_OVERRIDES_MS 30000
+#define SAFE_PULSES 5
+#define SAFE_PULSE_MS 200
 #define SAFE_HOLD_MAX_MS (15 * 60 * 1000)
 #define LOST_BEFORE_SAFE_MS (10 * 60 * 1000)
 #define AUTO_SAFE_GAP_MS (60 * 60 * 1000)
@@ -138,11 +140,21 @@ static bool pulse_pi(int64_t min_gap_ms) {
     return fire;
 }
 
-static void raise_safe(void) {
+static void signal_safe(void) {
+    for (int i = 0; i < SAFE_PULSES; i++) {
+        gpio_set_level(SAFE_PIN, 1);
+        vTaskDelay(pdMS_TO_TICKS(SAFE_PULSE_MS));
+        gpio_set_level(SAFE_PIN, 0);
+        vTaskDelay(pdMS_TO_TICKS(SAFE_PULSE_MS));
+    }
     gpio_set_level(SAFE_PIN, 1);
-    safe_held = true;
+}
+
+static void raise_safe(void) {
     safe_saw_down = !pi_alive();
     safe_since_ms = now_ms();
+    safe_held = true;
+    signal_safe();
     safe_reboots++;
     ESP_LOGW(TAG, "safe reboot #%lu", (unsigned long)safe_reboots);
 }

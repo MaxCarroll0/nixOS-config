@@ -1,6 +1,11 @@
 # Pi 5 safe boot: the last generation seen on the tailnet, booted when the ESP waker drives GPIO22 high.
 
-{ config, pkgs, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 
 let
   gpio = "${pkgs.libgpiod}/bin";
@@ -14,6 +19,15 @@ let
       tailscale
     ];
     text = builtins.readFile ./safe-boot.sh;
+  };
+  safeRebootLine = pkgs.writeShellApplication {
+    name = "safe-reboot-line";
+    runtimeInputs = [
+      pkgs.coreutils
+      pkgs.libgpiod
+      config.systemd.package
+    ];
+    text = builtins.readFile ./safe-reboot-line.sh;
   };
 in
 {
@@ -34,21 +48,10 @@ in
   };
 
   systemd.services.safe-reboot-line = {
-    description = "Reboot into the safe generation when the ESP holds GPIO22 high";
+    description = "Reboot into the safe generation when the ESP pulses then holds GPIO22";
     wantedBy = [ "multi-user.target" ];
-    path = [ pkgs.coreutils ];
-    script = ''
-      while true; do
-        ${gpio}/gpiomon -b pull-down -e rising -n 1 GPIO22
-        sleep 2
-        if [ "$(${gpio}/gpioget -b pull-down --numeric GPIO22)" = 1 ] && [ -f /boot/firmware/safe/cmdline.txt ]; then
-          systemctl reboot --no-block
-          sleep 90
-          systemctl reboot --force --force
-        fi
-      done
-    '';
     serviceConfig = {
+      ExecStart = lib.getExe safeRebootLine;
       Restart = "on-failure";
       RestartSec = 10;
     };
