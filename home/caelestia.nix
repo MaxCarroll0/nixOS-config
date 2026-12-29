@@ -118,6 +118,8 @@ let
             sed -i 's/Quickshell.execDetached(\["swappy", "-f", path\]);/ShotEditor.open(path);/; s/^import qs.services$/&\nimport qs.modules.shoteditor/' modules/areapicker/Picker.qml
             sed -i 's/^        Weather.reload();/&\n        ShotEditor;/; s/^import qs.modules.veil$/import qs.modules.shoteditor\n&/' shell.qml
             grep -q 'ShotEditor.open(path)' modules/areapicker/Picker.qml && [ "$(grep -ci 'shoteditor' shell.qml)" = 2 ]
+            sed -i 's/^    HyprlandFocusGrab {$/    readonly property bool takesClicks: interactions.containsMouse || focusGrab.active\n    onTakesClicksChanged: WmState.overPanel(screen.name, takesClicks)\n\n&/' modules/drawers/ContentWindow.qml
+            grep -q 'WmState.overPanel' modules/drawers/ContentWindow.qml
             [ "$(grep -c 'Agenda.unasked' modules/drawers/ContentWindow.qml)" = 2 ] && grep -q 'sequence: "Escape"' modules/drawers/ContentWindow.qml
           '';
         }

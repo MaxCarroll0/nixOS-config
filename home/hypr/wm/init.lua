@@ -4,6 +4,7 @@ local model = require("wm.model")
 local undo = require("wm.undo")
 local keep = require("wm.keep")
 local float = require("wm.float")
+local drag = require("wm.drag")
 local interview = require("wm.interview")
 
 local wm = {
@@ -896,16 +897,11 @@ function wm.undo()
     wm.publish()
 end
 
-local function grab(drag)
-    return function()
-        if not float.at_cursor() then return { pass_event = true } end
-        wm.checkpoint()
-        return hl.dispatch(drag)
-    end
-end
+drag.bind("SUPER+", false)
 
-hl.bind("SUPER+mouse:272", grab(hl.dsp.window.drag()), { submap_universal = true, description = "drag floating window" })
-hl.bind("SUPER+mouse:273", grab(hl.dsp.window.resize()), { submap_universal = true, description = "resize floating window" })
+function wm.bind_drags() drag.bind("", true) end
+
+function wm.over_panel(screen, inside) drag.over_panel(screen, inside) end
 
 local function mapped_window(address)
     for _, window in ipairs(hl.get_windows()) do
@@ -953,7 +949,10 @@ hl.on("window.minimize", function(window, minimized)
 end)
 
 hl.timer(remember_layout, { timeout = 500, type = "repeat" })
-hl.timer(function() keep.tick(wm.backend) end, { timeout = 500, type = "repeat" })
+hl.timer(function()
+    if drag.holding() then keep.intend() end
+    keep.tick(wm.backend)
+end, { timeout = 500, type = "repeat" })
 
 function wm.interview_enter() interview.enter() end
 

@@ -45,6 +45,10 @@ Singleton {
         } catch (e) {}
     }
 
+    function overPanel(screen: string, inside: bool): void {
+        Hyprland.dispatch(`function() wm.over_panel("${screen}", ${inside}) end`);
+    }
+
     function chord(mods: string, key: string): string {
         const held = mods.split(" ").filter(m => m.length > 0);
         const shifted = held.includes("SHIFT");

@@ -332,10 +332,11 @@ let
 
   buttonLines = map (
     b: "  hl.bind(${luaStr "mouse:${toString b}"}, hl.dsp.no_op(), { non_consuming = true })"
-  ) (lib.range 272 276);
+  );
 
   pointerLines = lib.concatStringsSep "\n" (
-    buttonLines
+    [ "  wm.bind_drags()" ]
+    ++ buttonLines (lib.range 274 276)
     ++ lib.mapAttrsToList (
       input: dir: "  hl.bind(${luaStr input}, function() wm.scroll(${luaStr dir}) end)"
     ) wheel
@@ -383,7 +384,7 @@ let
       hl.bind("i", function() wm.leave_view("reset") end, { description = "back to apps" })
       hl.bind("SUPER+escape", function() wm.leave_view("reset") end, { description = "back to apps" })
       hl.bind("n", hl.dsp.exec_cmd("wallpaper-theme next"), { description = "next wallpaper" })
-    ${lib.concatStringsSep "\n" buttonLines}
+    ${lib.concatStringsSep "\n" (buttonLines (lib.range 272 276))}
       hl.bind("catchall", hl.dsp.no_op())
     end)
   '';

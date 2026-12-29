@@ -70,17 +70,4 @@ end
 
 function M.forget(address) M.filled[address] = nil end
 
-function M.at_cursor()
-    local cursor = hl.get_cursor_pos()
-    local found
-    for _, window in ipairs(hl.get_windows()) do
-        if window.visible and cursor.x >= window.at.x and cursor.x < window.at.x + window.size.x
-            and cursor.y >= window.at.y and cursor.y < window.at.y + window.size.y then
-            if window.fullscreen ~= 0 then return nil end
-            if window.floating then found = window end
-        end
-    end
-    return found
-end
-
 return M

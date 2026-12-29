@@ -85,6 +85,12 @@ function M.checkpoint()
     record(M.snapshot())
 end
 
+function M.commit(before)
+    if M.snapshot().key == before.key then return end
+    M.cursor = nil
+    record(before)
+end
+
 local function rename(old, new)
     for _, s in ipairs(M.stack) do
         for _, m in pairs(s.workspaces) do model.rename(m, old, new) end

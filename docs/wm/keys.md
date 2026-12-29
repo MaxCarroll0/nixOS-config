@@ -93,8 +93,12 @@ when the window is also focused.
 
 A focused floating window takes the same keys: `H/J/K/L` move it by a twentieth of the work area up
 to its edges, `-` / `=` and `S--` / `S-=` resize it about its centre with the same steps, `f` fills
-and restores it, `u` undoes. In any mode, `SUPER` with the left button drags a floating window and
-with the right button resizes it from the nearest corner; tiled windows ignore both.
+and restores it, `u` undoes.
+
+In NORMAL, dragging any window with the left button moves it and with the right button resizes it
+from the nearest corner; `SUPER` does the same from the apps. A tiled window dropped near the side
+of another becomes its own column there, and dropped on the middle joins that column. A press that
+does not move is still a click for the app, sent on release.
 
 The mouse wheel moves focus like hjkl in NORMAL, horizontally too, and an app's minimise
 button cuts its window. In the window map, `r`, `c` and `f` fill the row, column or screen and
