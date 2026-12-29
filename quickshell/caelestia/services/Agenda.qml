@@ -46,6 +46,7 @@ Singleton {
     readonly property string order: data?.order ?? "project"
     readonly property var panel: data?.panel ?? null
     readonly property bool old: data !== null && (!reachable || Date.now() / 1000 > data.ends)
+    readonly property date day: data?.date ? new Date(data.date + "T12:00") : new Date()
     readonly property string updated: data ? Qt.formatDateTime(new Date(data.time * 1000), "ddd d MMM, HH:mm") : ""
     readonly property bool busy: actor.running
 

@@ -114,8 +114,7 @@
             :known known
             :only (seq-remove (lambda (day) (assoc day known))
                               (delete-dups
-                               (append marked (and (not known) (not (liana-theme--parent-p))
-                                                   finished))))
+                               (append marked (and (not (liana-theme--parent-p)) finished))))
             :estimate (liana-theme--minutes (or (org-entry-get (point) org-effort-property) ""))))))
 
 (defun liana-theme--tasks-in (file)

@@ -111,7 +111,7 @@ Item {
             spacing: root.ch
 
             Mono {
-                text: `Day-agenda (W${root.week(new Date())}):`
+                text: `Day-agenda (W${root.week(Agenda.day)}):`
                 color: root.dim
             }
 
@@ -194,7 +194,7 @@ Item {
 
                 Mono {
                     Layout.bottomMargin: Tokens.spacing.small
-                    text: new Date().toLocaleDateString(Qt.locale(), "dddd   d MMMM yyyy")
+                    text: Agenda.day.toLocaleDateString(Qt.locale(), "dddd   d MMMM yyyy")
                     color: Colours.palette.m3primary
                     font: root.monoBold
                 }
