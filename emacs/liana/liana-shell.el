@@ -40,7 +40,7 @@
     (let ((groups (seq-group-by #'liana-agenda-group
                                (sort (liana-shell--keep-finished items) :key #'liana-agenda--rank))))
       (mapcan (lambda (group)
-                (if (member (car group) '("" "Blocked" "Someday" "Plain TODOs"))
+                (if (member (car group) '("" "Blocked" "Someday" "Loose tasks"))
                     (mapcar (lambda (item) (liana-shell--row item 0)) (cdr group))
                   (liana-shell--tree (cdr group))))
               (cons (or (assoc "" groups) '("")) (seq-remove (lambda (group) (equal "" (car group))) groups))))))
@@ -51,7 +51,7 @@
 (defun liana-shell--keep-finished (items)
   "ITEMS with those finished today beside what is still open in their project."
   (let ((kinds (mapcar (lambda (item) (cons (liana-shell--beside item) (plist-get item :kind)))
-                       (seq-filter (lambda (item) (member (plist-get item :kind) '("open" "active" "plain"))) items))))
+                       (seq-filter (lambda (item) (member (plist-get item :kind) '("open" "active" "loose"))) items))))
     (mapcar (lambda (item)
               (if-let* ((_ (equal '("today" "closed") (list (plist-get item :kind) (plist-get item :type))))
                         (_ (not (equal (liana-day) (plist-get item :scheduled))))
@@ -62,7 +62,7 @@
 
 (defun liana-shell--beside (item)
   "What ITEM stays with once it is finished."
-  (if (eq t (plist-get item :plain)) 'plain (plist-get item :category)))
+  (if (eq t (plist-get item :loose)) 'loose (plist-get item :category)))
 
 (defun liana-shell--place (item)
   (list (plist-get item :file) (plist-get item :pos)))

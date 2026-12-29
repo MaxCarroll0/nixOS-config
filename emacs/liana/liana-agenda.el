@@ -35,7 +35,7 @@
   "Tag of projects that are not being worked on.")
 
 (defun liana-agenda--projects (categories)
-  (seq-uniq (remove liana-loose categories)))
+  (seq-uniq (remove liana-unassigned categories)))
 
 (defun liana-agenda--clocks ()
   "Clocked time on the heading at point, as (DAY . MINUTES)."
@@ -78,8 +78,8 @@
       (liana-agenda--place note))))
 
 (defun liana-agenda-label ()
-  "Name of what the task at point is listed under, or the file of a plain TODO."
-  (or (if (org-id-get) (plist-get (liana-agenda--whole) :title) (liana-agenda--file-title)) liana-loose))
+  "Name of what the task at point is listed under, or the file of a loose task."
+  (or (if (org-id-get) (plist-get (liana-agenda--whole) :title) (liana-agenda--file-title)) liana-unassigned))
 
 (defun liana-agenda--file-title ()
   (cadar (org-collect-keywords '("TITLE"))))
@@ -101,10 +101,10 @@
               :title (org-link-display-format (org-get-heading t t t t))
               :todo (if (equal "repeated" type) "DONE" (or (org-get-todo-state) ""))
               :done (if (or (org-entry-is-done-p) (equal "repeated" type)) t :false)
-              :plain (if (org-id-get) :false t)
+              :loose (if (org-id-get) :false t)
               :file_title (or (liana-agenda--file-title) "")
               :kind (cond ((not (string-prefix-p "todo" type)) "today")
-                          ((not (org-id-get)) "plain")
+                          ((not (org-id-get)) "loose")
                           (blocker "blocked")
                           ((member liana-agenda-someday-tag tags) "someday")
                           (t "open"))
@@ -112,7 +112,7 @@
               :worked (liana-agenda--worked-today)
               :theme (liana-theme-of tags)
               :type type
-              :category (or (plist-get whole :title) liana-loose)
+              :category (or (plist-get whole :title) liana-unassigned)
               :project whole
               :above (vconcat (mapcar #'vulpea-note-id (liana-part-above)))
               :parts (cdr parts)
@@ -178,13 +178,13 @@
   (pcase (plist-get item :kind)
     ("today" "")
     ("blocked" "Blocked")
-    ("plain" "Plain TODOs")
+    ("loose" "Loose tasks")
     ((and "someday" (guard (not (equal "project" liana-agenda-order)))) "Someday")
     ((guard (liana-agenda-sorted-p)) (concat "By " liana-agenda-order))
     ((guard (equal "theme" liana-agenda-order))
      (let ((theme (plist-get item :theme))) (if (string-empty-p theme) "No theme" theme)))
     ("someday" "Someday")
-    (_ (if (equal liana-loose (plist-get item :category)) "Loose tasks"
+    (_ (if (equal liana-unassigned (plist-get item :category)) "No project"
          (plist-get item :category)))))
 
 (defun liana-agenda--rank (item)
@@ -192,10 +192,10 @@
   (pcase (plist-get item :kind)
     ("today" (list 0 (plist-get item :file) (plist-get item :pos)))
     ("active" (list 3 (plist-get item :category)))
-    ("open" (list (if (equal liana-loose (plist-get item :category)) 5 4)
+    ("open" (list (if (equal liana-unassigned (plist-get item :category)) 5 4)
                   (plist-get item :category)))
     ("blocked" (list 6 ""))
-    ("plain" (list 8 ""))
+    ("loose" (list 8 ""))
     (_ (list 7 ""))))
 
 (defun liana-agenda-arrange (items)
@@ -204,7 +204,7 @@
     (sort items :key (lambda (item)
                        (if (equal "today" (plist-get item :kind))
                            (append (list 0 0 "") (liana-agenda--sort-key item))
-                         (append (list 1 (pcase (plist-get item :kind) ("blocked" 1) ("someday" 2) ("plain" 3) (_ 0))
+                         (append (list 1 (pcase (plist-get item :kind) ("blocked" 1) ("someday" 2) ("loose" 3) (_ 0))
                                        (if (liana-agenda-sorted-p) ""
                                              (let ((theme (plist-get item :theme)))
                                                (if (string-empty-p theme) "~" theme))))
@@ -471,11 +471,11 @@ PLACE holds the arguments of `liana-agenda--goto'."
   (pcase liana-agenda-order
     ("project" (liana-agenda--project-groups))
     ("theme" `((:name "Blocked" :pred liana-agenda--waiting-p :order 8)
-               (:name "Plain TODOs" :pred liana-agenda--plain-p :order 10)
+               (:name "Loose tasks" :pred liana-agenda--loose-p :order 10)
                (:name "Someday" :pred liana-agenda--someday-p :order 9)
                (:auto-map liana-agenda--theme-group)))
     (_ `((:name "Blocked" :pred liana-agenda--waiting-p :order 8)
-         (:name "Plain TODOs" :pred liana-agenda--plain-p :order 10)
+         (:name "Loose tasks" :pred liana-agenda--loose-p :order 10)
          (:name "Someday" :pred liana-agenda--someday-p :order 9)
          (:name ,(concat "By " liana-agenda-order) :anything t)))))
 
@@ -488,14 +488,14 @@ PLACE holds the arguments of `liana-agenda--goto'."
       (goto-char (point-min))
       (while (not (eobp))
         (when-let* ((marker (get-text-property (point) 'org-hd-marker)))
-          (unless (liana-agenda--plain-p (buffer-substring (point) (1+ (point))))
+          (unless (liana-agenda--loose-p (buffer-substring (point) (1+ (point))))
             (push (org-with-point-at marker (liana-agenda-label)) today)))
         (forward-line 1)))
     (setq liana-agenda--active (liana-agenda--projects today)))
   `((:name "Blocked" :pred liana-agenda--waiting-p :order 5)
     (:name "Someday" :pred liana-agenda--someday-p :order 6)
-    (:name "Plain TODOs" :pred liana-agenda--plain-p :order 7)
-    (:name "Loose tasks" :pred liana-agenda--loose-p :order 4)
+    (:name "Loose tasks" :pred liana-agenda--loose-p :order 7)
+    (:name "No project" :pred liana-agenda--unassigned-p :order 4)
     (:auto-map liana-agenda--active-project :order 2)
     (:auto-map liana-agenda--project :order 3)))
 
@@ -503,12 +503,12 @@ PLACE holds the arguments of `liana-agenda--goto'."
   (org-with-point-at (get-text-property 0 'org-hd-marker entry)
     (member liana-agenda-someday-tag (liana-part-tags))))
 
-(defun liana-agenda--plain-p (entry)
-  "Whether ENTRY is a TODO that is no note."
+(defun liana-agenda--loose-p (entry)
+  "Whether ENTRY is a loose task: a TODO that is no note."
   (null (org-id-get (get-text-property 0 'org-hd-marker entry))))
 
-(defun liana-agenda--loose-p (entry)
-  (org-with-point-at (get-text-property 0 'org-hd-marker entry) (equal liana-loose (liana-agenda-label))))
+(defun liana-agenda--unassigned-p (entry)
+  (org-with-point-at (get-text-property 0 'org-hd-marker entry) (equal liana-unassigned (liana-agenda-label))))
 
 (defun liana-agenda--project (_item)
   (liana-agenda-label))
@@ -529,7 +529,7 @@ PLACE holds the arguments of `liana-agenda--goto'."
         (when (let ((name (string-trim (buffer-substring-no-properties (point) (pos-eol)))))
                 (if (equal "project" liana-agenda-order)
                     (not (member name liana-agenda--active))
-                  (member name '("Blocked" "Someday" "Plain TODOs"))))
+                  (member name '("Blocked" "Someday" "Loose tasks"))))
           (outline-hide-subtree))
         (goto-char (pos-eol))))))
 

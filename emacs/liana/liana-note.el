@@ -489,7 +489,7 @@ Machine-written notes form their own group, last."
        (not (file-in-directory-p buffer-file-name (liana-daily-directory)))
        (not (file-equal-p buffer-file-name (liana-tasks-file)))))
 
-(defconst liana-loose "Tasks"
+(defconst liana-unassigned "Tasks"
   "Category of the tasks that belong to no project.")
 
 (defun liana--note-buffer-setup ()

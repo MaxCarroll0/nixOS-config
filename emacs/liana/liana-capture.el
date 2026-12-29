@@ -225,7 +225,7 @@ Next to a task, or in one, it is a task too.  Any other heading stays a mere sec
   (liana--show-embedded))
 
 (defun liana-note-here ()
-  "Make the plain heading at point a note where it stands, a task if it is a TODO."
+  "Make the loose task or plain heading at point a note where it stands."
   (interactive)
   (org-back-to-heading t)
   (when (org-id-get) (user-error "This is a note already"))

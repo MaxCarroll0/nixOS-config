@@ -48,7 +48,7 @@
 (defun liana-panel--about (item)
   "ITEM's title, with its project."
   (let ((category (plist-get item :category)))
-    (if (member category (list liana-loose "" (plist-get item :title))) (plist-get item :title)
+    (if (member category (list liana-unassigned "" (plist-get item :title))) (plist-get item :title)
       (format "%s: %s" category (plist-get item :title)))))
 
 (defun liana-panel--offer-task (candidate)

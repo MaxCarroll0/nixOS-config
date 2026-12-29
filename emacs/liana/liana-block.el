@@ -5,38 +5,33 @@
 (require 'org-edna)
 (require 'transient)
 (require 'liana-note)
-(require 'liana-part)
 
 (declare-function liana-add-heading "liana-capture")
 (declare-function liana-agenda-items "liana-agenda")
+(declare-function liana-agenda-files "liana-agenda")
 (declare-function liana-agenda--goto "liana-agenda")
 (declare-function org-agenda-todo "org-agenda")
 (declare-function org-agenda-redo "org-agenda")
 
 ;;; Being blocked
 
-(defun liana-block--open-p ()
-  "Whether the task or note at point is unfinished.
-A note is while one of its tasks is, or always when it has none."
-  (if (and (not (org-before-first-heading-p)) (org-get-todo-state)) (not (org-entry-is-done-p))
-    (pcase-let ((`(,open . ,all) (liana-part-count (org-id-get))))
-      (when (org-before-first-heading-p)
-        (org-map-entries (lambda ()
-                           (when (and (org-get-todo-state) (not (org-id-get)))
-                             (setq all (1+ all))
-                             (unless (org-entry-is-done-p) (setq open (1+ open)))))))
-      (or (zerop all) (> open 0)))))
-
 (defun org-edna-condition/liana-open? (neg)
-  "Block while a target, a task or a whole note, is unfinished, or with NEG finished."
-  (let ((open (liana-block--open-p)))
-    (when (if neg (not open) open)
-      (or (and (not (org-before-first-heading-p)) (org-get-heading t t t t)) (buffer-name)))))
+  "Block while a target task is unfinished, or with NEG finished."
+  (let ((open (and (org-get-todo-state) (not (org-entry-is-done-p)))))
+    (when (if neg (not open) open) (org-get-heading t t t t))))
+
+(defun org-edna-finder/liana-loose (key)
+  "Find the loose task with KEY as its CUSTOM_ID, in whatever file it is."
+  (when-let* ((file (car (liana-agenda-files (format "^[ \t]*:CUSTOM_ID:[ \t]+%s[ \t]*$" (regexp-quote key))))))
+    (with-current-buffer (liana-buffer file)
+      (org-with-wide-buffer
+       (when-let* ((place (org-find-property "CUSTOM_ID" key))) (list (copy-marker place)))))))
 
 (defun liana-block--target ()
-  "ID of what the task at point was told to wait for."
+  "Where the task is that the one at point was told to wait for."
   (let ((blocker (or (org-entry-get (point) "BLOCKER") "")))
-    (when (string-match "ids(\"?\\(?:id:\\)?\\([^\") ]+\\)" blocker) (match-string 1 blocker))))
+    (cond ((string-match "ids(\"?\\(?:id:\\)?\\([^\") ]+\\)" blocker) (org-id-find (match-string 1 blocker) 'marker))
+          ((string-match "liana-loose(\"\\([^\"]+\\)\")" blocker) (car (org-edna-finder/liana-loose (match-string 1 blocker)))))))
 
 (defun liana-waits-for ()
   "Title of what the task at point still waits for, or nil when it is free."
@@ -44,52 +39,60 @@ A note is while one of its tasks is, or always when it has none."
              (org-get-todo-state)
              (not (org-entry-is-done-p))
              (let ((org-blocker-hook '(org-edna-blocker-function))) (org-entry-blocked-p)))
-    (let ((note (when-let* ((id (liana-block--target))) (vulpea-db-get-by-id id))))
-      (if note (vulpea-note-title note) "another task"))))
+    (if-let* ((target (liana-block--target)))
+        (org-with-point-at target (org-link-display-format (org-get-heading t t t t)))
+      "another task")))
 
 ;;; Choosing what to wait for
 
 (defun liana-block--candidates ()
-  "Open tasks and notes to wait for, as (LABEL . TASK-OR-NOTE)."
-  (let ((title (org-get-heading t t t t)))
-    (append
-     (delq nil (mapcar (lambda (item)
-                         (unless (or (eq t (plist-get item :done)) (equal title (plist-get item :title)))
-                           (cons (format "%s  (task, %s)" (plist-get item :title) (plist-get item :category)) item)))
-                       (liana-agenda-items)))
-     (mapcar (lambda (note) (cons (format "%s  (note)" (vulpea-note-title note)) note))
-             (vulpea-db-query (lambda (note) (and (equal 0 (vulpea-note-level note)) (liana-visible-p note))))))))
+  "Open tasks to wait for, as (LABEL . TASK)."
+  (let ((file buffer-file-name) (title (org-get-heading t t t t)))
+    (delq nil (mapcar (lambda (item)
+                        (unless (or (eq t (plist-get item :done)) (equal "" (plist-get item :todo))
+                                    (and (equal file (plist-get item :file)) (equal title (plist-get item :title))))
+                          (cons (format "%s  (%s)" (plist-get item :title)
+                                        (if (eq t (plist-get item :loose)) (concat "loose, " (plist-get item :file_title))
+                                          (plist-get item :category)))
+                                item)))
+                      (liana-agenda-items)))))
 
-(defun liana-block--task-id (item)
-  "ID of the task ITEM, given one when it has none."
+(defun liana-block--place (item)
+  "Where the task ITEM is."
   (save-current-buffer
-    (save-window-excursion
+    (save-excursion
       (liana-agenda--goto (plist-get item :id) (plist-get item :file) (plist-get item :title) (plist-get item :pos))
-      (org-with-wide-buffer
-       (or (org-id-get)
-           (prog1 (org-id-get-create)
-             (save-buffer)
-             (vulpea-db-update-file buffer-file-name)))))))
+      (point-marker))))
 
 (defun liana-block--read ()
-  "Ask what to wait for and return its ID, making a task of a new name."
+  "Ask what to wait for and return where it is, making a task of a new name."
   (let* ((candidates (save-excursion (liana-block--candidates)))
-         (choice (string-trim (completing-read "waits for (a task, a note, or a new task): " candidates)))
+         (choice (string-trim (completing-read "waits for (a task, or the name of a new one): " candidates)))
          (found (cdr (assoc choice candidates))))
     (cond ((string-empty-p choice) (user-error "Nothing to wait for"))
-          ((vulpea-note-p found) (vulpea-note-id found))
-          (found (liana-block--task-id found))
-          (t (liana-add-heading choice "task")))))
+          (found (liana-block--place found))
+          (t (org-id-find (liana-add-heading choice "task") 'marker)))))
 
-(defun liana-block--set (id)
-  "Make the task at point wait for the task or note ID."
+(defun liana-block--finder ()
+  "How a blocked task finds the one at point, which stays loose if it is."
+  (if-let* ((id (org-id-get))) (format "ids(\"id:%s\")" id)
+    (format "liana-loose(\"%s\")"
+            (or (org-entry-get (point) "CUSTOM_ID")
+                (let ((key (org-id-new)) (unsaved (buffer-modified-p)))
+                  (org-entry-put (point) "CUSTOM_ID" key)
+                  (unless unsaved (save-buffer))
+                  key)))))
+
+(defun liana-block--set (target)
+  "Make the task at point wait for the task at TARGET, a marker or an ID."
   (org-back-to-heading t)
-  (let ((mine (org-entry-get (point) "ID"))
-        (marker (or (org-id-find id 'marker) (user-error "Not found: %s" id))))
-    (when (or (equal id mine)
-              (and mine (org-with-point-at marker (equal mine (liana-block--target)))))
-      (user-error "These two would wait for each other"))
-    (org-entry-put (point) "BLOCKER" (format "ids(\"id:%s\") liana-open?" id))
+  (let ((here (point-marker))
+        (target (if (markerp target) target (or (org-id-find target 'marker) (user-error "Not found: %s" target)))))
+    (org-with-point-at target
+      (unless (and (not (org-before-first-heading-p)) (org-get-todo-state)) (user-error "Only a task can be waited for"))
+      (when (or (equal here target) (equal here (liana-block--target)))
+        (user-error "These two would wait for each other")))
+    (org-entry-put (point) "BLOCKER" (concat (org-with-point-at target (liana-block--finder)) " liana-open?"))
     (unless (org-get-todo-state) (org-todo "TODO"))
     (message "Blocked until \"%s\" is done" (liana-waits-for))))
 
@@ -120,7 +123,7 @@ A note is while one of its tasks is, or always when it has none."
 (defun liana-todo-none () "Make this no task." (interactive) (liana-todo--set 'none))
 
 (defun liana-block ()
-  "Make this task wait for another task or a note, new or old."
+  "Make this task wait for another task, new or old."
   (interactive)
   (liana-block--in-task
     (org-back-to-heading t)

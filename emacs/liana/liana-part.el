@@ -163,7 +163,7 @@
 
 (defun liana-part-tags ()
   "Tags of the entry at point, those of what it is part of first.
-A plain TODO, which is no note, has only its own."
+A loose task, which is no note, has only its own."
   (if (null (org-id-get)) (mapcar #'substring-no-properties (org-get-tags nil t))
     (liana-part--all-tags)))
 

@@ -752,7 +752,7 @@ Item {
         readonly property bool done: Agenda.shownDone(modelData)
         readonly property bool due: Agenda.isDue(modelData)
 
-        category: modelData.plain ? modelData.file_title : modelData.category
+        category: modelData.loose ? modelData.file_title : modelData.category
         opacity: done ? 0.5 : 1
 
         HoverHandler {

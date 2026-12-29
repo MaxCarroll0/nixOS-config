@@ -132,7 +132,7 @@
     (sort (delq nil
                 (mapcar (lambda (item)
                           (when (and (liana-plan--open-p item) (not (liana-plan--planned-p item))
-                                     (not (eq t (plist-get item :plain)))
+                                     (not (eq t (plist-get item :loose)))
                                      (= (plist-get item :parts) (plist-get item :finished))
                                      (not (equal "someday" (plist-get item :kind))))
                             (when-let* ((scored (liana-plan--score item decisions work idle)))
@@ -294,7 +294,7 @@
                  (liana-task-files))))
 
 (cl-defun liana-plan-new (title &key effort theme project)
-  "Add the task TITLE to PROJECT, or to the loose tasks, and do it today."
+  "Add the task TITLE to PROJECT, or to the task list, and do it today."
   (let* ((file (or (liana-plan--project-file project) (liana-tasks-file)))
          (buffer (liana-buffer file))
          (unsaved (buffer-modified-p buffer))
