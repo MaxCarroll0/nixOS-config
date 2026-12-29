@@ -134,7 +134,7 @@ Singleton {
     }
 
     function tick(item: var): void {
-        if (Date.now() - changed < 400)
+        if (Date.now() - changed < 1000)
             return;
         act({
             do: "tick",
@@ -235,7 +235,7 @@ Singleton {
                 if (next.greeted > last)
                     root.greeting = true;
                 root.greeted = next.greeted ?? 0;
-                const rows = d => (d?.items ?? []).map(i => i.file + i.title + i.group).join();
+                const rows = d => (d?.items ?? []).map(i => i.file + i.title + i.group + i.time).join();
                 if (rows(next) !== rows(root.data))
                     root.changed = Date.now();
                 root.data = next;
