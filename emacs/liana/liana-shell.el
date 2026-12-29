@@ -65,8 +65,11 @@
     t))
 
 (defun liana-shell-refresh-soon (&rest _)
+  "Refresh once nothing has been typed for a second."
   (unless (timerp liana-shell--timer)
-    (setq liana-shell--timer (run-with-timer 1 nil #'liana-shell-refresh))))
+    (setq liana-shell--timer
+          (run-with-idle-timer (time-add (or (current-idle-time) 0) 1) nil
+                               #'liana-shell-refresh))))
 
 (defun liana-shell-open ()
   "The shell opened the agenda: refresh it now and fetch new notes."
@@ -81,13 +84,14 @@
 (defun liana-shell-act (encoded)
   "Do the action ENCODED, base64 JSON, and return what the shell should say."
   (let* ((action (liana-shell--decode encoded))
-         (id (or (plist-get action :id) "")))
+         (id (or (plist-get action :id) ""))
+         (file (plist-get action :file))
+         (title (plist-get action :title))
+         (pos (plist-get action :pos)))
     (pcase (plist-get action :do)
-      ("tick" (liana-agenda-tick id (plist-get action :file) (plist-get action :title))
-       (liana-shell-refresh) "")
-      ("defer" (liana-agenda-defer id (plist-get action :file) (plist-get action :title))
-       (liana-shell-refresh) "")
-      ("visit" (liana-agenda-visit id (plist-get action :file) (plist-get action :title)))
+      ("tick" (prog1 (liana-agenda-tick id file title pos) (liana-shell-refresh)))
+      ("defer" (prog1 (liana-agenda-defer id file title nil pos) (liana-shell-refresh)))
+      ("visit" (liana-agenda-visit id file title pos))
       ("button" (liana-shell--said (nth 2 (assoc id liana-shell-buttons))))
       ("skill" (liana-shell--said (nth 2 (assoc id liana-shell-buttons)) 'skill))
       ("sort" (liana-shell--said #'liana-agenda-sort id))

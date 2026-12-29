@@ -458,6 +458,7 @@ Machine-written notes form their own group, last."
 (defun liana--note-buffer-setup ()
   (when (liana-note-file-p)
     (visual-line-mode 1)
+    (unless org-category (setq-local org-category (cadar (org-collect-keywords '("TITLE")))))
     (add-hook 'after-save-hook #'liana-atomicity-lint nil t)
     (add-hook 'after-save-hook #'liana-literature-nudge nil t)))
 

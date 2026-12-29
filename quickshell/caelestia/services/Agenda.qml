@@ -45,7 +45,8 @@ Singleton {
             do: "visit",
             id: item.id,
             file: item.file,
-            title: item.title
+            title: item.title,
+            pos: item.pos
         });
     }
 
@@ -54,7 +55,8 @@ Singleton {
             do: "tick",
             id: item.id,
             file: item.file,
-            title: item.title
+            title: item.title,
+            pos: item.pos
         });
     }
 
@@ -63,7 +65,8 @@ Singleton {
             do: "defer",
             id: item.id,
             file: item.file,
-            title: item.title
+            title: item.title,
+            pos: item.pos
         });
     }
 

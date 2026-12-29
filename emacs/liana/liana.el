@@ -16,7 +16,7 @@
   "Start indexing, capture, sync and the desktop shell's data."
   (liana-note-setup)
   (liana-capture-setup)
-  (setq org-agenda-files (list (liana-tasks-file) (liana-daily-directory)))
+  (liana-agenda-setup)
   (unless noninteractive
     (liana-sync-setup)
     (liana-explore-setup)
