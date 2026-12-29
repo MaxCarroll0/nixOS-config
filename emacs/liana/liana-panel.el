@@ -8,7 +8,7 @@
 (require 'liana-skill)
 
 (cl-defstruct liana-panel
-  id title empty acts items skill input named run asked)
+  id title empty acts items skill input named run asked (day (liana-day)))
 
 (cl-defstruct liana-offer
   ref text reason claude acts task note new effort theme project)
@@ -437,7 +437,7 @@ Return what to say, or \"focus:BUFFER\" to go to an Emacs window."
 
 (defun liana-panel-data ()
   "The panel as the desktop shell shows it."
-  (if (null liana-panel-shown) :null
+  (if (or (null liana-panel-shown) (string< (liana-panel-day liana-panel-shown) (liana-day))) :null
     (let* ((panel liana-panel-shown)
            (run (liana-panel-run panel))
            (labels (lambda (acts) (vconcat (mapcar (lambda (act) (list :id (car act) :label (cadr act))) acts)))))
