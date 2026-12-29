@@ -11,11 +11,10 @@ GridLayout {
     required property string today
     property string selected
     property var describe: key => null
-    property bool heated: true
     property Component marks
     property var format: seconds => Practice.hours(seconds)
     property var strength: seconds => Math.min(1, 0.2 + seconds / 9000)
-    property real cellHeight: heated ? 54 : 68
+    property real cellHeight: 54
     signal picked(key: string)
 
     readonly property var cells: {
@@ -37,13 +36,13 @@ GridLayout {
     }
 
     function heat(seconds: real): color {
-        if (seconds <= 0 || !heated)
+        if (seconds <= 0)
             return "transparent";
         return Qt.alpha(Colours.palette.m3primary, strength(seconds));
     }
 
     function onHeat(seconds: real, rest: color): color {
-        return heated && strength(seconds) > 0.6 ? Colours.palette.m3onPrimary : rest;
+        return strength(seconds) > 0.6 ? Colours.palette.m3onPrimary : rest;
     }
 
     columns: 7

@@ -18,6 +18,7 @@ Item {
     readonly property var gridHours: [8, 10, 12, 14, 16, 18, 20]
     readonly property var timed: Agenda.today.filter(i => i.time !== "")
     readonly property var untimed: Agenda.today.filter(i => i.time === "")
+    readonly property real step: ch * 3
     readonly property var grid: {
         if (timed.length === 0)
             return [];
@@ -40,13 +41,7 @@ Item {
         return 1 + Math.round(((d - first) / 86400000 - 3 + (first.getDay() + 6) % 7) / 7);
     }
 
-    function keywordColour(todo: string): color {
-        if (todo === "DONE" || todo === "CANCELLED")
-            return Colours.palette.m3secondary;
-        return Colours.palette.m3error;
-    }
-
-    implicitWidth: 940
+    implicitWidth: 950
     implicitHeight: tallest
 
     readonly property real needed: (showThemes ? themesView.implicitHeight + Tokens.spacing.small : agendaView.implicitHeight) + layout.implicitHeight + Tokens.padding.medium * 2
@@ -88,8 +83,6 @@ Item {
         anchors.right: parent.right
         anchors.top: layout.bottom
         anchors.topMargin: Tokens.spacing.small
-        anchors.leftMargin: Tokens.padding.medium
-        anchors.rightMargin: Tokens.padding.medium
         sourceComponent: ThemesView {}
     }
 
@@ -250,25 +243,20 @@ Item {
                         spacing: 0
 
                         Heading {
-                            text: `${group.folded ? "▸" : "▾"} ${group.modelData.name} (${group.modelData.items.length})`
-
-                            MouseArea {
-                                anchors.fill: parent
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: Agenda.fold(group.modelData)
-                            }
+                            entry: group.modelData
+                            folded: group.folded
                         }
 
                         Repeater {
                             model: group.folded ? [] : group.modelData.items
 
                             Task {
-                                grouped: Agenda.order === "project" && !["Blocked", "Someday"].includes(group.modelData.name)
+                                grouped: group.modelData.project !== null
+                                indent: root.step
                             }
                         }
                     }
                 }
-
             }
         }
 
@@ -489,21 +477,74 @@ Item {
         }
     }
 
-    component Heading: Item {
-        id: heading
+    component Cell: Item {
+        id: cell
 
-        property alias text: label.text
+        property alias icon: symbol.text
+        property alias color: symbol.color
+        readonly property bool hovered: area.containsMouse
 
-        Layout.fillWidth: true
-        implicitHeight: label.implicitHeight + Tokens.padding.medium
+        signal clicked
 
-        Mono {
-            id: label
+        Layout.fillHeight: true
+        implicitWidth: root.step
+        implicitHeight: symbol.implicitHeight
+
+        MaterialIcon {
+            id: symbol
 
             anchors.left: parent.left
-            anchors.bottom: parent.bottom
+            anchors.verticalCenter: parent.verticalCenter
+            color: cell.hovered ? Colours.palette.m3primary : root.dim
+        }
+
+        MouseArea {
+            id: area
+
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: cell.clicked()
+        }
+    }
+
+    component Heading: Line {
+        id: heading
+
+        required property var entry
+        required property bool folded
+
+        Layout.topMargin: Tokens.spacing.medium
+        grouped: true
+        lit: headingHover.hovered
+
+        HoverHandler {
+            id: headingHover
+        }
+
+        Cell {
+            icon: heading.folded ? "chevron_right" : "expand_more"
+            color: Colours.palette.m3primary
+            onClicked: Agenda.fold(heading.entry)
+        }
+
+        Link {
+            Layout.fillWidth: true
+            text: heading.entry.name
             color: Colours.palette.m3primary
             font: root.monoBold
+            elide: Text.ElideRight
+            onClicked: {
+                if (heading.entry.project)
+                    Agenda.visit(heading.entry.project);
+                else
+                    Agenda.fold(heading.entry);
+            }
+        }
+
+        Mono {
+            text: heading.entry.done > 0 ? `${heading.entry.done} of ${heading.entry.items.length} done` : `${heading.entry.items.length}`
+            color: root.dim
         }
     }
 
@@ -513,10 +554,11 @@ Item {
         property string category
         property bool grouped
         property bool lit
+        property real indent
         default property alias content: row.data
 
         Layout.fillWidth: true
-        implicitHeight: row.implicitHeight + 6
+        implicitHeight: row.implicitHeight + 8
         radius: Tokens.rounding.small / 2
         color: lit ? Colours.palette.m3surfaceContainerHighest : "transparent"
 
@@ -525,15 +567,15 @@ Item {
 
             anchors.left: parent.left
             anchors.right: parent.right
-            anchors.verticalCenter: parent.verticalCenter
-            anchors.leftMargin: root.ch * 2
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
+            anchors.leftMargin: root.ch + line.indent
             anchors.rightMargin: root.ch
             spacing: root.ch
 
             Mono {
                 visible: !line.grouped
                 Layout.preferredWidth: root.ch * 11
-                Layout.alignment: Qt.AlignTop
                 text: line.category ? `${line.category}:` : ""
                 color: root.dim
                 elide: Text.ElideRight
@@ -571,29 +613,47 @@ Item {
 
         required property var modelData
         readonly property bool blocked: (modelData.blocker ?? "") !== ""
-        readonly property bool due: !modelData.done && modelData.type.includes("deadline") && !modelData.type.startsWith("upcoming")
+        readonly property bool done: Agenda.shownDone(modelData)
+        readonly property bool due: !done && modelData.type.includes("deadline") && !modelData.type.startsWith("upcoming")
+        readonly property var notes: [
+            {
+                text: modelData.worked === "" ? "" : modelData.worked === "0:00" ? "worked on" : `worked ${modelData.worked}`,
+                colour: Colours.palette.m3secondary
+            },
+            {
+                text: grouped ? modelData.extra : "",
+                colour: due ? Colours.palette.m3error : root.dim
+            },
+            {
+                text: modelData.effort,
+                colour: root.dim
+            },
+            {
+                text: modelData.tags.length > 0 ? `:${modelData.tags.join(":")}:` : "",
+                colour: Colours.palette.m3tertiary
+            }
+        ].filter(n => n.text !== "")
 
         category: modelData.category
         lit: hover.hovered
-        opacity: modelData.done ? 0.5 : 1
+        opacity: done ? 0.5 : 1
 
         HoverHandler {
             id: hover
         }
 
         Mono {
-            visible: !task.grouped || text !== ""
+            visible: !task.grouped
             Layout.preferredWidth: root.ch * 12
             text: task.modelData.time || task.modelData.extra
             color: task.due ? Colours.palette.m3error : Colours.palette.m3onSurfaceVariant
             elide: Text.ElideRight
         }
 
-        Link {
-            visible: task.modelData.todo !== ""
-            text: task.blocked ? "TODO (blocked)" : task.modelData.todo
-            color: task.blocked ? root.dim : root.keywordColour(task.modelData.todo)
-            font: root.monoBold
+        Cell {
+            enabled: task.modelData.todo !== "" && !task.blocked
+            icon: task.modelData.todo === "" ? "event" : task.blocked ? "lock" : task.done ? "check_box" : "check_box_outline_blank"
+            color: hovered && enabled ? Colours.palette.m3primary : task.blocked || task.modelData.todo === "" ? root.dim : task.due ? Colours.palette.m3error : Colours.palette.m3onSurfaceVariant
             onClicked: Agenda.tick(task.modelData)
         }
 
@@ -605,40 +665,47 @@ Item {
 
         Link {
             Layout.fillWidth: true
-            text: task.blocked ? `${task.modelData.title}  (by ${task.modelData.blocker})` : task.modelData.title
-            color: hovered ? Colours.palette.m3primary : task.due ? Colours.palette.m3error : Colours.palette.m3onSurface
+            Layout.fillHeight: true
+            verticalAlignment: Text.AlignVCenter
+            text: task.blocked ? `${task.modelData.title}  (blocked by ${task.modelData.blocker})` : task.modelData.title
+            color: hovered ? Colours.palette.m3primary : task.blocked ? root.dim : task.due ? Colours.palette.m3error : Colours.palette.m3onSurface
             elide: Text.ElideRight
             onClicked: Agenda.visit(task.modelData)
         }
 
-        Link {
-            visible: hover.hovered && task.modelData.todo !== "" && !task.blocked
-            text: task.modelData.done ? "[reopen]" : "[done]"
-            onClicked: Agenda.tick(task.modelData)
-        }
+        Item {
+            readonly property bool offers: hover.hovered && task.modelData.todo !== "" && !task.done
 
-        Link {
-            visible: hover.hovered && task.modelData.todo !== "" && !task.modelData.done
-            text: "[tomorrow]"
-            onClicked: Agenda.defer(task.modelData)
-        }
+            implicitWidth: Math.max(notes.implicitWidth, tomorrow.implicitWidth)
+            implicitHeight: tomorrow.implicitHeight
 
-        Mono {
-            visible: task.modelData.worked !== ""
-            text: task.modelData.worked === "0:00" ? "worked on" : `worked ${task.modelData.worked}`
-            color: Colours.palette.m3secondary
-        }
+            Row {
+                id: notes
 
-        Mono {
-            visible: !hover.hovered && task.modelData.effort !== ""
-            text: task.modelData.effort
-            color: root.dim
-        }
+                anchors.right: parent.right
+                spacing: root.ch
+                visible: !parent.offers
 
-        Mono {
-            visible: !hover.hovered && task.modelData.tags.length > 0
-            text: `:${task.modelData.tags.join(":")}:`
-            color: Colours.palette.m3tertiary
+                Repeater {
+                    model: task.notes
+
+                    Mono {
+                        required property var modelData
+
+                        text: modelData.text
+                        color: modelData.colour
+                    }
+                }
+            }
+
+            Link {
+                id: tomorrow
+
+                anchors.right: parent.right
+                visible: parent.offers
+                text: "[tomorrow]"
+                onClicked: Agenda.defer(task.modelData)
+            }
         }
     }
 }

@@ -24,7 +24,7 @@ Singleton {
     readonly property bool canGreet: greeting && !locked && !fullscreen
 
     readonly property var items: data?.items ?? []
-    readonly property var today: items.filter(i => i.kind === "today")
+    readonly property var today: items.filter(i => i.kind === "today" && !kept(i))
     readonly property var groups: {
         const found = [];
         for (const item of items) {
@@ -33,13 +33,24 @@ Singleton {
             if (found.length === 0 || found[found.length - 1].name !== item.group)
                 found.push({
                     name: item.group,
-                    working: (order !== "project" && !["someday", "blocked"].includes(item.kind)) || item.kind === "active",
+                    project: byProject && !["someday", "blocked"].includes(item.kind) ? item.project : null,
+                    working: (!byProject && !["someday", "blocked"].includes(item.kind)) || item.kind === "active",
+                    done: 0,
                     items: []
                 });
             found[found.length - 1].items.push(item);
         }
+        for (const group of found) {
+            const finished = items.filter(i => kept(i) && samePlace(i.project, group.project));
+            group.done = finished.length;
+            if (finished.length > 0)
+                group.items = [...group.items, ...finished].sort((a, b) => a.pos - b.pos);
+        }
         return found;
     }
+    readonly property bool byProject: order === "project"
+    property var pending: ({})
+    property var queue: []
     property var folds: ({})
     readonly property var buttons: data?.buttons ?? []
     readonly property var sorts: data?.sorts ?? []
@@ -114,9 +125,32 @@ Singleton {
         });
     }
 
+    function rows(): string {
+        return [today.map(i => name(i) + i.time), ...groups.map(g => [g.name, ...g.items.map(name)])].join();
+    }
+
+    function samePlace(a: var, b: var): bool {
+        return !!a && !!b && a.file === b.file && a.pos === b.pos;
+    }
+
+    function kept(item: var): bool {
+        return byProject && item.kind === "today" && item.type === "closed" && item.scheduled !== data.date && items.some(i => ["active", "open"].includes(i.kind) && samePlace(i.project, item.project));
+    }
+
+    function name(item: var): string {
+        return item.id || `${item.file}/${item.title}`;
+    }
+
+    function shownDone(item: var): bool {
+        return pending[name(item)] ?? item.done;
+    }
+
     function act(action: var): void {
-        if (actor.running)
+        if (actor.running) {
+            if (action.do === "tick")
+                queue = [...queue, action];
             return;
+        }
         message = "";
         unasked = false;
         actor.command = ["timeout", "10", "emacsclient", "--eval", `(liana-shell-act "${Qt.btoa(JSON.stringify(action))}")`];
@@ -134,8 +168,11 @@ Singleton {
     }
 
     function tick(item: var): void {
-        if (Date.now() - changed < 1000)
+        if (Date.now() - changed < 1000 || name(item) in pending || (busy && !item.id))
             return;
+        pending = Object.assign({}, pending, {
+            [name(item)]: !item.done
+        });
         act({
             do: "tick",
             id: item.id,
@@ -153,6 +190,23 @@ Singleton {
             title: item.title,
             pos: item.pos
         });
+    }
+
+    function finished(code: int): void {
+        reachable = code === 0 || problem.text.includes("*ERROR*");
+        if (code !== 0) {
+            message = reachable ? problem.text.replace("*ERROR*: ", "").trim() : "";
+            return;
+        }
+        try {
+            const said = JSON.parse(answer.text);
+            if (said.startsWith("focus:"))
+                left(said.slice(6));
+            else
+                message = said;
+        } catch (e) {
+            message = "";
+        }
     }
 
     Timer {
@@ -202,21 +256,21 @@ Singleton {
             id: problem
         }
         onExited: code => {
-            root.reachable = code === 0 || problem.text.includes("*ERROR*");
-            if (code !== 0) {
-                root.message = root.reachable ? problem.text.replace("*ERROR*: ", "").trim() : "";
-                return;
-            }
-            try {
-                const said = JSON.parse(answer.text);
-                if (said.startsWith("focus:"))
-                    root.left(said.slice(6));
-                else
-                    root.message = said;
-            } catch (e) {
-                root.message = "";
-            }
+            root.finished(code);
+            const [next, ...rest] = root.queue;
+            root.queue = rest;
+            if (next)
+                Qt.callLater(root.act, next);
+            else
+                caughtUp.restart();
         }
+    }
+
+    Timer {
+        id: caughtUp
+
+        interval: 300
+        onTriggered: root.pending = {}
     }
 
     FileView {
@@ -235,10 +289,10 @@ Singleton {
                 if (next.greeted > last)
                     root.greeting = true;
                 root.greeted = next.greeted ?? 0;
-                const rows = d => (d?.items ?? []).map(i => i.file + i.title + i.group + i.time).join();
-                if (rows(next) !== rows(root.data))
-                    root.changed = Date.now();
+                const before = root.rows();
                 root.data = next;
+                if (root.rows() !== before)
+                    root.changed = Date.now();
             } catch (e) {}
         }
     }
