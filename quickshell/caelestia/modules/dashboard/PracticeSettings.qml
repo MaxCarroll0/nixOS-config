@@ -27,8 +27,8 @@ Item {
     readonly property bool dirty: !!draft && JSON.stringify(draft) !== JSON.stringify(base)
     readonly property real scrollGain: 5
 
-    implicitWidth: 1040
-    implicitHeight: Math.min(800, Screen.height - 200)
+    implicitWidth: 950
+    implicitHeight: Math.min(Math.max(nav.implicitHeight, pages.implicitHeight) + Tokens.spacing.medium + footer.implicitHeight, Screen.height - 200)
 
     onPageChanged: flick.contentY = 0
 
@@ -123,7 +123,7 @@ Item {
         visible: !!root.draft
         anchors.left: parent.left
         anchors.top: parent.top
-        width: 200
+        width: 180
         spacing: Tokens.spacing.extraSmall
 
         NavItem {

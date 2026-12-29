@@ -27,8 +27,8 @@ let
       inherit (cfg) schemeRoot;
       palettePath = config.local.theme.palettePath;
       themeApply = config.local.theme.applyCommand;
-      caelestia = lib.getExe' config.programs.caelestia.cli.package "caelestia";
-      caelestiaScheme = "${state}/caelestia/scheme.json";
+      shell = lib.getExe' config.programs.caelestia.package "caelestia-shell";
+      shellLibrary = "${shellCli}/${shellPython.sitePackages}";
       caelestiaWallpaper = "${state}/caelestia/wallpaper/path.txt";
       inherit kittyColours;
       gtkSettings = map (v: "${config.xdg.configHome}/gtk-${v}/settings.ini") [
@@ -38,10 +38,19 @@ let
     }
   );
 
-  python = pkgs.python3.withPackages (ps: [
-    ps.pillow
-    ps.astral
-  ]);
+  shellCli = config.programs.caelestia.cli.package;
+  shellPython = lib.findFirst (
+    input: input ? withPackages
+  ) (throw "caelestia-cli names no python") shellCli.nativeBuildInputs;
+
+  python = shellPython.withPackages (
+    ps:
+    [
+      ps.pillow
+      ps.astral
+    ]
+    ++ shellCli.propagatedBuildInputs
+  );
 
   realesrgan = pkgs.realesrgan-ncnn-vulkan;
 

@@ -8,6 +8,7 @@ import os
 import random
 import subprocess
 import sys
+import time as clock
 from datetime import datetime, time, timedelta
 from pathlib import Path
 
@@ -16,6 +17,7 @@ from astral.sun import sun
 from PIL import Image
 
 GENERATOR_VERSION = 4
+CAPTURE_SECONDS = 0.2
 IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".webp"}
 DARK_LIGHTNESS = 0.52
 DUSK_CAST_CHROMA = 0.04
@@ -406,13 +408,6 @@ def write_atomic(path, text):
     tmp.replace(path)
 
 
-def caelestia_scheme():
-    try:
-        return json.loads(Path(config["caelestiaScheme"]).read_text())
-    except (OSError, ValueError):
-        return {}
-
-
 def kitty_colours(roles):
     named = {
         "background": roles["bg"],
@@ -456,23 +451,41 @@ def publish_polarity(roles):
     subprocess.run(["pkill", "-USR1", "-u", str(os.getuid()), "-f", "^([^ ]*/)?kitty( |$)"], check=False)
 
 
+def hold_screen():
+    held = subprocess.run(
+        [config["shell"], "ipc", "call", "veil", "hold"], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+    )
+    if held.returncode == 0:
+        clock.sleep(CAPTURE_SECONDS)
+
+
 def apply(path, mode):
     roles = generate(path, mode)
-    write_atomic(Path(config["palettePath"]), json.dumps(roles))
-    subprocess.run([config["themeApply"]], check=False)
     polarity = roles["polarity"]
     colours = caelestia_colours(roles)
     write_atomic(
         Path(config["schemeRoot"]) / mode / f"{polarity}.txt",
         "".join(f"{k} {v}\n" for k, v in colours.items()),
     )
-    current = caelestia_scheme()
-    if (current.get("name"), current.get("flavour"), current.get("mode")) != ("wallpaper", mode, polarity):
-        subprocess.run(
-            [config["caelestia"], "scheme", "set", "-n", "wallpaper", "-f", mode, "-m", polarity], check=True
-        )
-    subprocess.run([config["caelestia"], "wallpaper", "-f", str(path), "--no-smart"], check=True)
+    sys.path.append(config["shellLibrary"])
+    from caelestia.utils import scheme as shell_scheme
+    from caelestia.utils.wallpaper import set_wallpaper
+
+    shell_scheme.scheme = shell_scheme.Scheme(
+        {
+            "name": "wallpaper",
+            "flavour": mode,
+            "mode": polarity,
+            "variant": shell_scheme.get_scheme().variant,
+            "colours": colours,
+        }
+    )
+    hold_screen()
+    write_atomic(Path(config["palettePath"]), json.dumps(roles))
+    themed = subprocess.Popen([config["themeApply"]])
+    set_wallpaper(path, True)
     publish_polarity(roles)
+    themed.wait()
     write_atomic(state_file, json.dumps({"mode": mode, "wallpaper": str(path)}))
 
 

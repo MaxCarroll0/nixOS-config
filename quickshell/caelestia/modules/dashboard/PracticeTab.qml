@@ -22,7 +22,8 @@ Item {
         const first = new Date(month.getFullYear(), month.getMonth(), 1);
         const offset = (first.getDay() + 6) % 7;
         const out = [];
-        for (let i = 0; i < 42; i++) {
+        const last = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate();
+        for (let i = 0; i < Math.ceil((offset + last) / 7) * 7; i++) {
             const d = new Date(first);
             d.setDate(1 - offset + i);
             out.push({
@@ -54,7 +55,7 @@ Item {
     readonly property var langTotals: Practice.totals()
     readonly property real maxLang: Math.max(1, ...langTotals.map(t => t.coding + t.review))
 
-    implicitWidth: 1000
+    implicitWidth: 950
     implicitHeight: editing ? settingsLoader.implicitHeight : layout.implicitHeight
 
     Component.onCompleted: Practice.refresh()
@@ -91,10 +92,11 @@ Item {
         visible: !root.editing
         anchors.left: parent.left
         anchors.right: parent.right
-        spacing: Tokens.spacing.large
+        spacing: Tokens.spacing.large * 2
 
         ColumnLayout {
-            Layout.preferredWidth: 540
+            Layout.preferredWidth: 550
+            Layout.maximumWidth: 550
             Layout.alignment: Qt.AlignTop
             spacing: Tokens.spacing.medium
 
@@ -185,7 +187,7 @@ Item {
                         readonly property bool isToday: modelData.key === Practice.log.today
 
                         Layout.fillWidth: true
-                        implicitHeight: 64
+                        implicitHeight: 54
                         radius: Tokens.rounding.medium
                         opacity: modelData.inMonth ? 1 : 0.35
                         color: root.heat(day?.total ?? 0)
@@ -268,10 +270,6 @@ Item {
                             colour: Colours.palette.m3primary
                         },
                         {
-                            key: "tutor",
-                            colour: Colours.palette.m3tertiaryContainer
-                        },
-                        {
                             key: "review",
                             colour: Colours.palette.m3secondary
                         }
@@ -293,7 +291,7 @@ Item {
                 spacing: Tokens.spacing.medium
 
                 Repeater {
-                    model: [["coding", "Coding"], ["tutor", "Tutor"], ["review", "Review"]]
+                    model: [["coding", "Coding"], ["review", "Review"]]
 
                     StyledText {
                         required property var modelData

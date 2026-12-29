@@ -64,7 +64,7 @@ EVENT_GUIDE = {
     "STARTED": "Interview clock started. Present the problem, then interview.",
     "WARN_15": "15 minutes of coding left. Make sure a working solution exists before polishing.",
     "WARN_5": "5 minutes of coding left. No new subproblems; help the candidate land and test what they have.",
-    "PAUSED": "Candidate paused the clock and is with the tutor. Do not continue the interview until RESUMED.",
+    "PAUSED": "Candidate paused the clock and is away. Do not continue the interview until RESUMED.",
     "RESUMED": "Clock running again. Pick up where the interview left off.",
     "EXTENDED": "You extended the coding clock for an environment fault; the new time left is in `interview status`.",
     "HINT": "The candidate took the next ladder rung themselves; do not repeat it, build on it.",
@@ -779,11 +779,11 @@ def status_line(s: dict) -> str:
         spent = f"{s['coding_elapsed'] // 60}m{s['coding_elapsed'] % 60:02d}s"
         if s["phase"] == "coding":
             return head + f" CODING {where}: untimed and exploratory, {spent} in; coding ends when the candidate submits, whether or not the hidden tests pass."
-        return head + f" PAUSED {where}: untimed, stopped at {spent} in; candidate is with the tutor."
+        return head + f" PAUSED {where}: untimed, stopped at {spent} in; the candidate is away."
     if s["phase"] == "coding":
         return head + f" CODING {where}: {s['coding_left'] // 60}m{s['coding_left'] % 60:02d}s of coding left; scope every request to fit."
     if s["phase"] == "paused":
-        return head + f" PAUSED {where}: clock stopped with {s['coding_left'] // 60}m{s['coding_left'] % 60:02d}s left; candidate is with the tutor."
+        return head + f" PAUSED {where}: clock stopped with {s['coding_left'] // 60}m{s['coding_left'] % 60:02d}s left; the candidate is away."
     return head + f" REVIEW {where}: {s['review_elapsed'] // 60}m{s['review_elapsed'] % 60:02d}s in, no time limit; it ends when the candidate presses End interview; submission frozen at tag sub/{s['session']}."
 
 
@@ -1068,7 +1068,6 @@ def cmd_abandon(args) -> int:
             return 1
         if cur["phase"] == "paused":
             log("paused", cur, cur["pause_started"], at)
-            run_hook(config()["on_resume"])
         log("abandoned", cur, cur["started"], at, reason=args.reason, dir=cur["dir"])
         meta = {k: v for k, v in cur.items() if k != "running_since"}
         meta.update(abandoned=iso(at), reason=args.reason)
@@ -1079,6 +1078,7 @@ def cmd_abandon(args) -> int:
         commit_session(repo, session, f"interview: abandon {cur['id']}")
         emit(cur, "ABANDONED", args.reason)
         save_current(None)
+        run_hook(config()["on_complete"])
         return f"abandoned {cur['id']}; not counted, a new interview can start"
     return mutate(abandon)
 
@@ -2180,22 +2180,6 @@ def cmd_langs(args) -> int:
     return 0
 
 
-def cmd_tutor(args) -> int:
-    at = now()
-    marker = STATE / "tutor-open.json"
-    if args.action == "start":
-        STATE.mkdir(parents=True, exist_ok=True)
-        marker.write_text(json.dumps({"start": at}))
-        return 0
-    try:
-        start = json.loads(marker.read_text())["start"]
-    except (FileNotFoundError, json.JSONDecodeError, KeyError):
-        return 0
-    marker.unlink(missing_ok=True)
-    append(LOG, {"kind": "tutor", "date": day_of(start), "start": iso(start), "end": iso(at), "seconds": round(at - start), "session": "tutor", "track": "tutor", "lang": "", "problem": ""})
-    return 0
-
-
 def revisit(session: Path) -> Path:
     dest = session / "improved"
     if dest.exists():
@@ -2338,10 +2322,6 @@ def main() -> int:
     p.add_argument("--json", action="store_true")
     p.add_argument("--days", type=int, default=42)
     p.set_defaults(fn=cmd_log)
-
-    p = sub.add_parser("tutor")
-    p.add_argument("action", choices=["start", "stop"])
-    p.set_defaults(fn=cmd_tutor)
 
     p = sub.add_parser("revisit")
     p.add_argument("dir")

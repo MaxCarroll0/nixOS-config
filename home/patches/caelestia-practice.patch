@@ -72,3 +72,59 @@ index 29bd3f5..cfc23dd 100644
              Behavior on contentX {
                  Anim {}
              }
+--- a/services/Notifs.qml
++++ b/services/Notifs.qml
+@@ -30,7 +30,9 @@
+         return false;
+     }
+ 
+-    function shouldShowPopup(): bool {
++    function shouldShowPopup(urgency: int): bool {
++        if (Hypr.focusedWorkspace?.name === "interview" && urgency !== NotificationUrgency.Critical)
++            return false;
+         if (PersistentState.doNotDisturb || ShellState.anySidebarOpen())
+             return false;
+         if (GlobalConfig.notifs.fullscreen === NotifsFullscreen.Off && hasFullscreen())
+@@ -104,7 +106,7 @@
+             notif.tracked = true;
+ 
+             const comp = notifComp.createObject(root, {
+-                popup: root.shouldShowPopup(),
++                popup: root.shouldShowPopup(notif.urgency),
+                 notification: notif
+             });
+             root.list = [comp, ...root.list];
+--- a/modules/bar/components/workspaces/Workspaces.qml
++++ b/modules/bar/components/workspaces/Workspaces.qml
+@@ -22,7 +22,11 @@
+     readonly property int activeWsIdx: activeWsAddress ? workspaceIndex(activeWsAddress) : -1
+     readonly property int shown: Math.max(1, Config.bar.workspaces.shown)
+ 
++    readonly property bool interviewing: monitor?.activeWorkspace?.name === "interview"
++
+     readonly property var wsAddresses: {
++        if (interviewing)
++            return [];
+         if (Config.bar.workspaces.showUnoccupied)
+             return Array.from({
+                 length: shown
+@@ -58,8 +62,8 @@
+     readonly property int lastShown: Config.bar.workspaces.showUnoccupied ? groupOffset + shown : (wsIds[wsIds.length - 1] ?? activeWsId)
+     readonly property bool occupiedAbove: occupiedIds.some(id => id < firstShown)
+     readonly property bool occupiedBelow: occupiedIds.some(id => id > lastShown)
+-    readonly property bool moreAbove: Config.bar.workspaces.showUnoccupied ? groupOffset > 0 : occupiedAbove
+-    readonly property bool moreBelow: Config.bar.workspaces.showUnoccupied || occupiedBelow
++    readonly property bool moreAbove: !interviewing && (Config.bar.workspaces.showUnoccupied ? groupOffset > 0 : occupiedAbove)
++    readonly property bool moreBelow: !interviewing && (Config.bar.workspaces.showUnoccupied || occupiedBelow)
+ 
+     property real blur: onSpecial ? 1 : 0
+ 
+@@ -78,7 +82,7 @@
+     }
+ 
+     implicitWidth: Tokens.sizes.bar.innerWidth
+-    implicitHeight: workspaces.layoutHeight + workspaces.anchors.margins * 2 + aboveCue.height + belowCue.height
++    implicitHeight: interviewing ? 0 : workspaces.layoutHeight + workspaces.anchors.margins * 2 + aboveCue.height + belowCue.height
+ 
+     color: "transparent"
+     radius: Tokens.rounding.full

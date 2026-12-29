@@ -2,6 +2,8 @@
 
 local model = require("wm.model")
 local undo = require("wm.undo")
+local keep = require("wm.keep")
+local interview = require("wm.interview")
 
 local wm = {
     backend = require("wm.scrolling"),
@@ -854,11 +856,13 @@ end
 
 function wm.checkpoint()
     if wm.backend.applying then return end
+    keep.intend()
     undo.checkpoint()
     remember_layout()
 end
 
 function wm.undo()
+    keep.intend()
     undo.undo(wm.backend)
     wm.publish()
 end
@@ -909,6 +913,13 @@ hl.on("window.minimize", function(window, minimized)
 end)
 
 hl.timer(remember_layout, { timeout = 500, type = "repeat" })
+hl.timer(function() keep.tick(wm.backend) end, { timeout = 500, type = "repeat" })
+
+function wm.interview_enter() interview.enter() end
+
+function wm.interview_leave() interview.leave() end
+
+function wm.interview_finish() interview.finish(wm.backend) end
 
 local function release_scroll() hl.dispatch(hl.dsp.layout("inhibit_scroll 0")) end
 

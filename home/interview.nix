@@ -16,7 +16,6 @@ let
   } (builtins.readFile ../pkgs/interview/interview.py);
 
   emacs = config.programs.emacs.finalPackage;
-  tutorEmacsState = "${config.xdg.stateHome}/interview-tutor-emacs";
 
   script =
     inputs: name:
@@ -34,27 +33,12 @@ let
       runtimeEnv = {
         INTERVIEW_REPO = repo;
         INTERVIEW_EL = "${../pkgs/interview/interview.el}";
-        TUTOR_SCRATCH = "${tutorEmacsState}/scratch";
       };
       text = builtins.readFile ../pkgs/interview/${name}.sh;
     };
 
   emacsFrame = script [ ] "emacs-frame";
-  tutorEmacsFrame = script [ ] "tutor-emacs-frame";
-  onTutor = script [ tutorEmacsFrame ] "on-tutor";
-  hookInputs = [
-    emacsFrame
-    tutorEmacsFrame
-    onTutor
-  ];
-
-  hook = name: lib.getExe (script hookInputs name);
-
-  tutorEmacsEnv = script [ ] "tutor-emacs-env";
-
-  tutorEmacsRun = pkgs.writeShellScript "interview-tutor-emacs" (
-    builtins.readFile ../pkgs/interview/tutor-emacs.sh
-  );
+  hook = name: lib.getExe (script [ emacsFrame ] name);
 
   planWeek = pkgs.writeShellApplication {
     name = "interview-plan-week";
@@ -120,6 +104,7 @@ in
     inherit repo;
     on_pause = [ (hook "on-pause") ];
     on_resume = [ (hook "on-resume") ];
+    on_complete = [ (hook "on-end") ];
     on_start = [ (hook "on-start") ];
     on_close = [ (hook "on-close") ];
     example = {
@@ -199,36 +184,5 @@ in
       Persistent = true;
     };
     Install.WantedBy = [ "timers.target" ];
-  };
-
-  systemd.user.services.interview-tutor-emacs = {
-    Unit.Description = "Tutor Emacs, a separate daemon that cannot read interview problems or sessions";
-    Service = {
-      Type = "notify";
-      RuntimeDirectory = "interview-tutor-emacs";
-      RuntimeDirectoryMode = "0700";
-      ExecStartPre = "+${lib.getExe tutorEmacsEnv}";
-      ExecStart = "${tutorEmacsRun}";
-      Environment = [
-        "PATH=${lib.makeBinPath [ pkgs.evcxr ]}:${config.home.profileDirectory}/bin:/run/current-system/sw/bin"
-        "INTERVIEW_REPO=${repo}"
-        "TUTOR_EMACS=${lib.getExe' emacs "emacs"}"
-        "TUTOR_EMACS_STATE=${tutorEmacsState}"
-      ];
-      InaccessiblePaths = [
-        "${repo}/problems"
-        "${repo}/sessions"
-        "${repo}/.git"
-        "-%t/emacs"
-        "-%t/hypr"
-        "-%t/bus"
-        "-%t/systemd/private"
-      ];
-      PrivateTmp = true;
-      Restart = "on-failure";
-      SuccessExitStatus = 15;
-      TimeoutStartSec = "180s";
-      TimeoutStopSec = "10s";
-    };
   };
 }
