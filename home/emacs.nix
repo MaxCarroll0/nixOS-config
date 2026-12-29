@@ -150,6 +150,7 @@ in
                 src = ../emacs/liana;
                 packageRequires = with epkgs; [
                   consult-vulpea
+                  org-edna
                   org-ql
                   org-semantic
                   org-super-agenda
