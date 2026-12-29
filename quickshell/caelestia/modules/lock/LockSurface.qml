@@ -19,7 +19,11 @@ WlSessionLockSurface {
     readonly property bool unlocking: false
     readonly property real inputHeight: height * 0.032
     readonly property real inputWidth: width * 0.16
-    readonly property real sideWidth: width * 0.2
+    readonly property var boldAxes: ({
+            wght: 700
+        })
+    readonly property int gap: 8
+    readonly property real cardHeight: inputHeight * 2 + gap
     readonly property int maxGroups: 5
     readonly property var allGroups: {
         const groups = new Map();
@@ -71,6 +75,10 @@ WlSessionLockSurface {
         }
 
         target: root.lock
+    }
+
+    FontLoader {
+        source: Quickshell.shellPath("assets/fonts/NotoSans.ttf")
     }
 
     StateMessage {
@@ -164,87 +172,39 @@ WlSessionLockSurface {
         }
 
         Column {
-            anchors.top: clock.bottom
-            anchors.topMargin: 40
-            anchors.right: parent.right
-            width: root.sideWidth
-            spacing: 8
+            anchors.top: panel.top
+            anchors.horizontalCenter: clock.horizontalCenter
+            spacing: root.gap
 
             Repeater {
                 model: Config.lock.hideNotifs ? [] : root.notifGroups
 
-                Rectangle {
-                    id: note
-
+                Card {
                     required property var modelData
 
-                    width: root.sideWidth
-                    height: noteText.implicitHeight + 16
-                    radius: 3
-                    color: "#313244"
-
-                    Rectangle {
-                        width: 3
-                        height: parent.height
-                        radius: 3
-                        color: note.modelData.critical ? "#f38ba8" : "#cba6f7"
-                    }
-
-                    Column {
-                        id: noteText
-
-                        anchors.left: parent.left
-                        anchors.right: parent.right
-                        anchors.verticalCenter: parent.verticalCenter
-                        anchors.leftMargin: 14
-                        anchors.rightMargin: 10
-                        spacing: 2
-
-                        Label {
-                            width: parent.width
-                            text: note.modelData.count > 1 ? `${note.modelData.app} (${note.modelData.count})` : note.modelData.app
-                            color: "#a6adc8"
-                            elide: Text.ElideRight
-                        }
-
-                        Label {
-                            width: parent.width
-                            text: note.modelData.latest.summary
-                            font.bold: true
-                            elide: Text.ElideRight
-                        }
-
-                        Label {
-                            width: parent.width
-                            visible: !!text
-                            text: note.modelData.latest.body.replace(/\s+/g, " ")
-                            color: "#bac2de"
-                            elide: Text.ElideRight
-                        }
-                    }
+                    alert: modelData.critical
+                    title: modelData.latest.summary || modelData.app
+                    detail: modelData.count > 1 ? `${modelData.app}, ${modelData.count} notifications` : modelData.app
                 }
             }
 
-            Label {
+            Field {
                 visible: !Config.lock.hideNotifs && root.hiddenGroups > 0
-                anchors.right: parent.right
-                text: `${root.hiddenGroups} more apps`
-                color: "#a6adc8"
+                ink: "#a6adc8"
+                text: root.hiddenGroups > 1 ? `${root.hiddenGroups} more apps` : "1 more app"
             }
         }
 
         Column {
             visible: !!Players.active
             anchors.top: panel.bottom
-            anchors.topMargin: root.inputHeight * 3
+            anchors.topMargin: root.cardHeight + root.gap * 2
             anchors.horizontalCenter: parent.horizontalCenter
-            width: root.inputWidth
-            spacing: 8
+            spacing: root.gap
 
-            Field {
-                width: parent.width
-                height: root.inputHeight * 1.7
-                text: [Players.active?.trackTitle || "Unknown track", Players.active?.trackArtist].filter(t => t).join("\n")
+            Card {
+                title: Players.active?.trackTitle || "Unknown track"
+                detail: Players.active?.trackArtist ?? ""
             }
 
             Row {
@@ -253,13 +213,13 @@ WlSessionLockSurface {
                 readonly property real keyWidth: (width - spacing * 2) / 3
 
                 width: parent.width
-                spacing: 8
+                spacing: root.gap
 
                 MediaKey {
                     id: previousKey
 
                     key: Qt.Key_Left
-                    text: "← Previous"
+                    text: "skip_previous"
                     enabled: Players.active?.canGoPrevious ?? false
                     onClicked: Players.active?.previous()
                 }
@@ -268,8 +228,7 @@ WlSessionLockSurface {
                     id: playKey
 
                     key: Qt.Key_Down
-                    text: Players.active?.isPlaying ? "↓ Pause" : "↓ Play"
-                    primary: true
+                    text: Players.active?.isPlaying ? "pause" : "play_arrow"
                     enabled: Players.active?.canTogglePlaying ?? false
                     onClicked: Players.active?.togglePlaying()
                 }
@@ -278,7 +237,7 @@ WlSessionLockSurface {
                     id: nextKey
 
                     key: Qt.Key_Right
-                    text: "Next →"
+                    text: "skip_next"
                     enabled: Players.active?.canGoNext ?? false
                     onClicked: Players.active?.next()
                 }
@@ -288,7 +247,7 @@ WlSessionLockSurface {
         Column {
             anchors.bottom: parent.bottom
             anchors.left: parent.left
-            spacing: 8
+            spacing: root.gap
 
             PowerKey {
                 name: "power"
@@ -313,7 +272,7 @@ WlSessionLockSurface {
 
             anchors.centerIn: parent
             width: root.inputWidth
-            spacing: 8
+            spacing: root.gap
 
             Field {
                 text: Quickshell.env("USER")
@@ -353,7 +312,7 @@ WlSessionLockSurface {
             color: "#f38ba8"
             font.family: "Noto Sans"
             font.pointSize: 9
-            font.bold: true
+            font.variableAxes: root.boldAxes
         }
     }
 
@@ -368,13 +327,17 @@ WlSessionLockSurface {
         id: mediaKey
 
         required property int key
-        property bool primary
 
         signal clicked
 
         width: controls.keyWidth
-        ink: primary ? "#11111b" : enabled ? "#cdd6f4" : "#7f849c"
-        color: primary ? (mediaArea.containsMouse ? "#a6adc8" : "#cba6f7") : mediaArea.containsMouse ? "#585b70" : "#313244"
+        family: "Material Symbols Rounded"
+        pointSize: 15
+        axes: ({
+                FILL: 1
+            })
+        ink: enabled ? "#cdd6f4" : "#6c7086"
+        color: mediaArea.containsMouse ? "#45475a" : "#313244"
 
         MouseArea {
             id: mediaArea
@@ -389,6 +352,9 @@ WlSessionLockSurface {
         id: field
 
         property alias text: label.text
+        property alias family: label.font.family
+        property alias pointSize: label.font.pointSize
+        property alias axes: label.font.variableAxes
         property color ink: "#cdd6f4"
 
         width: root.inputWidth
@@ -408,12 +374,53 @@ WlSessionLockSurface {
             anchors.fill: parent
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
-            elide: Text.ElideMiddle
+            elide: Text.ElideRight
+            textFormat: Text.PlainText
             renderType: Text.NativeRendering
             color: field.ink
             font.family: "Noto Sans"
             font.pointSize: 9
-            font.bold: true
+            font.variableAxes: root.boldAxes
+        }
+    }
+
+    component Card: Rectangle {
+        id: card
+
+        property string title
+        property string detail
+        property bool alert
+
+        width: root.inputWidth
+        height: root.cardHeight
+        radius: 3
+        color: alert ? "#f38ba8" : "#313244"
+
+        Column {
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            anchors.margins: 12
+
+            Label {
+                width: parent.width
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.Wrap
+                maximumLineCount: 2
+                elide: Text.ElideRight
+                text: card.title.replace(/\s+/g, " ")
+                color: card.alert ? "#11111b" : "#cdd6f4"
+                font.variableAxes: root.boldAxes
+            }
+
+            Label {
+                visible: !!text
+                width: parent.width
+                horizontalAlignment: Text.AlignHCenter
+                elide: Text.ElideRight
+                text: card.detail.replace(/\s+/g, " ")
+                color: card.alert ? "#11111b" : "#a6adc8"
+            }
         }
     }
 
