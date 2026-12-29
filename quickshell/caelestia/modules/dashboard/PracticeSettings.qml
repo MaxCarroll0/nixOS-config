@@ -8,29 +8,39 @@ import qs.components
 import qs.components.containers
 import qs.components.controls
 import qs.services
-import qs.modules.nexus.common
 
 Item {
     id: root
 
     signal done
 
+    readonly property int generalPage: -2
+    readonly property int stylePage: -1
+    property int page: generalPage
+    property int epoch: 0
     property var draft: null
+    property var base: null
+    property bool saved: false
     readonly property var weekdays: Practice.settingsDoc?.weekdays ?? ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
     readonly property var difficulties: Practice.settingsDoc?.difficulties ?? ["easy", "easy-medium", "medium", "medium-hard", "hard"]
     readonly property int enabledTracks: (draft?.tracks ?? []).filter(t => t.enabled).length
-    readonly property bool dirty: !!draft && JSON.stringify(draft) !== JSON.stringify(Practice.settings)
-    readonly property real maxFormHeight: Screen.height - 260
+    readonly property bool dirty: !!draft && JSON.stringify(draft) !== JSON.stringify(base)
+    readonly property real scrollGain: 5
 
     implicitWidth: 1040
-    implicitHeight: Math.min(form.implicitHeight, maxFormHeight) + footer.implicitHeight + Tokens.spacing.large
+    implicitHeight: Math.min(800, Screen.height - 200)
+
+    onPageChanged: flick.contentY = 0
 
     function copy(value: var): var {
         return JSON.parse(JSON.stringify(value));
     }
 
     function revert(): void {
-        draft = Practice.settings ? copy(Practice.settings) : null;
+        base = Practice.settings;
+        draft = base ? copy(base) : null;
+        saved = false;
+        epoch++;
     }
 
     function set(key: string, value: var): void {
@@ -72,6 +82,7 @@ Item {
                 progression: "rotate",
                 review_sections: null
             }]);
+        page = draft.tracks.length - 1;
     }
 
     function lines(text: string): var {
@@ -80,12 +91,10 @@ Item {
 
     function removeTrack(index: int): void {
         const tracks = copy(draft.tracks);
+        page = Math.max(0, index - 1);
         tracks.splice(index, 1);
         set("tracks", tracks);
-    }
-
-    function langName(id: string): string {
-        return Practice.langNames[id] ?? id;
+        epoch++;
     }
 
     Component.onCompleted: {
@@ -97,30 +106,82 @@ Item {
         target: Practice
 
         function onSettingsDocChanged(): void {
-            if (!root.dirty || !root.draft)
+            if (JSON.stringify(Practice.settings) === JSON.stringify(root.base) && !root.saved)
+                return;
+            if (root.saved || !root.dirty)
                 root.revert();
         }
 
         function onSettingsSavedChanged(): void {
-            root.revert();
+            root.saved = true;
         }
     }
 
-    StyledText {
-        visible: !root.draft
-        text: "Loading settings…"
-        color: Colours.palette.m3onSurfaceVariant
+    ColumnLayout {
+        id: nav
+
+        visible: !!root.draft
+        anchors.left: parent.left
+        anchors.top: parent.top
+        width: 200
+        spacing: Tokens.spacing.extraSmall
+
+        NavItem {
+            text: "General"
+            icon: "calendar_month"
+            target: root.generalPage
+        }
+
+        NavItem {
+            text: "All questions"
+            icon: "edit_note"
+            target: root.stylePage
+        }
+
+        StyledText {
+            Layout.topMargin: Tokens.spacing.medium
+            Layout.leftMargin: Tokens.padding.medium
+            text: "Tracks"
+            color: Colours.palette.m3outline
+            font: Tokens.font.label.medium
+        }
+
+        Repeater {
+            model: root.draft?.tracks.length ?? 0
+
+            NavItem {
+                required property int index
+                readonly property var track: root.draft?.tracks[index] ?? ({})
+
+                text: track.name || "unnamed"
+                target: index
+                accent: Practice.langColours[track.langs?.[0]] ?? Colours.palette.m3outline
+                dimmed: !(track.enabled ?? true)
+            }
+        }
+
+        IconTextButton {
+            Layout.fillWidth: true
+            Layout.topMargin: Tokens.spacing.small
+            icon: "add"
+            text: "Add track"
+            type: IconTextButton.Text
+            disabled: (root.draft?.tracks.length ?? 0) >= 12
+            onClicked: root.addTrack()
+        }
     }
 
     StyledFlickable {
         id: flick
 
         visible: !!root.draft
-        anchors.left: parent.left
+        anchors.left: nav.right
+        anchors.leftMargin: Tokens.spacing.large
         anchors.right: parent.right
         anchors.top: parent.top
-        height: Math.min(form.implicitHeight, root.maxFormHeight)
-        contentHeight: form.implicitHeight
+        anchors.bottom: footer.top
+        anchors.bottomMargin: Tokens.spacing.medium
+        contentHeight: pages.implicitHeight
         clip: true
         boundsBehavior: Flickable.StopAtBounds
 
@@ -128,659 +189,333 @@ Item {
             flickable: flick
         }
 
-        RowLayout {
-            id: form
+        function scrollBy(distance: real): void {
+            cancelFlick();
+            contentY = Math.max(0, Math.min(Math.max(0, contentHeight - height), contentY + distance));
+        }
+
+        function reveal(item: Item, area: rect): void {
+            const top = item.mapToItem(pages, 0, area.y).y;
+            const bottom = top + area.height + Tokens.padding.large;
+            if (bottom > contentY + height)
+                scrollBy(bottom - contentY - height);
+            else if (top < contentY)
+                scrollBy(top - contentY);
+        }
+
+        ColumnLayout {
+            id: pages
 
             width: flick.width - Tokens.padding.large
-            spacing: Tokens.spacing.large * 2
 
-            ColumnLayout {
-                Layout.preferredWidth: 490
-                Layout.maximumWidth: 490
-                Layout.alignment: Qt.AlignTop
-                spacing: Tokens.spacing.extraSmall / 2
-
-                SectionHeader {
-                    first: true
-                    text: "Schedule"
-                }
-
-                ConnectedRect {
-                    first: true
-                    Layout.fillWidth: true
-                    implicitHeight: daysCol.implicitHeight + Tokens.padding.medium * 2
-
-                    ColumnLayout {
-                        id: daysCol
-
-                        anchors.fill: parent
-                        anchors.margins: Tokens.padding.medium
-                        anchors.leftMargin: Tokens.padding.largeIncreased
-                        anchors.rightMargin: Tokens.padding.largeIncreased
-                        spacing: Tokens.spacing.small
-
-                        RowLayout {
-                            Layout.fillWidth: true
-
-                            StyledText {
-                                Layout.fillWidth: true
-                                text: "Planned days"
-                                font: Tokens.font.body.small
-                            }
-
-                            StyledText {
-                                text: {
-                                    const n = root.draft?.days?.length ?? 0;
-                                    return n ? `${n} a week` : "none: no new problems";
-                                }
-                                color: (root.draft?.days?.length ?? 0) ? Colours.palette.m3outline : Colours.palette.m3error
-                                font: Tokens.font.label.small
-                            }
-                        }
-
-                        RowLayout {
-                            Layout.fillWidth: true
-                            spacing: Tokens.spacing.extraSmall
-
-                            Repeater {
-                                model: root.weekdays
-
-                                DayToggle {
-                                    required property string modelData
-
-                                    Layout.fillWidth: true
-                                    text: modelData
-                                    selected: (root.draft?.days ?? []).includes(modelData)
-                                    onClicked: root.set("days", root.weekdays.filter(d => d === modelData ? !selected : root.draft.days.includes(d)))
-                                }
-                            }
-                        }
+            Repeater {
+                model: root.draft ? [
+                    {
+                        page: root.page,
+                        epoch: root.epoch
                     }
-                }
+                ] : []
 
-                TextFieldRow {
-                    last: true
-                    label: "First day"
-                    subtext: "Empty means already in force"
-                    smallField: true
-                    field.Layout.preferredWidth: 140
-                    placeholderText: "YYYY-MM-DD"
-                    value: root.draft?.from ?? ""
-                    validate: /^\d{4}-\d{2}-\d{2}$/
-                    errorText: "Use YYYY-MM-DD, or leave empty"
-                    field.isError: !field.valid
-                    onValueEdited: v => root.set("from", v)
-                }
+                Loader {
+                    required property var modelData
 
-                SectionHeader {
-                    text: "Goal and timing"
-                }
-
-                StepperRow {
-                    first: true
-                    label: "Daily goal"
-                    subtext: `Of ${root.enabledTracks} offered a day`
-                    from: 1
-                    to: root.draft ? Math.max(1, root.enabledTracks) : 12
-                    value: root.draft?.required_per_day ?? 2
-                    onMoved: v => root.set("required_per_day", Math.round(v))
-                }
-
-                StepperRow {
-                    last: true
-                    label: "Coding"
-                    subtext: "Minutes, pauses excluded"
-                    from: 5
-                    to: 240
-                    stepSize: 5
-                    value: root.draft?.coding_minutes ?? 45
-                    onMoved: v => root.set("coding_minutes", Math.round(v))
-                }
-
-                SectionHeader {
-                    text: "Question style"
-                }
-
-                ConnectedRect {
-                    first: true
                     Layout.fillWidth: true
-                    implicitHeight: styleCol.implicitHeight + Tokens.padding.medium * 2
-
-                    ColumnLayout {
-                        id: styleCol
-
-                        anchors.fill: parent
-                        anchors.margins: Tokens.padding.medium
-                        anchors.leftMargin: Tokens.padding.largeIncreased
-                        anchors.rightMargin: Tokens.padding.largeIncreased
-                        spacing: Tokens.spacing.small
-
-                        RowLabel {
-                            text: "Style and theme"
-                            subtext: "Plain language for the agent that writes problems; each track's context adds to it"
-                        }
-
-                        Area {
-                            Layout.fillWidth: true
-                            Layout.preferredHeight: 104
-                            placeholder: "e.g. LeetCode-style classics, or practical parsing and data wrangling"
-                            text: root.draft?.context ?? ""
-                            onEdited: value => root.set("context", value)
-                        }
-
-                        RowLabel {
-                            text: "Interviewer"
-                            subtext: "Rules every interviewer follows; each track's interviewer text adds to it"
-                        }
-
-                        Area {
-                            Layout.fillWidth: true
-                            Layout.preferredHeight: 104
-                            placeholder: "e.g. hints only when asked or clearly stuck, one ladder rung at a time"
-                            text: root.draft?.interviewer ?? ""
-                            onEdited: value => root.set("interviewer", value)
-                        }
-
-                        RowLayout {
-                            Layout.fillWidth: true
-                            spacing: Tokens.spacing.medium
-
-                            RowLabel {
-                                text: "Track order"
-                                subtext: "Which track Start next picks first"
-                            }
-
-                            Item {
-                                Layout.fillWidth: true
-                            }
-
-                            Segmented {
-                                options: ["balanced", "random", "fixed"]
-                                current: root.draft?.track_choice ?? "balanced"
-                                onPicked: value => root.set("track_choice", value)
-                            }
-                        }
-                    }
+                    sourceComponent: modelData.page === root.generalPage ? general : modelData.page === root.stylePage ? style : trackPage
                 }
+            }
+        }
 
-                ConnectedRect {
+        WheelHandler {
+            acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+            onWheel: event => flick.scrollBy(-(event.pixelDelta.y || event.angleDelta.y / 2) * root.scrollGain)
+        }
+    }
+
+    Component {
+        id: general
+
+        ColumnLayout {
+            spacing: Tokens.spacing.large
+
+            Field {
+                label: "Plan new questions for"
+
+                RowLayout {
                     Layout.fillWidth: true
-                    implicitHeight: sectionsCol.implicitHeight + Tokens.padding.medium * 2
+                    spacing: Tokens.spacing.extraSmall
 
-                    ColumnLayout {
-                        id: sectionsCol
+                    Repeater {
+                        model: root.weekdays
 
-                        anchors.fill: parent
-                        anchors.margins: Tokens.padding.medium
-                        anchors.leftMargin: Tokens.padding.largeIncreased
-                        anchors.rightMargin: Tokens.padding.largeIncreased
-                        spacing: Tokens.spacing.small
+                        DayToggle {
+                            required property string modelData
 
-                        RowLabel {
-                            text: "Review sections"
-                            subtext: "One heading per line in each review file; it must be filled in before the next interview"
-                        }
-
-                        Area {
                             Layout.fillWidth: true
-                            Layout.preferredHeight: 84
-                            placeholder: "Mistakes\nFurther optimisation"
-                            text: (root.draft?.review_sections ?? []).join("\n")
-                            onEdited: value => root.set("review_sections", root.lines(value))
-                        }
-                    }
-                }
-
-                ConnectedRect {
-                    last: true
-                    Layout.fillWidth: true
-                    implicitHeight: rulesCol.implicitHeight + Tokens.padding.medium * 2
-
-                    ColumnLayout {
-                        id: rulesCol
-
-                        anchors.fill: parent
-                        anchors.margins: Tokens.padding.medium
-                        anchors.leftMargin: Tokens.padding.largeIncreased
-                        anchors.rightMargin: Tokens.padding.largeIncreased
-                        spacing: Tokens.spacing.small
-
-                        RowLayout {
-                            Layout.fillWidth: true
-                            spacing: Tokens.spacing.small
-
-                            MaterialIcon {
-                                text: "lock"
-                                color: Colours.palette.m3outline
-                            }
-
-                            RowLabel {
-                                text: "Always applies"
-                                subtext: "Fixed rules every problem meets, whatever the style"
-                            }
-                        }
-
-                        Repeater {
-                            model: Practice.settingsDoc?.rules ?? []
-
-                            RowLayout {
-                                id: rule
-
-                                required property string modelData
-
-                                Layout.fillWidth: true
-                                spacing: Tokens.spacing.small
-
-                                MaterialIcon {
-                                    Layout.alignment: Qt.AlignTop
-                                    text: "check"
-                                    color: Colours.palette.m3primary
-                                }
-
-                                StyledText {
-                                    Layout.fillWidth: true
-                                    text: rule.modelData
-                                    wrapMode: Text.Wrap
-                                    color: Colours.palette.m3onSurfaceVariant
-                                    font: Tokens.font.label.medium
-                                }
-                            }
+                            text: modelData
+                            selected: (root.draft?.days ?? []).includes(modelData)
+                            onClicked: root.set("days", root.weekdays.filter(d => d === modelData ? !selected : root.draft.days.includes(d)))
                         }
                     }
                 }
             }
 
-            ColumnLayout {
-                Layout.fillWidth: true
-                Layout.alignment: Qt.AlignTop
-                spacing: Tokens.spacing.extraSmall / 2
+            Line {
+                label: "Daily goal"
 
-                RowLayout {
-                    Layout.fillWidth: true
-                    Layout.bottomMargin: Tokens.spacing.extraSmall
-
-                    SectionHeader {
-                        first: true
-                        Layout.bottomMargin: 0
-                        text: `Tracks · ${root.enabledTracks} of ${root.draft?.tracks.length ?? 0} enabled, one question each per interview day`
-                    }
-
-                    IconTextButton {
-                        icon: "add"
-                        text: "Add track"
-                        type: IconTextButton.Tonal
-                        disabled: (root.draft?.tracks.length ?? 0) >= 12
-                        onClicked: root.addTrack()
-                    }
+                StyledSpinBox {
+                    from: 1
+                    to: root.draft ? Math.max(1, root.enabledTracks) : 12
+                    stepSize: 1
+                    value: root.draft?.required_per_day ?? 2
+                    cLayer: 2
+                    onValueModified: root.set("required_per_day", Math.round(value))
                 }
+            }
+
+            Line {
+                label: "Coding minutes"
+
+                StyledSpinBox {
+                    from: 5
+                    to: 240
+                    stepSize: 5
+                    value: root.draft?.coding_minutes ?? 45
+                    cLayer: 2
+                    onValueModified: root.set("coding_minutes", Math.round(value))
+                }
+            }
+
+            Line {
+                label: "Track order"
+
+                Segmented {
+                    options: ["balanced", "random", "fixed"]
+                    current: root.draft?.track_choice ?? "balanced"
+                    onPicked: value => root.set("track_choice", value)
+                }
+            }
+        }
+    }
+
+    Component {
+        id: style
+
+        ColumnLayout {
+            spacing: Tokens.spacing.large
+
+            Field {
+                label: "Question style"
+
+                Area {
+                    placeholder: "LeetCode-style classics, or practical parsing and data wrangling"
+                    text: root.draft?.context ?? ""
+                    onEdited: value => root.set("context", value)
+                }
+            }
+
+            Field {
+                label: "Interviewer"
+
+                Area {
+                    placeholder: "Hints only when asked, one at a time"
+                    text: root.draft?.interviewer ?? ""
+                    onEdited: value => root.set("interviewer", value)
+                }
+            }
+
+            Field {
+                label: "Review headings, one per line"
+
+                Area {
+                    text: (root.draft?.review_sections ?? []).join("\n")
+                    onEdited: value => root.set("review_sections", root.lines(value))
+                }
+            }
+        }
+    }
+
+    Component {
+        id: trackPage
+
+        ColumnLayout {
+            id: card
+
+            readonly property int index: root.page
+            readonly property var track: root.draft?.tracks[index] ?? ({})
+            readonly property var langs: track.langs ?? []
+            property bool pickingLangs: langs.length === 0
+            readonly property bool untimedLength: track.coding_minutes === 0
+            readonly property bool customLength: track.coding_minutes != null && !untimedLength
+
+            spacing: Tokens.spacing.large
+
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.topMargin: Tokens.spacing.small
+                spacing: Tokens.spacing.medium
+
+                StyledTextField {
+                    Layout.preferredWidth: 280
+                    verticalPadding: Tokens.padding.medium
+                    placeholderText: "Track name"
+                    text: card.track.name ?? ""
+                    validate: /^[a-z][a-z0-9-]{0,23}$/
+                    emptyIsValid: false
+                    isError: !valid
+                    onTextEdited: root.setTrack(card.index, "name", text)
+                }
+
+                Item {
+                    Layout.fillWidth: true
+                }
+
+                StyledSwitch {
+                    checked: card.track.enabled ?? true
+                    onToggled: root.setTrack(card.index, "enabled", checked)
+                }
+
+                IconButton {
+                    icon: "delete"
+                    type: IconButton.Text
+                    disabled: (root.draft?.tracks.length ?? 0) <= 1
+                    onClicked: root.removeTrack(card.index)
+                }
+            }
+
+            Line {
+                label: card.langs.length > 1 ? "Languages, in rotation" : "Language"
 
                 Repeater {
-                    model: root.draft?.tracks.length ?? 0
-
-                    ColumnLayout {
-                        id: card
-
-                        required property int index
-                        readonly property var track: root.draft.tracks[index] ?? ({})
-                        readonly property var langs: track.langs ?? []
-                        readonly property color accent: langs.length ? (Practice.langColours[langs[0]] ?? Colours.palette.m3primary) : Colours.palette.m3outline
-                        readonly property bool untimedLength: track.coding_minutes === 0
-                        readonly property bool customLength: track.coding_minutes != null && !untimedLength
-                        property bool pickingLangs: langs.length === 0
-
-                        Layout.fillWidth: true
-                        Layout.topMargin: index > 0 ? Tokens.spacing.large : 0
-                        spacing: Tokens.spacing.extraSmall / 2
-                        opacity: track.enabled ? 1 : 0.55
-
-                        ConnectedRect {
-                            first: true
-                            Layout.fillWidth: true
-                            implicitHeight: head.implicitHeight + Tokens.padding.medium * 2
-
-                            RowLayout {
-                                id: head
-
-                                anchors.fill: parent
-                                anchors.margins: Tokens.padding.medium
-                                anchors.leftMargin: Tokens.padding.largeIncreased
-                                spacing: Tokens.spacing.medium
-
-                                StyledRect {
-                                    implicitWidth: 6
-                                    Layout.fillHeight: true
-                                    radius: Tokens.rounding.full
-                                    color: card.accent
-                                }
-
-                                StyledTextField {
-                                    Layout.preferredWidth: 200
-                                    verticalPadding: Tokens.padding.small
-                                    placeholderText: "Track name"
-                                    text: card.track.name ?? ""
-                                    validate: /^[a-z][a-z0-9-]{0,23}$/
-                                    emptyIsValid: false
-                                    isError: !valid
-                                    onTextEdited: root.setTrack(card.index, "name", text)
-                                }
-
-                                Item {
-                                    Layout.fillWidth: true
-                                }
-
-                                StyledSwitch {
-                                    checked: card.track.enabled ?? true
-                                    onToggled: root.setTrack(card.index, "enabled", checked)
-                                }
-
-                                IconButton {
-                                    icon: "delete"
-                                    type: IconButton.Text
-                                    disabled: root.draft.tracks.length <= 1
-                                    onClicked: root.removeTrack(card.index)
-                                }
-                            }
-                        }
-
-                        ConnectedRect {
-                            Layout.fillWidth: true
-                            implicitHeight: langCol.implicitHeight + Tokens.padding.medium * 2
-
-                            ColumnLayout {
-                                id: langCol
-
-                                anchors.fill: parent
-                                anchors.margins: Tokens.padding.medium
-                                anchors.leftMargin: Tokens.padding.largeIncreased
-                                anchors.rightMargin: Tokens.padding.largeIncreased
-                                spacing: Tokens.spacing.small
-
-                                RowLayout {
-                                    Layout.fillWidth: true
-                                    spacing: Tokens.spacing.medium
-
-                                    RowLabel {
-                                        text: "Languages"
-                                        subtext: card.langs.length > 1 ? "Rotates in this order, one per interview day" : "Pick one, or several to rotate"
-                                    }
-
-                                    Row {
-                                        visible: !card.pickingLangs
-                                        spacing: Tokens.spacing.extraSmall
-
-                                        Repeater {
-                                            model: card.langs
-
-                                            Chip {
-                                                required property string modelData
-
-                                                text: root.langName(modelData)
-                                                accent: Practice.langColours[modelData] ?? ""
-                                                selected: true
-                                                onClicked: card.pickingLangs = true
-                                            }
-                                        }
-                                    }
-
-                                    IconButton {
-                                        icon: card.pickingLangs ? "expand_less" : "edit"
-                                        type: IconButton.Text
-                                        onClicked: card.pickingLangs = !card.pickingLangs
-                                    }
-                                }
-
-                                Flow {
-                                    Layout.fillWidth: true
-                                    visible: card.pickingLangs
-                                    spacing: Tokens.spacing.extraSmall
-
-                                    Repeater {
-                                        model: Practice.languages
-
-                                        Chip {
-                                            required property var modelData
-
-                                            text: {
-                                                const at = card.langs.indexOf(modelData.id);
-                                                return at >= 0 && card.langs.length > 1 ? `${at + 1}  ${modelData.name}` : modelData.name;
-                                            }
-                                            accent: modelData.colour
-                                            selected: card.langs.includes(modelData.id)
-                                            onClicked: root.setTrack(card.index, "langs", root.toggleIn(card.langs, modelData.id))
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        ConnectedRect {
-                            Layout.fillWidth: true
-                            implicitHeight: diffRow.implicitHeight + Tokens.padding.medium * 2
-
-                            RowLayout {
-                                id: diffRow
-
-                                anchors.fill: parent
-                                anchors.margins: Tokens.padding.medium
-                                anchors.leftMargin: Tokens.padding.largeIncreased
-                                anchors.rightMargin: Tokens.padding.largeIncreased
-                                spacing: Tokens.spacing.medium
-
-                                RowLabel {
-                                    text: "Difficulty"
-                                }
-
-                                Segmented {
-                                    options: (card.track.progression ?? "rotate") === "rotate" ? root.difficulties : root.difficulties.filter(d => d !== "ramp")
-                                    current: card.track.difficulty ?? "easy-medium"
-                                    onPicked: value => root.setTrack(card.index, "difficulty", value)
-                                }
-                            }
-                        }
-
-                        ConnectedRect {
-                            Layout.fillWidth: true
-                            implicitHeight: notesRow.implicitHeight + Tokens.padding.medium * 2
-
-                            RowLayout {
-                                id: notesRow
-
-                                anchors.fill: parent
-                                anchors.margins: Tokens.padding.medium
-                                anchors.leftMargin: Tokens.padding.largeIncreased
-                                anchors.rightMargin: Tokens.padding.largeIncreased
-                                spacing: Tokens.spacing.medium
-
-                                RowLabel {
-                                    text: "Progression"
-                                    subtext: (card.track.progression ?? "rotate") === "in order" ? "Repeat an unfinished problem until it is done" : "A new problem each day; skipped ones return next week"
-                                }
-
-                                Item {
-                                    Layout.fillWidth: true
-                                }
-
-                                Segmented {
-                                    options: ["rotate", "in order"]
-                                    current: card.track.progression ?? "rotate"
-                                    onPicked: value => root.setTrack(card.index, "progression", value)
-                                }
-                            }
-                        }
-
-                        ConnectedRect {
-                            Layout.fillWidth: true
-                            implicitHeight: lenRow.implicitHeight + Tokens.padding.medium * 2
-
-                            RowLayout {
-                                id: lenRow
-
-                                anchors.fill: parent
-                                anchors.margins: Tokens.padding.medium
-                                anchors.leftMargin: Tokens.padding.largeIncreased
-                                anchors.rightMargin: Tokens.padding.largeIncreased
-                                spacing: Tokens.spacing.medium
-
-                                RowLabel {
-                                    text: "Length"
-                                    subtext: card.untimedLength ? "No time limit; Submit ends coding" : card.customLength ? "Minutes for this track" : `Default: ${root.draft?.coding_minutes ?? 45} min coding`
-                                }
-
-                                StyledText {
-                                    visible: card.customLength
-                                    text: "coding"
-                                    color: Colours.palette.m3outline
-                                    font: Tokens.font.label.small
-                                }
-
-                                StyledSpinBox {
-                                    visible: card.customLength
-                                    from: 5
-                                    to: 240
-                                    stepSize: 5
-                                    value: card.track.coding_minutes ?? root.draft?.coding_minutes ?? 45
-                                    cLayer: 2
-                                    onValueModified: root.setTrackLength(card.index, Math.round(value))
-                                }
-
-                                Segmented {
-                                    options: ["default", "custom", "untimed"]
-                                    current: card.untimedLength ? "untimed" : card.customLength ? "custom" : "default"
-                                    onPicked: value => root.setTrackLength(card.index, value === "custom" ? root.draft.coding_minutes : value === "untimed" ? 0 : null)
-                                }
-                            }
-                        }
-
-                        ConnectedRect {
-                            Layout.fillWidth: true
-                            implicitHeight: trackSectionsCol.implicitHeight + Tokens.padding.medium * 2
-
-                            ColumnLayout {
-                                id: trackSectionsCol
-
-                                anchors.fill: parent
-                                anchors.margins: Tokens.padding.medium
-                                anchors.leftMargin: Tokens.padding.largeIncreased
-                                anchors.rightMargin: Tokens.padding.largeIncreased
-                                spacing: Tokens.spacing.small
-
-                                RowLayout {
-                                    Layout.fillWidth: true
-                                    spacing: Tokens.spacing.medium
-
-                                    RowLabel {
-                                        text: "Review sections"
-                                        subtext: card.track.review_sections ? "One heading per line, for this track only" : `Default: ${(root.draft?.review_sections ?? []).join(", ")}`
-                                    }
-
-                                    Item {
-                                        Layout.fillWidth: true
-                                    }
-
-                                    Segmented {
-                                        options: ["default", "custom"]
-                                        current: card.track.review_sections ? "custom" : "default"
-                                        onPicked: value => root.setTrack(card.index, "review_sections", value === "custom" ? root.copy(root.draft.review_sections) : null)
-                                    }
-                                }
-
-                                Area {
-                                    visible: !!card.track.review_sections
-                                    Layout.fillWidth: true
-                                    Layout.preferredHeight: 84
-                                    placeholder: "Mistakes\nFurther optimisation\nTaught"
-                                    text: (card.track.review_sections ?? []).join("\n")
-                                    onEdited: value => root.setTrack(card.index, "review_sections", root.lines(value))
-                                }
-                            }
-                        }
-
-                        ConnectedRect {
-                            Layout.fillWidth: true
-                            implicitHeight: ctxCol.implicitHeight + Tokens.padding.medium * 2
-
-                            ColumnLayout {
-                                id: ctxCol
-
-                                anchors.fill: parent
-                                anchors.margins: Tokens.padding.medium
-                                anchors.leftMargin: Tokens.padding.largeIncreased
-                                anchors.rightMargin: Tokens.padding.largeIncreased
-                                spacing: Tokens.spacing.small
-
-                                RowLabel {
-                                    text: "Context"
-                                    subtext: "Added to the question style for this track only"
-                                }
-
-                                Area {
-                                    Layout.fillWidth: true
-                                    Layout.preferredHeight: 64
-                                    placeholder: "e.g. graphs only, or teach the language as we go"
-                                    text: card.track.context ?? ""
-                                    onEdited: value => root.setTrack(card.index, "context", value)
-                                }
-                            }
-                        }
-
-                        ConnectedRect {
-                            Layout.fillWidth: true
-                            implicitHeight: memCol.implicitHeight + Tokens.padding.medium * 2
-
-                            ColumnLayout {
-                                id: memCol
-
-                                anchors.fill: parent
-                                anchors.margins: Tokens.padding.medium
-                                anchors.leftMargin: Tokens.padding.largeIncreased
-                                anchors.rightMargin: Tokens.padding.largeIncreased
-                                spacing: Tokens.spacing.small
-
-                                RowLabel {
-                                    text: "Memory"
-                                    subtext: "What is tracked between problems and how prompts use it"
-                                }
-
-                                Area {
-                                    Layout.fillWidth: true
-                                    Layout.preferredHeight: 84
-                                    placeholder: "e.g. show new syntax in the prompt for the first 3 problems that need it"
-                                    text: card.track.memory ?? ""
-                                    onEdited: value => root.setTrack(card.index, "memory", value)
-                                }
-                            }
-                        }
-
-                        ConnectedRect {
-                            last: true
-                            Layout.fillWidth: true
-                            implicitHeight: intCol.implicitHeight + Tokens.padding.medium * 2
-
-                            ColumnLayout {
-                                id: intCol
-
-                                anchors.fill: parent
-                                anchors.margins: Tokens.padding.medium
-                                anchors.leftMargin: Tokens.padding.largeIncreased
-                                anchors.rightMargin: Tokens.padding.largeIncreased
-                                spacing: Tokens.spacing.small
-
-                                RowLabel {
-                                    text: "Interviewer"
-                                    subtext: "Added to the interviewer rules for this track only"
-                                }
-
-                                Area {
-                                    Layout.fillWidth: true
-                                    Layout.preferredHeight: 84
-                                    placeholder: "e.g. act as a tutor on the language"
-                                    text: card.track.interviewer ?? ""
-                                    onEdited: value => root.setTrack(card.index, "interviewer", value)
-                                }
-                            }
-                        }
+                    model: card.pickingLangs ? [] : card.langs
+
+                    Chip {
+                        required property string modelData
+
+                        text: Practice.langNames[modelData] ?? modelData
+                        accent: Practice.langColours[modelData] ?? ""
+                        selected: true
+                        onClicked: card.pickingLangs = true
                     }
                 }
+
+                IconButton {
+                    icon: card.pickingLangs ? "expand_less" : "edit"
+                    type: IconButton.Text
+                    onClicked: card.pickingLangs = !card.pickingLangs
+                }
+            }
+
+            Flow {
+                Layout.fillWidth: true
+                visible: card.pickingLangs
+                spacing: Tokens.spacing.extraSmall
+
+                Repeater {
+                    model: Practice.languages
+
+                    Chip {
+                        required property var modelData
+
+                        text: {
+                            const at = card.langs.indexOf(modelData.id);
+                            return at >= 0 && card.langs.length > 1 ? `${at + 1}  ${modelData.name}` : modelData.name;
+                        }
+                        accent: modelData.colour
+                        selected: card.langs.includes(modelData.id)
+                        onClicked: root.setTrack(card.index, "langs", root.toggleIn(card.langs, modelData.id))
+                    }
+                }
+            }
+
+            Line {
+                label: "Difficulty"
+
+                Segmented {
+                    options: (card.track.progression ?? "rotate") === "rotate" ? root.difficulties : root.difficulties.filter(d => d !== "ramp")
+                    current: card.track.difficulty ?? "easy-medium"
+                    onPicked: value => root.setTrack(card.index, "difficulty", value)
+                }
+            }
+
+            Line {
+                label: "Unfinished questions"
+
+                Segmented {
+                    readonly property var values: ({
+                            "move on": "rotate",
+                            "repeat until done": "in order"
+                        })
+
+                    options: Object.keys(values)
+                    current: (card.track.progression ?? "rotate") === "rotate" ? "move on" : "repeat until done"
+                    onPicked: value => root.setTrack(card.index, "progression", values[value])
+                }
+            }
+
+            Line {
+                label: "Length"
+
+                StyledSpinBox {
+                    visible: card.customLength
+                    from: 5
+                    to: 240
+                    stepSize: 5
+                    value: card.track.coding_minutes || (root.draft?.coding_minutes ?? 45)
+                    cLayer: 2
+                    onValueModified: root.setTrackLength(card.index, Math.round(value))
+                }
+
+                Segmented {
+                    options: ["default", "custom", "untimed"]
+                    current: card.untimedLength ? "untimed" : card.customLength ? "custom" : "default"
+                    onPicked: value => root.setTrackLength(card.index, value === "custom" ? root.draft.coding_minutes : value === "untimed" ? 0 : null)
+                }
+            }
+
+            Field {
+                label: "Questions"
+
+                Area {
+                    placeholder: "Graphs only, or teach the language as we go"
+                    text: card.track.context ?? ""
+                    onEdited: value => root.setTrack(card.index, "context", value)
+                }
+            }
+
+            Field {
+                label: "What to remember between questions"
+
+                Area {
+                    placeholder: "Show new syntax in the prompt for the first 3 problems that need it"
+                    text: card.track.memory ?? ""
+                    onEdited: value => root.setTrack(card.index, "memory", value)
+                }
+            }
+
+            Field {
+                label: "Interviewer"
+
+                Area {
+                    placeholder: "Act as a tutor on the language"
+                    text: card.track.interviewer ?? ""
+                    onEdited: value => root.setTrack(card.index, "interviewer", value)
+                }
+            }
+
+            Line {
+                label: "Review headings"
+
+                Segmented {
+                    options: ["default", "custom"]
+                    current: card.track.review_sections ? "custom" : "default"
+                    onPicked: value => root.setTrack(card.index, "review_sections", value === "custom" ? root.copy(root.draft.review_sections) : null)
+                }
+            }
+
+            Area {
+                visible: !!card.track.review_sections
+                text: (card.track.review_sections ?? []).join("\n")
+                onEdited: value => root.setTrack(card.index, "review_sections", root.lines(value))
             }
         }
     }
@@ -810,13 +545,16 @@ Item {
             spacing: Tokens.spacing.medium
 
             MaterialIcon {
-                text: Practice.settingsFailed ? "error" : root.dirty ? "edit_note" : Practice.settingsDoc?.customised ? "tune" : "check_circle"
+                visible: status.text !== ""
+                text: Practice.settingsFailed ? "error" : root.dirty ? "edit_note" : "check_circle"
                 color: Practice.settingsFailed ? Colours.palette.m3error : root.dirty ? Colours.palette.m3primary : Colours.palette.m3outline
             }
 
             StyledText {
+                id: status
+
                 Layout.fillWidth: true
-                text: Practice.settingsMessage || (root.dirty ? "Unsaved changes" : Practice.settingsDoc?.customised ? "Customised settings in use" : "Not set up: this is the reference example, save to put settings in force")
+                text: Practice.settingsFailed ? Practice.settingsMessage : root.dirty ? "Unsaved changes" : Practice.settingsMessage || (Practice.settingsDoc?.customised ? "" : "Not set up yet: save to use these")
                 color: Practice.settingsFailed ? Colours.palette.m3error : Colours.palette.m3onSurfaceVariant
                 elide: Text.ElideRight
                 font: Tokens.font.body.small
@@ -825,14 +563,21 @@ Item {
             TextButton {
                 text: "Defaults"
                 type: TextButton.Text
-                onClicked: root.draft = root.copy(Practice.settingsDoc.defaults)
+                onClicked: {
+                    root.page = root.generalPage;
+                    root.draft = root.copy(Practice.settingsDoc.defaults);
+                    root.epoch++;
+                }
             }
 
             TextButton {
                 text: "Revert"
                 type: TextButton.Text
                 disabled: !root.dirty
-                onClicked: root.revert()
+                onClicked: {
+                    root.page = Math.min(root.page, Practice.settings.tracks.length - 1);
+                    root.revert();
+                }
             }
 
             TextButton {
@@ -854,29 +599,86 @@ Item {
         }
     }
 
-    component RowLabel: ColumnLayout {
-        id: rowLabel
+    component NavItem: StyledRect {
+        id: item
 
         property string text
-        property string subtext
+        property string icon
+        property color accent: "transparent"
+        property bool dimmed
+        property int target
+        readonly property bool current: root.page === target
 
         Layout.fillWidth: true
-        spacing: 0
+        implicitHeight: 40
+        radius: Tokens.rounding.small
+        color: current ? Colours.palette.m3primary : itemMouse.containsMouse ? Colours.palette.m3surfaceContainerHighest : "transparent"
+        opacity: dimmed ? 0.55 : 1
 
-        StyledText {
-            Layout.fillWidth: true
-            text: rowLabel.text
-            font: Tokens.font.body.small
-            wrapMode: Text.Wrap
+        RowLayout {
+            anchors.fill: parent
+            anchors.leftMargin: Tokens.padding.medium
+            anchors.rightMargin: Tokens.padding.medium
+            spacing: Tokens.spacing.small
+
+            MaterialIcon {
+                visible: !!item.icon
+                text: item.icon
+                color: name.color
+            }
+
+            Rectangle {
+                visible: !item.icon
+                implicitWidth: 10
+                implicitHeight: 10
+                color: item.accent
+            }
+
+            ElidedText {
+                id: name
+
+                Layout.fillWidth: true
+                text: item.text
+                elide: Text.ElideRight
+                color: item.current ? Colours.palette.m3onPrimary : Colours.palette.m3onSurface
+                font: Tokens.font.body.small
+            }
         }
 
+        MouseArea {
+            id: itemMouse
+
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: root.page = item.target
+        }
+    }
+
+    component Field: ColumnLayout {
+        property alias label: fieldLabel.text
+
+        Layout.fillWidth: true
+        spacing: Tokens.spacing.small
+
         StyledText {
+            id: fieldLabel
+
+            font: Tokens.font.body.small
+        }
+    }
+
+    component Line: RowLayout {
+        property alias label: lineLabel.text
+
+        Layout.fillWidth: true
+        spacing: Tokens.spacing.medium
+
+        StyledText {
+            id: lineLabel
+
             Layout.fillWidth: true
-            visible: !!rowLabel.subtext
-            text: rowLabel.subtext
-            color: Colours.palette.m3outline
-            font: Tokens.font.label.small
-            wrapMode: Text.Wrap
+            font: Tokens.font.body.small
         }
     }
 
@@ -1006,46 +808,37 @@ Item {
         property string placeholder
         signal edited(string value)
 
+        Layout.fillWidth: true
+        implicitHeight: edit.height + Tokens.padding.medium * 2
         radius: Tokens.rounding.small
         border.width: 1
         border.color: edit.activeFocus ? Colours.palette.m3primary : Colours.palette.m3outlineVariant
 
-        StyledFlickable {
-            id: areaFlick
+        TextEdit {
+            id: edit
 
-            anchors.fill: parent
-            anchors.margins: Tokens.padding.medium
-            contentHeight: edit.implicitHeight
-            clip: true
-            boundsBehavior: Flickable.StopAtBounds
-
-            TextEdit {
-                id: edit
-
-                width: areaFlick.width
-                wrapMode: TextEdit.Wrap
-                color: Colours.palette.m3onSurface
-                selectionColor: Qt.alpha(Colours.palette.m3primary, 0.4)
-                selectByMouse: true
-                font: Tokens.font.body.small
-                onTextChanged: {
-                    if (activeFocus)
-                        area.edited(text);
-                }
-                onCursorRectangleChanged: {
-                    if (cursorRectangle.y + cursorRectangle.height > areaFlick.contentY + areaFlick.height)
-                        areaFlick.contentY = cursorRectangle.y + cursorRectangle.height - areaFlick.height;
-                    else if (cursorRectangle.y < areaFlick.contentY)
-                        areaFlick.contentY = cursorRectangle.y;
-                }
-            }
-        }
-
-        StyledText {
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.top: parent.top
             anchors.margins: Tokens.padding.medium
+            height: Math.max(96, contentHeight)
+            wrapMode: TextEdit.Wrap
+            color: Colours.palette.m3onSurface
+            selectionColor: Qt.alpha(Colours.palette.m3primary, 0.4)
+            selectByMouse: true
+            font: Tokens.font.body.small
+            onTextChanged: {
+                if (activeFocus)
+                    area.edited(text);
+            }
+            onCursorRectangleChanged: {
+                if (activeFocus)
+                    flick.reveal(edit, cursorRectangle);
+            }
+        }
+
+        StyledText {
+            anchors.fill: edit
             visible: !edit.text && !edit.activeFocus
             text: area.placeholder
             color: Colours.palette.m3outline
