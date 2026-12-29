@@ -32,7 +32,10 @@
 
 (defun liana-agent--task-line (item)
   (string-join (list (if (string-empty-p (plist-get item :id)) "-" (plist-get item :id)) "task"
-                     (format "%s %s: %s" (plist-get item :todo) (plist-get item :category) (plist-get item :title))
+                     (format "%s%s %s: %s" (plist-get item :todo)
+                             (if (string-empty-p (plist-get item :blocker)) ""
+                               (format " (blocked by %s)" (plist-get item :blocker)))
+                             (plist-get item :category) (plist-get item :title))
                      (abbreviate-file-name (plist-get item :file)))
                "\t"))
 

@@ -73,7 +73,8 @@
           (t (format "due %s" (string-trim (format-time-string "%e %b" time)))))))
 
 (defun liana-plan--open-p (item)
-  (and (not (eq t (plist-get item :done))) (member (plist-get item :todo) '("TODO" "NEXT"))))
+  (and (not (eq t (plist-get item :done))) (equal "TODO" (plist-get item :todo))
+       (string-empty-p (or (plist-get item :blocker) ""))))
 
 (defun liana-plan--planned-p (item)
   "Whether ITEM is already meant for today."
@@ -108,7 +109,6 @@
           (let ((days (liana-plan--days-until (plist-get item :deadline))))
             (when (< days 30) (add (* 100 (- 30 days)) (liana-plan--when (plist-get item :deadline))))))
         (when (equal "A" (plist-get item :priority)) (add 0 "priority A"))
-        (when (equal "NEXT" (plist-get item :todo)) (add 1500 "marked next"))
         (when (equal "active" (plist-get item :kind)) (add 200 nil))
         (when (seq-some (lambda (entry) (and (equal (plist-get item :title) (plist-get entry :title))
                                              (<= -3 (liana-plan--days-until (plist-get entry :day)))))

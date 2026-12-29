@@ -1,13 +1,14 @@
 ;;; liana-agenda.el --- Today's agenda as data -*- lexical-binding: t; -*-
 
 (require 'liana-note)
+(require 'liana-block)
 (require 'org-agenda)
 (require 'org-clock)
 (require 'org-duration)
 (require 'calendar)
 (require 'text-property-search)
 
-(defconst liana-agenda--dated "^\\*+ (TODO|NEXT|WAITING) |<[0-9]{4}-[0-9]{2}-[0-9]{2}")
+(defconst liana-agenda--dated "^\\*+ TODO |<[0-9]{4}-[0-9]{2}-[0-9]{2}")
 
 (defun liana-task-files ()
   "Notes a task can be moved to: those with tasks, indexes, projects and the task list."
@@ -39,11 +40,11 @@
   (seq-uniq (remove liana-agenda-loose categories)))
 
 (defun liana-agenda--blocked-p (entry)
-  "Whether the task of ENTRY waits for its parts or another task."
+  "Whether the task of ENTRY waits for its parts, which are listed instead."
   (org-with-point-at (or (get-text-property 0 'org-hd-marker entry)
                          (get-text-property 0 'org-marker entry))
     (org-back-to-heading t)
-    (and (not (org-entry-is-done-p)) (org-entry-blocked-p))))
+    (and (not (org-entry-is-done-p)) (org-entry-blocked-p) (not (liana-waits-for)))))
 
 (defun liana-agenda--clocks ()
   "Clocked time on the heading at point, as (DAY . MINUTES)."
@@ -79,7 +80,8 @@
     (org-with-point-at (or (get-text-property 0 'org-hd-marker entry)
                            (get-text-property 0 'org-marker entry))
       (org-back-to-heading t)
-      (let ((priority (nth 3 (org-heading-components))))
+      (let ((priority (nth 3 (org-heading-components)))
+            (blocker (liana-waits-for)))
         (list :id (or (org-entry-get (point) "ID") "")
               :pos (point)
               :file buffer-file-name
@@ -87,9 +89,10 @@
               :todo (if (equal "repeated" type) "DONE" (or (org-get-todo-state) ""))
               :done (if (or (org-entry-is-done-p) (equal "repeated" type)) t :false)
               :kind (cond ((not (string-prefix-p "todo" type)) "today")
-                          ((equal "NEXT" (org-get-todo-state)) "next")
+                          (blocker "blocked")
                           ((member liana-agenda-someday-tag (org-get-tags)) "someday")
                           (t "open"))
+              :blocker (or blocker "")
               :worked (liana-agenda--worked-today)
               :theme (liana-theme-of (org-get-tags))
               :type type
@@ -154,24 +157,24 @@
   "Heading ITEM is listed under, empty for today."
   (pcase (plist-get item :kind)
     ("today" "")
+    ("blocked" "Blocked")
     ((and "someday" (guard (not (equal "project" liana-agenda-order)))) "Someday")
     ((guard (liana-agenda-sorted-p)) (concat "By " liana-agenda-order))
     ((guard (equal "theme" liana-agenda-order))
      (let ((theme (plist-get item :theme))) (if (string-empty-p theme) "No theme" theme)))
-    ("next" "Next")
     ("someday" "Someday")
     (_ (if (equal liana-agenda-loose (plist-get item :category)) "Loose tasks"
          (plist-get item :category)))))
 
 (defun liana-agenda--rank (item)
-  "Where ITEM comes: today, Next, active projects, other projects, loose, someday."
+  "Where ITEM comes: today, active projects, other projects, loose, blocked, someday."
   (pcase (plist-get item :kind)
     ("today" (list 0 (plist-get item :file) (plist-get item :pos)))
-    ("next" (list 2 ""))
     ("active" (list 3 (plist-get item :category)))
     ("open" (list (if (equal liana-agenda-loose (plist-get item :category)) 5 4)
                   (plist-get item :category)))
-    (_ (list 6 ""))))
+    ("blocked" (list 6 ""))
+    (_ (list 7 ""))))
 
 (defun liana-agenda-arrange (items)
   "ITEMS in the chosen order, today's first."
@@ -179,17 +182,17 @@
     (sort items :key (lambda (item)
                        (if (equal "today" (plist-get item :kind))
                            (append (list 0 0 "") (liana-agenda--sort-key item))
-                         (append (list 1 (if (equal "someday" (plist-get item :kind)) 1 0)
+                         (append (list 1 (pcase (plist-get item :kind) ("blocked" 1) ("someday" 2) (_ 0))
                                        (if (liana-agenda-sorted-p) ""
                                              (let ((theme (plist-get item :theme)))
                                                (if (string-empty-p theme) "~" theme))))
                                  (liana-agenda--sort-key item)))))))
 
 (defun liana-agenda--mark-active (items)
-  "Mark the open ITEMS of projects that have something for today or Next."
+  "Mark the open ITEMS of projects that have something for today."
   (let ((active (liana-agenda--projects
                  (mapcar (lambda (item) (plist-get item :category))
-                         (seq-filter (lambda (item) (member (plist-get item :kind) '("today" "next")))
+                         (seq-filter (lambda (item) (equal "today" (plist-get item :kind)))
                                      items)))))
     (dolist (item items items)
       (when (and (equal "open" (plist-get item :kind)) (member (plist-get item :category) active))
@@ -209,7 +212,7 @@
     entries))
 
 (defun liana-agenda-items ()
-  "The daily agenda: today, Next, the rest of their projects, then everything else."
+  "The daily agenda: today, the rest of their projects, then everything else."
   (liana-theme-offer)
   (let* ((files (liana-agenda-files))
          (today (calendar-gregorian-from-absolute (org-today)))
@@ -386,30 +389,48 @@ PLACE holds the arguments of `liana-agenda--goto'."
   (add-hook 'pre-command-hook #'liana-agenda--save-after-command nil t))
 
 (defun liana-agenda-setup ()
+  (liana-block-setup)
+  (advice-add 'org-agenda--mark-blocked-entry :around #'liana-agenda--mark-waiting)
+  (add-hook 'org-agenda-finalize-hook #'liana-agenda--show-blockers)
   (add-hook 'org-agenda-mode-hook #'liana-agenda-save-changes)
   (dolist (command '(org-agenda org-agenda-redo))
     (advice-add command :before #'liana-agenda-use-every-task)))
 
-(defun liana-agenda--next-categories ()
-  "Projects with a task marked Next."
-  (mapcan (lambda (file)
-            (with-current-buffer (liana-buffer file)
-              (org-with-wide-buffer
-               (goto-char (point-min))
-               (let ((case-fold-search nil))
-                 (when (re-search-forward "^\\*+ NEXT " nil t) (list (org-get-category)))))))
-          org-agenda-files))
+(defun liana-agenda--mark-waiting (mark entry)
+  "Note on ENTRY what it waits for, so that MARK does not hide it."
+  (let* ((marker (get-text-property 0 'org-hd-marker entry))
+         (blocker (and marker (get-text-property 0 'todo-state entry)
+                       (org-with-point-at marker (liana-waits-for)))))
+    (if (null blocker) (funcall mark entry)
+      (put-text-property 0 (length entry) 'liana-blocker blocker entry)
+      entry)))
+
+(defun liana-agenda--waiting-p (entry)
+  (get-text-property 0 'liana-blocker entry))
+
+(defun liana-agenda--show-blockers ()
+  "Say on each blocked task what it waits for."
+  (save-excursion
+    (goto-char (point-min))
+    (while (not (eobp))
+      (when-let* ((blocker (get-text-property (point) 'liana-blocker))
+                  (overlay (make-overlay (pos-bol) (pos-eol))))
+        (overlay-put overlay 'evaporate t)
+        (overlay-put overlay 'after-string (propertize (format "  (blocked by %s)" blocker) 'face 'shadow)))
+      (forward-line 1))))
 
 (defvar liana-agenda--active nil
-  "Projects with something for today or Next in the agenda being built.")
+  "Projects with something for today in the agenda being built.")
 
 (defun liana-agenda-groups ()
   "How `org-super-agenda' groups open tasks, once today's part of the agenda is written."
   (pcase liana-agenda-order
     ("project" (liana-agenda--project-groups))
-    ("theme" `((:name "Someday" :tag ,liana-agenda-someday-tag :order 9)
+    ("theme" `((:name "Blocked" :pred liana-agenda--waiting-p :order 8)
+               (:name "Someday" :tag ,liana-agenda-someday-tag :order 9)
                (:auto-map liana-agenda--theme-group)))
-    (_ `((:name "Someday" :tag ,liana-agenda-someday-tag :order 9)
+    (_ `((:name "Blocked" :pred liana-agenda--waiting-p :order 8)
+         (:name "Someday" :tag ,liana-agenda-someday-tag :order 9)
          (:name ,(concat "By " liana-agenda-order) :anything t)))))
 
 (defun liana-agenda--theme-group (_item)
@@ -422,10 +443,9 @@ PLACE holds the arguments of `liana-agenda--goto'."
                    (while (setq match (text-property-search-forward 'org-category))
                      (push (prop-match-value match) found))
                    found))))
-    (setq liana-agenda--active (liana-agenda--projects
-                                (append today (liana-agenda--next-categories)))))
-  `((:name "Next" :todo "NEXT" :order 1)
-    (:name "Someday" :tag ,liana-agenda-someday-tag :order 5)
+    (setq liana-agenda--active (liana-agenda--projects today)))
+  `((:name "Blocked" :pred liana-agenda--waiting-p :order 5)
+    (:name "Someday" :tag ,liana-agenda-someday-tag :order 6)
     (:name "Loose tasks" :category ,liana-agenda-loose :order 4)
     (:auto-map liana-agenda--active-project :order 2)
     (:auto-map liana-agenda--project :order 3)))
@@ -448,8 +468,8 @@ PLACE holds the arguments of `liana-agenda--goto'."
         (goto-char (pos-bol))
         (when (let ((name (string-trim (buffer-substring-no-properties (point) (pos-eol)))))
                 (if (equal "project" liana-agenda-order)
-                    (not (member name (cons "Next" liana-agenda--active)))
-                  (equal "Someday" name)))
+                    (not (member name liana-agenda--active))
+                  (member name '("Blocked" "Someday"))))
           (outline-hide-subtree))
         (goto-char (pos-eol))))))
 

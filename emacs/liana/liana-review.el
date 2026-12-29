@@ -69,10 +69,11 @@
 
 (defun liana-promote (&optional plain)
   "Move the entry at point into its own final note, keeping its ID.
-Its parts become tasks there, unless PLAIN.  A task with dates stays a task."
+Its embedded notes take its metadata and become tasks, unless PLAIN.  A task with dates stays a task."
   (interactive "P")
   (liana--check-promotable)
-  (unless plain (liana--settle-parts 'as-tasks))
+  (liana--take-metadata "final")
+  (liana--settle-embedded "final" plain)
   (let* ((title (org-get-heading t t t t))
          (source buffer-file-name)
          (id (or (org-id-get) (org-id-new)))
@@ -89,10 +90,11 @@ Its parts become tasks there, unless PLAIN.  A task with dates stays a task."
     (liana-visit id)))
 
 (defun liana-route-to-task ()
-  "Move the entry at point to the task list, its parts becoming tasks too."
+  "Move the entry at point to the task list, its embedded notes becoming tasks too."
   (interactive)
   (liana--check-promotable)
-  (liana--settle-parts 'as-tasks)
+  (liana--take-metadata "task")
+  (liana--settle-embedded "task")
   (liana-set-class "task")
   (org-todo "TODO")
   (org-id-get-create)
@@ -259,6 +261,7 @@ Its parts become tasks there, unless PLAIN.  A task with dates stays a task."
   (vulpea-db-query
    (lambda (note)
      (and (equal "final" (liana-class-of note))
+          (equal 0 (vulpea-note-level note))
           (not (seq-some (lambda (link)
                            (member (plist-get link :type) (cons "id" liana-link-kinds)))
                          (vulpea-note-links note)))))))

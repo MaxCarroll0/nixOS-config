@@ -886,6 +886,20 @@ Aspell with a British dictionary backs =ispell=; =flyspell= checks prose buffers
 
 #+end_src
 
+=C-,= goes to the next misspelling, =M-$= corrects the word and =C-h .= says why something is marked.
+In code, =M-g n= and =M-g p= go to the next and previous error.
+
+#+begin_src emacs-lisp
+
+(use-package flymake
+  :ensure nil
+  :defer t
+  :bind (:map flymake-mode-map
+              ("M-g n" . flymake-goto-next-error)
+              ("M-g p" . flymake-goto-prev-error)))
+
+#+end_src
+
 * Git
 ** Magit
 
@@ -9937,7 +9951,7 @@ The code lives in =emacs/liana=; this section holds its settings and the =C-c n=
 |----------------------------------+-----------------------------|
 | Capture (class-aware)            | =liana-capture=             |
 | Scratchpad for today             | =liana-scratch=             |
-| Part of a note                   | =liana-part=                |
+| Note inside a note               | =C-<return>=                |
 | Note from a scratch line         | =liana-new-from-scratch=    |
 | Reference capture + dedup        | =liana-new-reference=       |
 | Daily buffer                     | =liana-daily=               |
@@ -9964,6 +9978,7 @@ The code lives in =emacs/liana=; this section holds its settings and the =C-c n=
 | Daily agenda, evening review     | =liana-agenda=              |
 | Key menu in the agenda           | =?=                         |
 | Order of the agenda              | =V= in the agenda           |
+| State of a task, blocked by      | =C-c C-t=, =t= in the agenda|
 | Theme of a task                  | =@= in the agenda           |
 | Tasks of a theme, new theme      | =liana-theme-tasks=         |
 | Suggest a task for today         | =liana-suggest-task=        |
@@ -9987,7 +10002,7 @@ Built-in Org settings the rest assumes.
   :custom
   (org-directory "~/org/roam/")
   (org-id-link-to-org-use-id 'create-if-interactive)
-  (org-todo-keywords '((sequence "TODO" "NEXT" "WAITING(w)" "|" "DONE" "CANCELLED(c)")))
+  (org-todo-keywords '((sequence "TODO" "|" "DONE" "CANCELLED(c)")))
   (org-refile-targets '((liana-task-files :maxlevel . 2)))
   (org-log-into-drawer t)
   (org-use-fast-tag-selection nil)
@@ -10013,15 +10028,18 @@ Vulpea indexes every entry that has an ID, with its links and fields, and =fswat
 (use-package liana
   :ensure nil
   :demand t
+  :bind (:map org-mode-map
+              ("C-c C-t" . liana-todo)
+              ("C-<return>" . liana-embedded-or-heading))
   :config (liana-setup))
 
 #+end_src
 
 ** Daily Agenda
 
-One agenda for the day and for the evening review: today, then =NEXT=, then the rest of those projects, then everything else, folded.
+One agenda for the day and for the evening review: today, then the rest of those projects, then everything else, folded.
 A day lasts until 5am.
-Clocking in and straight out records that a task was worked on, a task with sub-tasks is hidden until they are done, and refiling to a new =Tasks= heading creates it.
+Clocking in and straight out records that a task was worked on, a task with sub-tasks is hidden until they are done, a blocked one is listed apart with what it waits for, and refiling to a new =Tasks= heading creates it.
 
 #+begin_src emacs-lisp
 
@@ -10094,6 +10112,7 @@ Clocking in and straight out records that a task was worked on, a task with sub-
   :bind (:map org-agenda-mode-map
               ("V" . liana-agenda-sort)
               ("@" . liana-theme-set)
+              ("t" . liana-todo)
               ("?" . casual-agenda-operations-tmenu)
               ("C-o" . casual-agenda-tmenu)))
 
@@ -10227,9 +10246,10 @@ Citations run on the built-in =org-cite= with =citar= for completion; =citar-vul
     ("m" "embed a note"          liana-embed)
     ("M" "show or hide embeds"   liana-toggle-embeds)]
    ["This note: sort"
-    ("s" "new part"              liana-part)
+    ("s" "write a note inside (C-RET)" liana-new-embedded)
     ("p" "make it a lasting note" liana-promote)
     ("k" "make it a task"        liana-route-to-task)
+    ("u" "task state, blocked by" liana-todo)
     ("N" "note from this line"   liana-new-from-scratch)
     ("w" "word count"            liana-word-count-mode)]
    ["This note: add"

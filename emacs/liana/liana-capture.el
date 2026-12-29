@@ -121,58 +121,178 @@
         ((not (org-at-heading-p)) (insert "* ")))
   (goto-char (point-min)))
 
-;;; Parts
+;;; Embedded notes
+
+(defvar-local liana--embedded nil
+  "Where the embedded notes of the note being written start.")
 
 (defun liana--entry-top-p ()
-  "Whether the heading at point is a whole entry rather than a part of one."
-  (or (liana-note-class)
+  "Whether the heading at point is a whole entry rather than something inside one."
+  (or (and (liana-note-class) (= 1 (org-current-level)) (not (org-entry-get (point-min) "CLASS")))
       (and (bound-and-true-p org-capture-mode) (= (point) (point-min)))))
 
-(defun liana-part (&optional nested)
-  "Start a part of this note: a note of its own, kept inside.
-In a part, start the next one; with NESTED, a part of that part.
-Next to a task, or in one, the new part is a task too."
-  (interactive "P")
-  (let ((stars "*") task)
-    (if (org-before-first-heading-p)
-        (goto-char (point-max))
-      (org-back-to-heading t)
-      (setq stars (make-string (+ (org-current-level) (if (or nested (liana--entry-top-p)) 1 0)) ?*)
-            task (org-get-todo-state))
-      (goto-char (save-excursion (org-end-of-subtree t) (point))))
+(defun liana--embedded-p ()
+  "Whether the heading at point is an embedded note."
+  (and (not (liana--entry-top-p))
+       (or (org-id-get)
+           (seq-some (lambda (marker) (= (point) (save-excursion (goto-char marker) (pos-bol)))) liana--embedded))
+       t))
+
+(defun liana--show-embedded ()
+  "Mark the embedded notes in this buffer with a diamond."
+  (remove-overlays nil nil 'liana-embedded t)
+  (save-excursion
+    (goto-char (point-min))
+    (while (re-search-forward org-outline-regexp-bol nil t)
+      (let ((end (match-end 0)))
+        (goto-char (match-beginning 0))
+        (when (liana--embedded-p)
+          (let ((overlay (make-overlay (point) end)))
+            (overlay-put overlay 'liana-embedded t)
+            (overlay-put overlay 'evaporate t)
+            (overlay-put overlay 'after-string (propertize "◇ " 'face 'shadow))))
+        (goto-char end)))))
+
+(defun liana--mark-embedded ()
+  "Make the heading at point an embedded note, which gets its ID once it is saved."
+  (if (bound-and-true-p org-capture-mode) (push (copy-marker (pos-bol) t) liana--embedded)
+    (org-id-get-create)))
+
+(defun liana--embedded-place (nested)
+  "Go where an embedded note belongs and return its stars and whether it is a task."
+  (if (org-before-first-heading-p)
+      (progn (goto-char (point-max)) (list "*" nil))
+    (org-back-to-heading t)
+    (prog1 (list (make-string (+ (org-current-level) (if (or nested (liana--entry-top-p)) 1 0)) ?*)
+                 (org-get-todo-state))
+      (goto-char (save-excursion (org-end-of-subtree t) (point))))))
+
+(defun liana--insert-embedded (title body nested)
+  "Add an embedded note with TITLE and BODY, leaving point after its title."
+  (pcase-let ((`(,stars ,task) (liana--embedded-place nested)))
     (unless (bolp) (insert "\n"))
-    (insert stars " " (if task "TODO " ""))
-    (unless (bound-and-true-p org-capture-mode)
-      (save-excursion (org-id-get-create)))
-    (when (bound-and-true-p meow-mode) (meow-insert))))
+    (insert stars " " (if task "TODO " "") title)
+    (save-excursion
+      (unless (string-empty-p body) (insert "\n" body))
+      (unless (or (eobp) (looking-at-p "\n")) (insert "\n")))
+    (save-excursion (org-back-to-heading t) (liana--mark-embedded))))
+
+(defun liana--list-entries (text)
+  "The items of the list TEXT as (TITLE . BODY), or nil when it is no list."
+  (let ((item "^\\(?:[-+]\\|[0-9]+[.)]\\) +\\(?:\\[[ X-]\\] +\\)?") (text (string-trim text "\n+")))
+    (when (string-match-p (concat "\\`" (substring item 1)) text)
+      (mapcar (lambda (entry)
+                (let ((lines (split-string entry "\n")))
+                  (cons (string-trim (car lines))
+                        (string-trim-right (replace-regexp-in-string "^  " "" (string-join (cdr lines) "\n"))))))
+              (split-string text item t)))))
+
+(defun liana--embed-region (beg end)
+  "Turn the headings, list items or text between BEG and END into embedded notes."
+  (goto-char beg)
+  (goto-char (pos-bol))
+  (let ((last (copy-marker end)) headings)
+    (save-excursion
+      (while (re-search-forward org-outline-regexp-bol last t)
+        (save-excursion
+          (goto-char (pos-bol))
+          (unless (liana--entry-top-p) (push (point-marker) headings)))))
+    (if headings
+        (dolist (heading headings) (save-excursion (goto-char heading) (unless (liana--embedded-p) (liana--mark-embedded))))
+      (when (org-at-heading-p) (user-error "This is the note itself"))
+      (let* ((text (buffer-substring-no-properties (point) last))
+             (lines (split-string (string-trim text) "\n")))
+        (when (string-blank-p text) (user-error "Nothing selected"))
+        (delete-region (point) last)
+        (when (and (bolp) (looking-at-p "\n")) (delete-char 1))
+        (unless (bobp) (backward-char))
+        (dolist (entry (or (liana--list-entries text) (list (cons (car lines) (string-join (cdr lines) "\n")))))
+          (liana--insert-embedded (car entry) (cdr entry) nil))))))
+
+(defun liana-new-embedded (&optional nested)
+  "Write a note inside this one, or turn the selection into notes inside this one.
+Each selected heading or list item becomes a note; other text becomes one, titled by its first line.
+Inside an embedded note, start the next one; with NESTED, one inside it.
+Next to a task, or in one, it is a task too.  Any other heading stays a mere section."
+  (interactive "P")
+  (if (not (use-region-p))
+      (progn (liana--insert-embedded "" "" nested)
+             (when (bound-and-true-p meow-mode) (meow-insert)))
+    (let ((beg (region-beginning)) (end (region-end)))
+      (deactivate-mark)
+      (liana--embed-region beg end)))
+  (liana--show-embedded))
+
+(defun liana-embedded-or-heading ()
+  "Write an embedded note in a note of mine, or insert a heading in another Org file."
+  (interactive)
+  (call-interactively
+   (if (or (bound-and-true-p org-capture-mode) (bound-and-true-p liana-scratch-mode)
+           (liana-note-file-p (buffer-file-name (buffer-base-buffer))))
+       #'liana-new-embedded
+     #'org-insert-heading-respect-content)))
 
 (defvar liana--captured-task nil
   "ID of the note just written, when its title is marked as a task.")
 
-(defun liana--settle-parts (&optional as-tasks)
-  "Make each part of the entry at point a note, and group task parts under its title.
-With AS-TASKS, make every part a task."
+(defconst liana--context-regexp "^:CONTEXT:\n\\(?:.*\n\\)*?:END:\n")
+
+(defun liana--own-context ()
+  "The context drawer of the note at point, or nil."
+  (save-excursion
+    (when (re-search-forward liana--context-regexp
+                             (save-excursion (or (outline-next-heading) (point-max)) (point)) t)
+      (match-string-no-properties 0))))
+
+(defun liana--metadata ()
+  "What the note at point records about itself."
+  (list :created (org-entry-get (point) "CREATED") :context (liana--own-context)
+        :tags (seq-difference (mapcar #'substring-no-properties
+                                      (if (org-before-first-heading-p) org-file-tags (org-get-tags nil t)))
+                              liana-tagged-classes)))
+
+(defun liana--carry-metadata (metadata class)
+  "Give the embedded note at point the METADATA of the note around it, and CLASS."
+  (org-id-get-create)
+  (org-entry-put (point) "CLASS" class)
+  (when-let* ((created (and (not (org-entry-get (point) "CREATED")) (plist-get metadata :created))))
+    (org-entry-put (point) "CREATED" created))
+  (when-let* ((context (and (not (liana--own-context)) (plist-get metadata :context))))
+    (save-excursion
+      (org-end-of-meta-data)
+      (unless (bolp) (insert "\n"))
+      (insert context))))
+
+(defun liana--take-metadata (class)
+  "Give the embedded note at point, about to leave, what the note around it records."
+  (when (liana--embedded-p)
+    (let ((metadata (save-excursion
+                      (while (org-up-heading-safe))
+                      (unless (liana--entry-top-p) (goto-char (point-min)))
+                      (liana--metadata))))
+      (liana--carry-metadata metadata class)
+      (org-set-tags (seq-union (org-get-tags nil t) (plist-get metadata :tags))))))
+
+(defun liana--settle-embedded (&optional class plain)
+  "Give each embedded note of the entry at point an ID, and group tasks under its title.
+With CLASS, that of the entry, it also gets the metadata of the entry and becomes a
+task, unless PLAIN."
   (org-back-to-heading t)
-  (let ((title (org-get-heading t t t t)) (top (point-marker)) tasks)
+  (let ((title (org-get-heading t t t t)) (metadata (liana--metadata)) (top (point-marker)) tasks)
     (org-map-entries (lambda ()
                        (unless (= (point) top)
-                         (when (and as-tasks (not (org-get-todo-state))) (org-todo "TODO"))
-                         (when (org-get-todo-state) (setq tasks t))
-                         (org-id-get-create)))
+                         (when (liana--embedded-p)
+                           (unless (or (null class) plain (org-get-todo-state)) (org-todo "TODO"))
+                           (if class (liana--carry-metadata metadata class) (org-id-get-create)))
+                         (when (org-get-todo-state) (setq tasks t))))
                      nil 'tree)
     (when (and tasks (equal (org-get-category top)
                             (org-with-wide-buffer (org-get-category (point-min)))))
       (org-entry-put top "CATEGORY" title))
     (set-marker top nil)))
 
-(defvar liana-capture-mode-map
-  (let ((map (make-sparse-keymap)))
-    (define-key map (kbd "C-<return>") #'liana-part)
-    map))
-
-(define-minor-mode liana-capture-mode
-  "Keys for writing a new note."
-  :lighter nil)
+(defun liana--show-embedded-later ()
+  (when (and (not noninteractive) (liana-note-file-p)) (liana--show-embedded)))
 
 (defun liana--finish-capture ()
   "Add class, ID and context once the text is written, or drop an empty note."
@@ -182,24 +302,28 @@ With AS-TASKS, make every part a task."
           (t (save-excursion
                (liana--repair-capture-heading class)
                (liana-stamp class (org-capture-get :liana-context))
-               (liana--settle-parts)
+               (liana--settle-embedded)
                (setq liana--captured-task
                      (and (equal class "fleeting") (org-get-todo-state) (org-id-get))))))))
 
 (declare-function liana-route-to-task "liana-review")
 
-(defun liana--file-captured-task ()
-  "Move a note whose title I marked as a task to the task list."
-  (when-let* ((id (prog1 liana--captured-task (setq liana--captured-task nil)))
-              (buffer (marker-buffer org-capture-last-stored-marker)))
+(defun liana--file-captured-task (id buffer)
+  "Move the note ID in BUFFER, whose title I marked as a task, to the task list."
+  (when (buffer-live-p buffer)
     (with-current-buffer buffer
       (org-with-wide-buffer
-       (goto-char (org-find-property "ID" id))
-       (liana-route-to-task)))))
+       (when-let* ((place (org-find-property "ID" id)))
+         (goto-char place)
+         (liana-route-to-task))))))
 
 (defun liana--capture-done ()
+  "Close the window at once and file the note after that."
   (setq org-note-abort nil)
-  (liana--file-captured-task)
+  (when-let* ((id (prog1 liana--captured-task (setq liana--captured-task nil)))
+              (buffer (marker-buffer org-capture-last-stored-marker)))
+    (if noninteractive (liana--file-captured-task id buffer)
+      (run-with-timer 0.1 nil #'liana--file-captured-task id buffer)))
   (liana--close-frame))
 
 (defun liana--keep-out-later-entries ()
@@ -213,7 +337,6 @@ With AS-TASKS, make every part a task."
 (defun liana--start-capture ()
   (when (org-capture-get :liana-class)
     (liana--keep-out-later-entries)
-    (liana-capture-mode 1)
     (org-capture-put
      :liana-context (or liana--pending-context
                         (liana-context nil (org-capture-get :original-buffer))))
@@ -370,7 +493,7 @@ With AS-TASKS, make every part a task."
           header-line-format
           (propertize (if liana-scratch-mode
                           "Scratchpad for today.  C-c C-c saves and closes"
-                        "Fleeting note.  C-c C-c saves, C-RET adds a part, C-c C-k discards")
+                        "C-c C-c saves, C-c C-k discards.  C-RET: write a note inside this one, or turn the selection into notes")
                       'face '(:inherit shadow :height 0.9)))))
 
 (defun liana--dress-window ()
@@ -478,6 +601,7 @@ With AS-TASKS, make every part a task."
             "* %:description\n%:link\n%?" :liana-class "fleeting"))
          (seq-remove (lambda (template) (member (car template) '("f" "t" "p")))
                      org-capture-templates)))
+  (add-hook 'org-mode-hook #'liana--show-embedded-later)
   (add-hook 'org-capture-mode-hook #'liana--start-capture)
   (add-hook 'org-capture-prepare-finalize-hook #'liana--finish-capture)
   (add-hook 'org-capture-after-finalize-hook #'liana--capture-done)

@@ -43,10 +43,6 @@ Item {
     function keywordColour(todo: string): color {
         if (todo === "DONE" || todo === "CANCELLED")
             return Colours.palette.m3secondary;
-        if (todo === "NEXT")
-            return Colours.palette.m3primary;
-        if (todo === "WAITING")
-            return Colours.palette.m3tertiary;
         return Colours.palette.m3error;
     }
 
@@ -267,7 +263,7 @@ Item {
                             model: group.folded ? [] : group.modelData.items
 
                             Task {
-                                grouped: Agenda.order === "project" && !["Next", "Someday"].includes(group.modelData.name)
+                                grouped: Agenda.order === "project" && !["Blocked", "Someday"].includes(group.modelData.name)
                             }
                         }
                     }
@@ -574,6 +570,7 @@ Item {
         id: task
 
         required property var modelData
+        readonly property bool blocked: (modelData.blocker ?? "") !== ""
         readonly property bool due: !modelData.done && modelData.type.includes("deadline") && !modelData.type.startsWith("upcoming")
 
         category: modelData.category
@@ -594,8 +591,8 @@ Item {
 
         Link {
             visible: task.modelData.todo !== ""
-            text: task.modelData.todo
-            color: root.keywordColour(task.modelData.todo)
+            text: task.blocked ? "TODO (blocked)" : task.modelData.todo
+            color: task.blocked ? root.dim : root.keywordColour(task.modelData.todo)
             font: root.monoBold
             onClicked: Agenda.tick(task.modelData)
         }
@@ -608,14 +605,14 @@ Item {
 
         Link {
             Layout.fillWidth: true
-            text: task.modelData.title
+            text: task.blocked ? `${task.modelData.title}  (by ${task.modelData.blocker})` : task.modelData.title
             color: hovered ? Colours.palette.m3primary : task.due ? Colours.palette.m3error : Colours.palette.m3onSurface
             elide: Text.ElideRight
             onClicked: Agenda.visit(task.modelData)
         }
 
         Link {
-            visible: hover.hovered && task.modelData.todo !== ""
+            visible: hover.hovered && task.modelData.todo !== "" && !task.blocked
             text: task.modelData.done ? "[reopen]" : "[done]"
             onClicked: Agenda.tick(task.modelData)
         }

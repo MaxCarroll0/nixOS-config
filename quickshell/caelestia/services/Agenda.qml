@@ -33,7 +33,7 @@ Singleton {
             if (found.length === 0 || found[found.length - 1].name !== item.group)
                 found.push({
                     name: item.group,
-                    working: (order !== "project" && item.kind !== "someday") || ["next", "active"].includes(item.kind),
+                    working: (order !== "project" && !["someday", "blocked"].includes(item.kind)) || item.kind === "active",
                     items: []
                 });
             found[found.length - 1].items.push(item);

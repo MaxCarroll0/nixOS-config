@@ -118,7 +118,7 @@
 (defun liana-resurface ()
   "Bring back old notes, those close to today's tasks first."
   (interactive)
-  (let* ((items (seq-filter (lambda (item) (member (plist-get item :kind) '("today" "next" "active")))
+  (let* ((items (seq-filter (lambda (item) (member (plist-get item :kind) '("today" "active")))
                             (liana-agenda-items)))
          (titles (mapcar (lambda (item) (plist-get item :title))
                          (seq-remove (lambda (item) (equal "active" (plist-get item :kind))) items))))
