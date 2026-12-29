@@ -24,6 +24,7 @@ let
   longtermPort = 9091;
   powerStatePort = 9093;
   fleetCachePort = 9095;
+  agentUsagePort = 9098;
 
   fleetGatewayFile = "/etc/fleet-pushgateway";
   fleetForwardPort = 9097;
@@ -194,7 +195,7 @@ let
         -rule=${yaml.generate "energy-rules.yml" { groups = rules.energy; }} \
         -datasource.url=http://127.0.0.1:${toString hiresPort} \
         -remoteWrite.url=http://127.0.0.1:${toString longtermPort} \
-        -replay.timeFrom="$(date -u -d '7 days ago' +%Y-%m-%dT%H:%M:00Z)" \
+        -replay.timeFrom="$(date -u -d '7 days ago' +%Y-%m-%dT%H:00:00Z)" \
         -replay.timeTo="$(date -u -d '2 minutes ago' +%Y-%m-%dT%H:%M:00Z)" \
         -replay.rulesDelay=0 -replay.disableProgressBar
     '';
@@ -719,7 +720,18 @@ in
             scrape_interval = "1s";
             scrape_timeout = "900ms";
           };
-          scrape_configs = nodeJobs;
+          scrape_configs = nodeJobs ++ [
+            {
+              job_name = "agent-usage";
+              scrape_interval = "15s";
+              static_configs = [
+                {
+                  targets = [ "127.0.0.1:${toString agentUsagePort}" ];
+                  labels.instance = instanceName;
+                }
+              ];
+            }
+          ];
         };
       };
     })

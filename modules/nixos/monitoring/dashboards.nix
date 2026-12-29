@@ -5314,6 +5314,22 @@ let
       })
     ];
   };
+
+  agentUsage = import ./agent-usage-dashboard.nix {
+    inherit
+      lib
+      dashboard
+      dashboardLink
+      panel
+      stat
+      statOptions
+      barGauge
+      table
+      target
+      legendOptions
+      archiveDatasource
+      ;
+  };
 in
 
 {
@@ -5329,6 +5345,7 @@ in
     "fleet.json" = mergedFleet;
     "drives.json" = mergedDrives;
     "nas.json" = nasUsage;
+    "agents.json" = agentUsage;
   };
 
   archive = {

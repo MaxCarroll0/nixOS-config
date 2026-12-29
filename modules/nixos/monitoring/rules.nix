@@ -939,6 +939,27 @@ let
       ) downsampled
     );
 
+  counted =
+    counter:
+    let
+      last = "last_over_time(${counter}[1h])";
+    in
+    "clamp_min((${last} - last_over_time(${counter}[5m] offset 1h)) or (${last} - first_over_time(${counter}[1h])), 0)";
+
+  agentCounters = [
+    "cost_usd"
+    "tokens"
+    "seconds"
+    "sessions"
+    "lines"
+    "commits"
+    "pull_requests"
+    "edit_decisions"
+    "tool_calls"
+    "tool_seconds"
+    "api_errors"
+  ];
+
   minuteRepair = repairRollup "1m" (metric: _agg: downsampled.${metric}.source);
 
   hourRepair = repairRollup "1h" (metric: agg: "${downsampled.${metric}.source}${aggSuffix agg}");
@@ -977,6 +998,14 @@ in
   ];
 
   energy = [
+    {
+      name = "agent-usage";
+      interval = "1h";
+      rules = map (counter: {
+        record = "agent:${counter}:1h";
+        expr = "sum without (job) (${counted "agent_${counter}_total"}) > 0";
+      }) agentCounters;
+    }
     {
       name = "energy";
       interval = "1m";
@@ -1023,7 +1052,7 @@ in
     { observer, hosts }:
     let
       asleep = lib.concatMapStrings (
-        host: '' or label_replace(vector(0), "instance", "${host}", "", "")''
+        host: ''or label_replace(vector(0), "instance", "${host}", "", "")''
       ) hosts;
     in
     [
