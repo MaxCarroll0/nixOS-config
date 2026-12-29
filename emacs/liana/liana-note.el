@@ -32,7 +32,7 @@
 (defconst liana-link-kinds
   '("relates" "informs" "follows" "supports" "contradicts" "priority"))
 
-(defconst liana-quiet-tags (list "ai" org-archive-tag)
+(defconst liana-quiet-tags (list "ai" "plan" org-archive-tag)
   "Tags of notes left out of ordinary search and the graph.")
 
 (defun liana-daily-directory ()
@@ -47,6 +47,13 @@
 (defun liana-state-file (name)
   (make-directory liana-state-directory t)
   (expand-file-name name liana-state-directory))
+
+(defun liana-day (&optional time days)
+  "The date of TIME, DAYS later, where a day lasts until `org-extend-today-until'."
+  (let ((time (decode-time (time-subtract time (* 3600 org-extend-today-until)))))
+    (setf (decoded-time-hour time) 12)
+    (cl-incf (decoded-time-day time) (or days 0))
+    (format-time-string "%Y-%m-%d" (encode-time time))))
 
 (defun liana-timestamp (&optional time)
   (format-time-string "[%Y-%m-%d %a %H:%M]" time))
@@ -276,6 +283,14 @@ Machine-written notes form their own group, last."
   (liana-write (liana-create (concat title " (index)") "index"
                              :body "Start here to explore:\n")))
 
+(defun liana-buffer (file)
+  "The buffer visiting FILE as it is on disk, or as I left it if it has unsaved edits."
+  (let ((buffer (find-file-noselect file t)))
+    (with-current-buffer buffer
+      (unless (or (buffer-modified-p) (verify-visited-file-modtime) (not (file-exists-p file)))
+        (revert-buffer t t t)))
+    buffer))
+
 (defun liana-index-add (index why)
   "Add the note at point to INDEX, saying WHY."
   (interactive
@@ -283,7 +298,7 @@ Machine-written notes form their own group, last."
                           :filter (lambda (n) (equal "index" (liana-class-of n))))
          (read-string "why (optional): ")))
   (let ((note (liana-note-at-point)))
-    (with-current-buffer (find-file-noselect (vulpea-note-path index))
+    (with-current-buffer (liana-buffer (vulpea-note-path index))
       (goto-char (point-max))
       (unless (bolp) (insert "\n"))
       (insert "- " (liana-link-string "id" note)

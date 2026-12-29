@@ -51,9 +51,20 @@ Item {
     }
 
     implicitWidth: 940
-    implicitHeight: layout.implicitHeight + Tokens.padding.medium * 2
+    implicitHeight: tallest
+
+    readonly property real needed: (showThemes ? themesView.implicitHeight + Tokens.spacing.small : agendaView.implicitHeight) + layout.implicitHeight + Tokens.padding.medium * 2
+    property real tallest
+    property bool showThemes
+
+    onNeededChanged: tallest = Math.max(tallest, needed)
 
     Component.onCompleted: Agenda.refresh()
+
+    onShowThemesChanged: {
+        if (showThemes)
+            Agenda.refreshThemes();
+    }
 
     Connections {
         target: Agenda
@@ -70,6 +81,20 @@ Item {
 
         font: root.mono
         text: "0000000000"
+    }
+
+    Loader {
+        id: themesView
+
+        active: root.showThemes
+        visible: active
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.top: layout.bottom
+        anchors.topMargin: Tokens.spacing.small
+        anchors.leftMargin: Tokens.padding.medium
+        anchors.rightMargin: Tokens.padding.medium
+        sourceComponent: ThemesView {}
     }
 
     ColumnLayout {
@@ -90,11 +115,24 @@ Item {
                 color: root.dim
             }
 
+            Link {
+                text: "tasks"
+                color: hovered || !root.showThemes ? Colours.palette.m3primary : Colours.palette.m3onSurfaceVariant
+                onClicked: root.showThemes = false
+            }
+
+            Link {
+                text: "themes"
+                color: hovered || root.showThemes ? Colours.palette.m3primary : Colours.palette.m3onSurfaceVariant
+                onClicked: root.showThemes = true
+            }
+
             Item {
                 Layout.fillWidth: true
             }
 
             Mono {
+                visible: !root.showThemes
                 text: "sort:"
                 color: root.dim
             }
@@ -105,7 +143,9 @@ Item {
                 Link {
                     required property var modelData
 
+                    visible: !root.showThemes
                     text: modelData.label.toLowerCase()
+                    color: hovered || modelData.id === Agenda.order ? Colours.palette.m3primary : Colours.palette.m3onSurfaceVariant
                     onClicked: Agenda.act({
                         do: "sort",
                         id: modelData.id
@@ -113,12 +153,19 @@ Item {
                 }
             }
         }
+    }
 
-        Mono {
-            text: new Date().toLocaleDateString(Qt.locale(), "dddd   d MMMM yyyy")
-            color: Colours.palette.m3primary
-            font: root.monoBold
-        }
+    ColumnLayout {
+        id: agendaView
+
+        visible: !root.showThemes
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.top: layout.bottom
+        anchors.topMargin: Tokens.spacing.small
+        anchors.leftMargin: Tokens.padding.medium
+        anchors.rightMargin: Tokens.padding.medium
+        spacing: Tokens.spacing.small
 
         Mono {
             visible: Agenda.old
@@ -128,7 +175,7 @@ Item {
 
         Flickable {
             Layout.fillWidth: true
-            implicitHeight: Math.min(620, lines.implicitHeight)
+            implicitHeight: Math.min(780, lines.implicitHeight)
             contentHeight: lines.implicitHeight
             boundsBehavior: Flickable.StopAtBounds
             clip: true
@@ -139,6 +186,18 @@ Item {
 
                 width: parent.width
                 spacing: 0
+
+                Offers {
+                    Layout.fillWidth: true
+                    visible: Agenda.panel !== null && !Agenda.old
+                }
+
+                Mono {
+                    Layout.bottomMargin: Tokens.spacing.small
+                    text: new Date().toLocaleDateString(Qt.locale(), "dddd   d MMMM yyyy")
+                    color: Colours.palette.m3primary
+                    font: root.monoBold
+                }
 
                 Repeater {
                     model: root.grid
@@ -208,58 +267,12 @@ Item {
                             model: group.folded ? [] : group.modelData.items
 
                             Task {
-                                grouped: !["Next", "Someday"].includes(group.modelData.name)
+                                grouped: Agenda.order === "project" && !["Next", "Someday"].includes(group.modelData.name)
                             }
                         }
                     }
                 }
 
-                Heading {
-                    visible: (Agenda.results?.session ?? "") !== ""
-                    text: Agenda.results?.error || (Agenda.results?.status === "running" ? "Claude is thinking..." : "Suggestions")
-
-                    Link {
-                        anchors.right: parent.right
-                        anchors.bottom: parent.bottom
-                        visible: Agenda.results?.status !== "running"
-                        text: "open as chat"
-                        onClicked: Agenda.act({
-                            do: "chat",
-                            id: Agenda.results.session
-                        })
-                    }
-                }
-
-                Repeater {
-                    model: Agenda.results?.items ?? []
-
-                    Line {
-                        id: suggestion
-
-                        required property var modelData
-
-                        category: "claude"
-
-                        ColumnLayout {
-                            Layout.fillWidth: true
-                            spacing: 0
-
-                            Mono {
-                                Layout.fillWidth: true
-                                text: suggestion.modelData.text
-                                wrapMode: Text.WordWrap
-                            }
-
-                            Mono {
-                                Layout.fillWidth: true
-                                visible: text !== ""
-                                text: suggestion.modelData.reason
-                                color: root.dim
-                                wrapMode: Text.WordWrap
-                            }
-                        }
-                    }
-                }
             }
         }
 
@@ -310,6 +323,148 @@ Item {
             text: Agenda.message
             color: root.dim
             wrapMode: Text.WordWrap
+        }
+    }
+
+    component Offers: ColumnLayout {
+        id: offers
+
+        readonly property var panel: Agenda.panel
+        readonly property bool thinking: panel?.status === "running"
+
+        function act(id: string, ref: string): void {
+            if (id === "chat")
+                Agenda.act({
+                    do: "chat"
+                });
+            else
+                Agenda.act({
+                    do: "panel",
+                    id,
+                    ref
+                });
+        }
+
+        spacing: 0
+
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.bottomMargin: Tokens.spacing.small
+            spacing: root.ch * 2
+
+            Mono {
+                Layout.fillWidth: true
+                text: offers.panel?.title ?? ""
+                color: Colours.palette.m3primary
+                font: root.monoBold
+                elide: Text.ElideRight
+            }
+
+            Mono {
+                visible: offers.thinking
+                text: "Claude is thinking..."
+                color: root.dim
+            }
+
+            Link {
+                visible: offers.panel?.status === "done"
+                text: "open as chat"
+                onClicked: offers.act("chat", "")
+            }
+
+            Repeater {
+                model: (offers.panel?.acts ?? []).filter(a => a.id !== "ask" || offers.panel.status === "")
+
+                Link {
+                    required property var modelData
+
+                    text: modelData.label
+                    onClicked: offers.act(modelData.id, "")
+                }
+            }
+        }
+
+        Mono {
+            Layout.leftMargin: root.ch * 2
+            visible: (offers.panel?.items.length ?? 0) === 0 && !offers.thinking && text !== ""
+            text: offers.panel?.empty ?? ""
+            color: root.dim
+        }
+
+        Mono {
+            Layout.fillWidth: true
+            Layout.leftMargin: root.ch * 2
+            visible: text !== ""
+            text: offers.panel?.error ?? ""
+            color: Colours.palette.m3error
+            wrapMode: Text.WordWrap
+        }
+
+        Repeater {
+            model: offers.panel?.items ?? []
+
+            Line {
+                id: offer
+
+                required property var modelData
+
+                grouped: true
+                lit: offerHover.hovered
+
+                HoverHandler {
+                    id: offerHover
+                }
+
+                Mono {
+                    Layout.alignment: Qt.AlignTop
+                    text: offer.modelData.claude ? "✦" : "·"
+                    color: offer.modelData.claude ? Colours.palette.m3primary : root.dim
+                }
+
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 0
+
+                    Link {
+                        Layout.fillWidth: true
+                        text: offer.modelData.text
+                        color: hovered && offer.modelData.opens ? Colours.palette.m3primary : Colours.palette.m3onSurface
+                        elide: Text.ElideRight
+                        onClicked: {
+                            if (offer.modelData.opens)
+                                offers.act("open", offer.modelData.ref);
+                        }
+                    }
+
+                    Mono {
+                        Layout.fillWidth: true
+                        visible: text !== ""
+                        text: offer.modelData.reason
+                        color: root.dim
+                        wrapMode: Text.WordWrap
+                    }
+                }
+
+                Repeater {
+                    model: offer.modelData.acts
+
+                    Link {
+                        required property var modelData
+
+                        Layout.alignment: Qt.AlignTop
+                        text: `[${modelData.label}]`
+                        onClicked: offers.act(modelData.id, offer.modelData.ref)
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            Layout.fillWidth: true
+            Layout.topMargin: Tokens.spacing.small
+            Layout.bottomMargin: Tokens.spacing.small
+            implicitHeight: 1
+            color: Colours.palette.m3outlineVariant
         }
     }
 

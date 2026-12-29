@@ -2,6 +2,7 @@ pragma Singleton
 
 import QtQuick
 import Quickshell
+import Caelestia.Config
 import Quickshell.Io
 
 Singleton {
@@ -12,6 +13,12 @@ Singleton {
     property var data: null
     property bool reachable: true
     property string message: ""
+    property var themes: null
+    property bool locked: false
+    property bool greeting: false
+    property real greeted: -1
+    readonly property bool fullscreen: Hypr.focusedWorkspace?.toplevels.values.some(t => t.lastIpcObject.fullscreen > 1) ?? false
+    readonly property bool canGreet: greeting && !locked && !fullscreen
 
     readonly property var items: data?.items ?? []
     readonly property var today: items.filter(i => i.kind === "today")
@@ -23,7 +30,7 @@ Singleton {
             if (found.length === 0 || found[found.length - 1].name !== item.group)
                 found.push({
                     name: item.group,
-                    working: ["next", "active"].includes(item.kind),
+                    working: (order !== "project" && item.kind !== "someday") || ["next", "active"].includes(item.kind),
                     items: []
                 });
             found[found.length - 1].items.push(item);
@@ -33,8 +40,9 @@ Singleton {
     property var folds: ({})
     readonly property var buttons: data?.buttons ?? []
     readonly property var sorts: data?.sorts ?? []
-    readonly property var results: data?.results ?? null
-    readonly property bool old: data !== null && (!reachable || data.date !== Qt.formatDate(new Date(), "yyyy-MM-dd"))
+    readonly property string order: data?.order ?? "project"
+    readonly property var panel: data?.panel ?? null
+    readonly property bool old: data !== null && (!reachable || Date.now() / 1000 > data.ends)
     readonly property string updated: data ? Qt.formatDateTime(new Date(data.time * 1000), "ddd d MMM, HH:mm") : ""
     readonly property bool busy: actor.running
 
@@ -45,6 +53,35 @@ Singleton {
     }
 
     signal left(buffer: string)
+
+    function start(): void {
+        if (!greeter.running)
+            greeter.running = true;
+    }
+
+    onLockedChanged: {
+        if (!locked)
+            start();
+    }
+
+    onCanGreetChanged: {
+        if (canGreet)
+            settle.restart();
+    }
+
+    function show(): void {
+        const screen = ShellState.forActive();
+        if (!screen)
+            return;
+        screen.dashboardTab = Config.dashboard.showDashboard ? 1 : 0;
+        screen.dashboard = true;
+        greeting = false;
+    }
+
+    function refreshThemes(): void {
+        if (!themer.running)
+            themer.running = true;
+    }
 
     function folded(group: var): bool {
         return folds[group.name] ?? !group.working;
@@ -94,6 +131,36 @@ Singleton {
         });
     }
 
+    Timer {
+        id: settle
+
+        interval: 1200
+        onTriggered: {
+            if (root.canGreet)
+                root.show();
+        }
+    }
+
+    Process {
+        id: greeter
+
+        command: ["sh", "-c", `sleep 1; for i in $(seq 300); do [ -e "$XDG_RUNTIME_DIR/caelestia-locked" ] && exit; timeout 10 emacsclient --eval "(liana-plan-unlocked)" && exit; sleep 2; done`]
+    }
+
+    Process {
+        id: themer
+
+        command: ["timeout", "10", "emacsclient", "--eval", "(liana-shell-themes)"]
+        stdout: StdioCollector {
+            id: record
+        }
+        onExited: code => {
+            root.reachable = code === 0;
+            if (code === 0)
+                root.themes = JSON.parse(Qt.atob(JSON.parse(record.text)));
+        }
+    }
+
     Process {
         id: opener
 
@@ -140,6 +207,10 @@ Singleton {
                 const next = JSON.parse(text());
                 if (root.data !== null && next.time > root.data.time)
                     root.reachable = true;
+                const last = root.greeted < 0 ? Math.max(0, Date.now() / 1000 - 120) : root.greeted;
+                if (next.greeted > last)
+                    root.greeting = true;
+                root.greeted = next.greeted ?? 0;
                 root.data = next;
             } catch (e) {}
         }

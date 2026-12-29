@@ -44,17 +44,23 @@
     (org-back-to-heading t)
     (and (not (org-entry-is-done-p)) (org-entry-blocked-p))))
 
+(defun liana-agenda--clocks ()
+  "Clocked time on the heading at point, as (DAY . MINUTES)."
+  (let ((end (save-excursion (outline-next-heading) (point))) clocks)
+    (save-excursion
+      (while (re-search-forward "^[ \t]*CLOCK: \\(\\[[^]]+\\]\\)\\(?:--\\(\\[[^]]+\\]\\)\\)?" end t)
+        (let* ((from (match-string-no-properties 1))
+               (to (match-string-no-properties 2))
+               (from (org-time-string-to-time from)))
+          (push (cons (liana-day from)
+                      (round (float-time (time-subtract (and to (org-time-string-to-time to)) from)) 60))
+                clocks))))
+    (nreverse clocks)))
+
 (defun liana-agenda--worked-today ()
   "Time clocked today on the task at point, 0:00 for only a mark, or an empty string."
-  (let ((end (save-excursion (outline-next-heading) (point)))
-        (today (concat "^[ \t]*CLOCK: \\[" (format-time-string "%Y-%m-%d"))))
-    (if (save-excursion (re-search-forward today end t))
-        (org-duration-from-minutes
-         (save-restriction
-           (narrow-to-region (point) end)
-           (org-clock-sum (org-time-string-to-time (format-time-string "<%Y-%m-%d 00:00>")))
-           (or (get-text-property (point) :org-clock-minutes) 0)))
-      "")))
+  (let ((clocks (seq-filter (lambda (clock) (equal (liana-day) (car clock))) (liana-agenda--clocks))))
+    (if clocks (org-duration-from-minutes (apply #'+ (mapcar #'cdr clocks))) "")))
 
 (defun liana-agenda--timestamp (property)
   (when-let* ((value (org-entry-get (point) property)))
@@ -78,6 +84,7 @@
                           ((member liana-agenda-someday-tag (org-get-tags)) "someday")
                           (t "open"))
               :worked (liana-agenda--worked-today)
+              :theme (liana-theme-of (org-get-tags))
               :type type
               :category (or (get-text-property 0 'org-category entry) (org-get-category) "")
               :extra (string-trim (replace-regexp-in-string
@@ -91,10 +98,53 @@
               :scheduled (or (liana-agenda--timestamp "SCHEDULED") "")
               :deadline (or (liana-agenda--timestamp "DEADLINE") ""))))))
 
+(defconst liana-agenda-orders
+  '(("project" "Project") ("theme" "Theme") ("effort" "Effort" effort-up priority-down)
+    ("priority" "Priority" priority-down effort-up) ("deadline" "Deadline" deadline-up priority-down))
+  "Orders of the agenda as (NAME LABEL SORTING...); those without SORTING are groups.")
+
+(defvar liana-agenda-order "project"
+  "Which of `liana-agenda-orders' the agenda is in, in Emacs and the dashboard.")
+
+(defun liana-agenda-sorting ()
+  "How Org sorts the open tasks of the daily agenda."
+  (append (cddr (assoc liana-agenda-order liana-agenda-orders)) '(urgency-down category-keep)))
+
+(defun liana-agenda-sorted-p ()
+  "Whether the agenda is one sorted list instead of groups."
+  (cddr (assoc liana-agenda-order liana-agenda-orders)))
+
+(defun liana-agenda-sort (order)
+  "Put the agenda in ORDER."
+  (interactive (list (car (rassoc (assoc (completing-read "order by: " (mapcar #'cadr liana-agenda-orders) nil t)
+                                         (mapcar #'cdr liana-agenda-orders))
+                                  liana-agenda-orders))))
+  (unless (assoc order liana-agenda-orders) (user-error "No such order: %s" order))
+  (setq liana-agenda-order order)
+  (when (derived-mode-p 'org-agenda-mode) (org-agenda-redo))
+  "")
+
+(defun liana-agenda--sort-key (item)
+  "Where ITEM comes within its group, in the same order as Org's own sorting."
+  (let ((effort (if (string-empty-p (plist-get item :effort)) most-positive-fixnum
+                  (org-duration-to-minutes (plist-get item :effort))))
+        (priority (if (string-empty-p (plist-get item :priority)) org-priority-default
+                    (string-to-char (plist-get item :priority))))
+        (deadline (if (string-empty-p (plist-get item :deadline)) "9" (plist-get item :deadline))))
+    (pcase liana-agenda-order
+      ("effort" (list effort priority))
+      ("priority" (list priority effort))
+      ("deadline" (list deadline priority))
+      (_ nil))))
+
 (defun liana-agenda-group (item)
   "Heading ITEM is listed under, empty for today."
   (pcase (plist-get item :kind)
     ("today" "")
+    ((and "someday" (guard (not (equal "project" liana-agenda-order)))) "Someday")
+    ((guard (liana-agenda-sorted-p)) (concat "By " liana-agenda-order))
+    ((guard (equal "theme" liana-agenda-order))
+     (let ((theme (plist-get item :theme))) (if (string-empty-p theme) "No theme" theme)))
     ("next" "Next")
     ("someday" "Someday")
     (_ (if (equal liana-agenda-loose (plist-get item :category)) "Loose tasks"
@@ -109,6 +159,19 @@
     ("open" (list (if (equal liana-agenda-loose (plist-get item :category)) 5 4)
                   (plist-get item :category)))
     (_ (list 6 ""))))
+
+(defun liana-agenda-arrange (items)
+  "ITEMS in the chosen order, today's first."
+  (if (equal "project" liana-agenda-order) items
+    (sort items :key (lambda (item)
+                       (if (equal "today" (plist-get item :kind))
+                           (append (list 0 (if (eq t (plist-get item :done)) 1 0) "")
+                                   (liana-agenda--sort-key item))
+                         (append (list 1 (if (equal "someday" (plist-get item :kind)) 1 0)
+                                       (if (liana-agenda-sorted-p) ""
+                                             (let ((theme (plist-get item :theme)))
+                                               (if (string-empty-p theme) "~" theme))))
+                                 (liana-agenda--sort-key item)))))))
 
 (defun liana-agenda--mark-active (items)
   "Mark the open ITEMS of projects that have something for today or Next."
@@ -126,7 +189,7 @@
     (org-with-wide-buffer
      (goto-char (point-min))
      (while (re-search-forward
-             (concat "^[ \t]*:LAST_REPEAT:[ \t]+\\[" (format-time-string "%Y-%m-%d")) nil t)
+             (concat "^[ \t]*:LAST_REPEAT:[ \t]+\\[" (liana-day)) nil t)
        (save-excursion
          (org-back-to-heading t)
          (push (propertize (org-get-heading) 'type "repeated" 'org-hd-marker (point-marker))
@@ -135,8 +198,9 @@
 
 (defun liana-agenda-items ()
   "The daily agenda: today, Next, the rest of their projects, then everything else."
+  (liana-theme-offer)
   (let* ((files (liana-agenda-files))
-         (today (calendar-current-date))
+         (today (calendar-gregorian-from-absolute (org-today)))
          (org-agenda-buffer nil)
          (org-select-this-todo-keyword nil)
          (org-agenda-todo-ignore-scheduled 'future)
@@ -152,7 +216,7 @@
           (dolist (entry (org-agenda-get-day-entries
                           file today :deadline :scheduled :timestamp :sexp :closed :todo))
             (unless (liana-agenda--blocked-p entry) (push (liana-agenda--item entry) items)))
-          (dolist (entry (with-current-buffer (find-file-noselect file)
+          (dolist (entry (with-current-buffer (liana-buffer file)
                            (liana-agenda--repeated-today)))
             (push (liana-agenda--item entry) items)))))
     (sort (liana-agenda--mark-active
@@ -171,17 +235,23 @@
 
 (defun liana-agenda--goto (id file title &optional pos)
   "Move to the task with ID, or the one called TITLE in FILE, at POS if it is still there."
-  (if-let* ((marker (and (not (string-empty-p id)) (org-id-find id 'marker))))
+  (if-let* ((place (and (not (string-empty-p id)) (org-id-find id)))
+            (marker (progn (liana-buffer (car place)) (org-id-find id 'marker))))
       (progn (set-buffer (marker-buffer marker))
              (goto-char marker)
              (set-marker marker nil))
     (unless (liana-note-file-p file) (error "Not a note: %s" file))
-    (set-buffer (find-file-noselect file))
+    (set-buffer (liana-buffer file))
     (widen)
     (goto-char (cond ((liana-agenda--task-at-p pos title) pos)
                      ((org-find-exact-headline-in-buffer title nil t))
                      (t (error "No task called %s" title)))))
   (org-back-to-heading t))
+
+(defun liana-agenda--finish-log ()
+  "Write the log line that Org would leave until after my next command."
+  (when (and (memq 'org-add-log-note post-command-hook) (memq org-log-note-how '(time state)))
+    (org-add-log-note)))
 
 (defmacro liana-agenda--edit (place &rest body)
   "Run BODY on the task at PLACE, saving its note unless it already had unsaved edits.
@@ -192,15 +262,16 @@ PLACE holds the arguments of `liana-agenda--goto'."
        (apply #'liana-agenda--goto ,place)
        (let ((unsaved (buffer-modified-p)))
          (prog1 (save-excursion (org-with-wide-buffer ,@body))
+           (liana-agenda--finish-log)
            (unless unsaved (save-buffer)))))))
 
 (defun liana-agenda--done-today-p ()
   "Whether the repeating task at point was already done today."
-  (string-prefix-p (format-time-string "[%Y-%m-%d") (or (org-entry-get (point) "LAST_REPEAT") "")))
+  (string-prefix-p (concat "[" (liana-day)) (or (org-entry-get (point) "LAST_REPEAT") "")))
 
 (defun liana-agenda--undo-repeat ()
   "Bring the repeating task at point back to today."
-  (let ((today (format-time-string "%Y-%m-%d")))
+  (let ((today (liana-day)))
     (when (org-entry-get (point) "SCHEDULED")
       (org-schedule nil (string-join (delq nil (list today (liana-agenda--time-of-day))) " ")))
     (when (string-match-p "[+]" (or (org-entry-get (point) "DEADLINE") ""))
@@ -223,14 +294,13 @@ PLACE holds the arguments of `liana-agenda--goto'."
 
 (defun liana-agenda--due-p ()
   (when-let* ((deadline (liana-agenda--timestamp "DEADLINE")))
-    (not (string< (format-time-string "%Y-%m-%d") deadline))))
+    (not (string< (liana-day) deadline))))
 
 (defun liana-agenda-defer (id file title &optional date pos)
   "Move a task to DATE, tomorrow by default, at the same time of day."
   (liana-agenda--edit (list id file title pos)
     (org-schedule nil (string-join
-                       (delq nil (list (or date (format-time-string
-                                                 "%Y-%m-%d" (time-add nil (days-to-time 1))))
+                       (delq nil (list (or date (liana-day nil 1))
                                        (liana-agenda--time-of-day)))
                        " "))
     (if (liana-agenda--due-p) (format "Moved, but \"%s\" is still due." title) "")))
@@ -290,7 +360,7 @@ PLACE holds the arguments of `liana-agenda--goto'."
 (defun liana-agenda--next-categories ()
   "Projects with a task marked Next."
   (mapcan (lambda (file)
-            (with-current-buffer (find-file-noselect file)
+            (with-current-buffer (liana-buffer file)
               (org-with-wide-buffer
                (goto-char (point-min))
                (let ((case-fold-search nil))
@@ -302,6 +372,17 @@ PLACE holds the arguments of `liana-agenda--goto'."
 
 (defun liana-agenda-groups ()
   "How `org-super-agenda' groups open tasks, once today's part of the agenda is written."
+  (pcase liana-agenda-order
+    ("project" (liana-agenda--project-groups))
+    ("theme" `((:name "Someday" :tag ,liana-agenda-someday-tag :order 9)
+               (:auto-map liana-agenda--theme-group)))
+    (_ `((:name "Someday" :tag ,liana-agenda-someday-tag :order 9)
+         (:name ,(concat "By " liana-agenda-order) :anything t)))))
+
+(defun liana-agenda--theme-group (_item)
+  (let ((theme (liana-theme-of (org-get-tags)))) (if (string-empty-p theme) "No theme" theme)))
+
+(defun liana-agenda--project-groups ()
   (let ((today (save-excursion
                  (goto-char (point-min))
                  (let (found match)
@@ -332,8 +413,10 @@ PLACE holds the arguments of `liana-agenda--goto'."
       (goto-char (point-min))
       (while (liana-agenda--search-group)
         (goto-char (pos-bol))
-        (unless (member (string-trim (buffer-substring-no-properties (point) (pos-eol)))
-                        (cons "Next" liana-agenda--active))
+        (when (let ((name (string-trim (buffer-substring-no-properties (point) (pos-eol)))))
+                (if (equal "project" liana-agenda-order)
+                    (not (member name (cons "Next" liana-agenda--active)))
+                  (equal "Someday" name)))
           (outline-hide-subtree))
         (goto-char (pos-eol))))))
 
@@ -352,6 +435,8 @@ PLACE holds the arguments of `liana-agenda--goto'."
   (org-agenda nil "d"))
 
 (declare-function liana-sync "liana-sync")
+(declare-function liana-theme-of "liana-theme")
+(declare-function liana-theme-offer "liana-theme")
 (declare-function liana--display "liana-capture")
 
 (provide 'liana-agenda)

@@ -1,6 +1,6 @@
 # liana-window: open a Liana note window or a brainstorm with Claude, telling Emacs which window it was opened over.
 usage() {
-  echo "usage: liana-window note|scratch|chat [--resume SESSION | --skill SKILL]|focus BUFFER" >&2
+  echo "usage: liana-window note|scratch|chat [--resume SESSION [--beside BUFFER] | --skill SKILL]|focus BUFFER" >&2
   exit 2
 }
 
@@ -34,8 +34,14 @@ open_note() {
 
 chat() {
   title=brainstorm
+  class=liana-chat
   if [ "${1:-}" = --resume ]; then
-    [ $# -eq 2 ] || usage
+    if [ $# -eq 4 ] && [ "$3" = --beside ]; then
+      class=liana-chat-beside
+      focus "$4" || true
+    else
+      [ $# -eq 2 ] || usage
+    fi
     set -- --resume "$2"
   elif [ "${1:-}" = --skill ]; then
     [ $# -eq 2 ] || usage
@@ -48,7 +54,7 @@ chat() {
       set -- --append-system-prompt "$prompt"
     fi
   fi
-  exec uwsm app -- kitty --class liana-chat --title "$title" --directory "$notes" claude "$@"
+  exec uwsm app -- kitty --class "$class" --title "$title" --directory "$notes" claude "$@"
 }
 
 focus() {
@@ -61,7 +67,7 @@ focus() {
     fi
     sleep 0.1
   done
-  exit 1
+  return 1
 }
 
 case $kind in

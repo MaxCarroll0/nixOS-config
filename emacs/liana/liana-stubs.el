@@ -21,19 +21,6 @@
                      (add-to-list 'liana-stubs '(,name ,stage ,description) t))))
                stubs)))
 
-(liana-define-stubs 3
-  (liana-suggest-tasks "suggesting tasks")
-  (liana-resurface "resurfacing old notes")
-  (liana-related "finding related notes and tasks")
-  (liana-replan "replanning the day")
-  (liana-mark-progress "marking progress")
-  (liana-agenda-sort "sorting the agenda")
-  (liana-themes "themes")
-  (liana-theme-graph "the theme graph")
-  (liana-effort "effort tracking")
-  (liana-decision-log "logging deferred and rejected suggestions")
-  (liana-plan-day "the daily plan"))
-
 (liana-define-stubs 4
   (liana-plan-week "the weekly plan")
   (liana-plan-month "the monthly plan")

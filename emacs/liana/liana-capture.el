@@ -65,7 +65,7 @@
 
 (defun liana-daily-file (&optional time)
   "The daily note for TIME, created when missing."
-  (let* ((day (format-time-string "%Y-%m-%d" time))
+  (let* ((day (liana-day time))
          (file (expand-file-name (concat day ".org") (liana-daily-directory))))
     (unless (file-exists-p file)
       (liana-write-new-file

@@ -105,11 +105,12 @@ JSON object, and ON-DONE the finished run."
   (let ((default-directory liana-directory))
     (apply #'call-process "liana-window" nil 0 nil arguments)))
 
-(defun liana-skill-chat (run)
-  "Continue RUN as an ordinary Claude chat in a floating terminal."
+(defun liana-skill-chat (run &optional beside)
+  "Continue RUN as an ordinary Claude chat, floating or next to the buffer BESIDE."
   (when (process-live-p (liana-run-process run))
     (user-error "Liana: %s is still working" (liana-run-skill run)))
-  (liana-window "chat" "--resume" (liana-run-session run)))
+  (apply #'liana-window "chat" "--resume" (liana-run-session run)
+         (and beside (list "--beside" beside))))
 
 (defun liana-skill-open (skill)
   "Start SKILL as a Claude chat in a floating terminal."

@@ -9959,6 +9959,13 @@ The code lives in =emacs/liana=; this section holds its settings and the =C-c n=
 | Cite, attach, highlight          | =org-cite-insert=           |
 | Daily agenda, evening review     | =liana-agenda-open=         |
 | Key menu in the agenda           | =?=                         |
+| Order of the agenda              | =V= in the agenda           |
+| Theme of a task                  | =@= in the agenda           |
+| Tasks of a theme, new theme      | =liana-theme-tasks=         |
+| Suggest a task for today         | =liana-choose-task=         |
+| Today's plan note                | =liana-plan-day=            |
+| Fit today into the time left     | =liana-choose-fit=          |
+| Old notes, related notes         | =liana-choose-forgotten=    |
 | Evening review with Claude       | =liana-evening-review=      |
 | Split or plan a task with Claude | =liana-break-down=          |
 | Brainstorm with Claude           | =liana-chat=                |
@@ -10009,6 +10016,7 @@ Vulpea indexes every entry that has an ID, with its links and fields, and =fswat
 ** Daily Agenda
 
 One agenda for the day and for the evening review: today, then =NEXT=, then the rest of those projects, then everything else, folded.
+A day lasts until 5am.
 Clocking in and straight out records that a task was worked on, a task with sub-tasks is hidden until they are done, and refiling to a new =Tasks= heading creates it.
 
 #+begin_src emacs-lisp
@@ -10022,6 +10030,9 @@ Clocking in and straight out records that a task was worked on, a task with sub-
   (org-agenda-dim-blocked-tasks 'invisible)
   (org-agenda-window-setup 'current-window)
   (org-agenda-start-with-log-mode t)
+  (org-extend-today-until 5)
+  (org-use-effective-time t)
+  (org-agenda-sort-noeffort-is-high t)
   (org-agenda-hide-tags-regexp
    (rx bos (or "project" "someday" "goal" "task" "tasks" "fleeting" "daily" "private") eos))
   (org-agenda-custom-commands
@@ -10031,6 +10042,7 @@ Clocking in and straight out records that a task was worked on, a task with sub-
        (alltodo "" ((org-agenda-overriding-header "")
                     (org-agenda-todo-ignore-scheduled 'all)
                     (org-agenda-todo-ignore-deadlines 'near)
+                    (org-agenda-sorting-strategy (liana-agenda-sorting))
                     (org-super-agenda-groups (liana-agenda-groups))))))))
   :hook (org-agenda-finalize . liana-agenda-fold))
 
@@ -10071,6 +10083,8 @@ Clocking in and straight out records that a task was worked on, a task with sub-
   :ensure nil
   :after org-agenda
   :bind (:map org-agenda-mode-map
+              ("V" . liana-agenda-sort)
+              ("@" . liana-theme-set)
               ("?" . casual-agenda-operations-tmenu)
               ("C-o" . casual-agenda-tmenu)))
 
@@ -10201,11 +10215,20 @@ Citations run on the built-in =org-cite= with =citar= for completion; =citar-vul
     ("i" "index-add"     liana-index-add)
     ("I" "index-new"     liana-index-new)
     ("k" "route-to-task" liana-route-to-task)
-    ("g" "daily agenda"  liana-agenda-open)
-    ("r" "evening, Claude" liana-evening-review)
-    ("v" "break down"    liana-break-down)
     ("y" "sync"          liana-sync)
     ("Y" "combine"       liana-sync-resolve)]
+   ["Today"
+    ("g" "daily agenda"  liana-agenda-open)
+    ("P" "plan note"     liana-plan-day)
+    ("a" "suggest a task" liana-choose-task)
+    ("q" "fit in the time left" liana-choose-fit)
+    ("r" "evening, Claude" liana-evening-review)
+    ("v" "break down"    liana-break-down)]
+   ["Look back"
+    ("z" "old notes"     liana-choose-forgotten)
+    ("Z" "related"       liana-choose-related)
+    ("#" "tasks of a theme" liana-theme-tasks)
+    ("+" "new theme"     liana-theme-new)]
    ["Claude"
     ("C" "brainstorm"    liana-chat)
     ("T" "text by skill" liana-insert-skill)

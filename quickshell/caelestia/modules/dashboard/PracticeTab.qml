@@ -11,33 +11,12 @@ import qs.services
 Item {
     id: root
 
-    property date month: {
-        const d = new Date();
-        return new Date(d.getFullYear(), d.getMonth(), 1);
-    }
     property bool editing
-    property string selected: Practice.log.today || Practice.dateKey(new Date())
+    readonly property alias selected: calendar.selected
     readonly property var selectedDay: Practice.day(selected)
-    readonly property var cells: {
-        const first = new Date(month.getFullYear(), month.getMonth(), 1);
-        const offset = (first.getDay() + 6) % 7;
-        const out = [];
-        const last = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate();
-        for (let i = 0; i < Math.ceil((offset + last) / 7) * 7; i++) {
-            const d = new Date(first);
-            d.setDate(1 - offset + i);
-            out.push({
-                key: Practice.dateKey(d),
-                date: d.getDate(),
-                inMonth: d.getMonth() === month.getMonth(),
-                offDay: !Practice.isInterviewDay(d)
-            });
-        }
-        return out;
-    }
     readonly property var monthStats: {
         let seconds = 0, completed = 0, days = 0;
-        for (const c of cells) {
+        for (const c of calendar.cells) {
             const d = Practice.day(c.key);
             if (!c.inMonth || !d)
                 continue;
@@ -59,20 +38,6 @@ Item {
     implicitHeight: editing ? settingsLoader.implicitHeight : layout.implicitHeight
 
     Component.onCompleted: Practice.refresh()
-
-    function shiftMonth(delta: int): void {
-        month = new Date(month.getFullYear(), month.getMonth() + delta, 1);
-    }
-
-    function heat(seconds: real): color {
-        if (seconds <= 0)
-            return "transparent";
-        return Qt.alpha(Colours.palette.m3primary, Math.min(1, 0.2 + seconds / 9000));
-    }
-
-    function onHeat(seconds: real, rest: color): color {
-        return seconds > 3600 ? Colours.palette.m3onPrimary : rest;
-    }
 
     Loader {
         id: settingsLoader
@@ -103,23 +68,10 @@ Item {
             RowLayout {
                 Layout.fillWidth: true
 
-                IconButton {
-                    icon: "chevron_left"
-                    type: IconButton.Text
-                    onClicked: root.shiftMonth(-1)
-                }
+                MonthBar {
+                    id: bar
 
-                StyledText {
                     Layout.fillWidth: true
-                    horizontalAlignment: Text.AlignHCenter
-                    text: root.month.toLocaleDateString(Qt.locale(), "MMMM yyyy")
-                    font: Tokens.font.body.builders.large.weight(Font.Medium).build()
-                }
-
-                IconButton {
-                    icon: "chevron_right"
-                    type: IconButton.Text
-                    onClicked: root.shiftMonth(1)
                 }
 
                 IconButton {
@@ -155,87 +107,41 @@ Item {
                 }
             }
 
-            GridLayout {
+            MonthCalendar {
+                id: calendar
+
                 Layout.fillWidth: true
-                columns: 7
-                rowSpacing: 6
-                columnSpacing: 6
-
-                Repeater {
-                    model: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
-
-                    StyledText {
-                        required property string modelData
-
-                        Layout.fillWidth: true
-                        horizontalAlignment: Text.AlignHCenter
-                        text: modelData
-                        color: Colours.palette.m3onSurfaceVariant
-                        font: Tokens.font.body.small
-                    }
+                month: bar.month
+                today: Practice.log.today
+                selected: Practice.log.today || Practice.dateKey(new Date())
+                describe: cell => {
+                    const day = Practice.day(cell.key);
+                    return {
+                        total: day?.total ?? 0,
+                        off: !Practice.isInterviewDay(cell.day),
+                        done: (day?.sessions ?? []).filter(s => s.complete)
+                    };
                 }
+                marks: Item {
+                    id: marks
 
-                Repeater {
-                    model: root.cells
+                    readonly property var done: parent?.info?.done ?? []
 
-                    StyledRect {
-                        id: cell
+                    Row {
+                        anchors.right: parent.right
+                        anchors.top: parent.top
+                        spacing: 3
 
-                        required property var modelData
-                        readonly property var day: Practice.day(modelData.key)
-                        readonly property bool isSelected: modelData.key === root.selected
-                        readonly property bool isToday: modelData.key === Practice.log.today
+                        Repeater {
+                            model: marks.done
 
-                        Layout.fillWidth: true
-                        implicitHeight: 54
-                        radius: Tokens.rounding.medium
-                        opacity: modelData.inMonth ? 1 : 0.35
-                        color: root.heat(day?.total ?? 0)
-                        border.width: isSelected || isToday ? 2 : 1
-                        border.color: isSelected ? Colours.palette.m3onSurface : isToday ? Colours.palette.m3primary : Colours.palette.m3outlineVariant
+                            Rectangle {
+                                required property var modelData
 
-                        StyledText {
-                            anchors.left: parent.left
-                            anchors.top: parent.top
-                            anchors.margins: Tokens.padding.small
-                            text: cell.modelData.date
-                            color: root.onHeat(cell.day?.total ?? 0, cell.modelData.offDay ? Colours.palette.m3outline : Colours.palette.m3onSurface)
-                            font: Tokens.font.body.small
-                        }
-
-                        StyledText {
-                            anchors.right: parent.right
-                            anchors.bottom: parent.bottom
-                            anchors.margins: Tokens.padding.small
-                            visible: (cell.day?.total ?? 0) > 0
-                            text: Practice.hours(cell.day?.total ?? 0)
-                            color: root.onHeat(cell.day?.total ?? 0, Colours.palette.m3onSurface)
-                            font: Tokens.font.mono.small
-                        }
-
-                        Row {
-                            anchors.right: parent.right
-                            anchors.top: parent.top
-                            anchors.margins: Tokens.padding.small
-                            spacing: 3
-
-                            Repeater {
-                                model: (cell.day?.sessions ?? []).filter(s => s.complete)
-
-                                Rectangle {
-                                    required property var modelData
-
-                                    width: 8
-                                    height: 8
-                                    color: Practice.langColours[modelData.lang] ?? Colours.palette.m3primary
-                                }
+                                width: 8
+                                height: 8
+                                color: Practice.langColours[modelData.lang] ?? Colours.palette.m3primary
                             }
-                        }
-
-                        MouseArea {
-                            anchors.fill: parent
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: root.selected = cell.modelData.key
                         }
                     }
                 }

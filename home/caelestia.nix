@@ -105,6 +105,9 @@ let
             cp -r --no-preserve=mode ${pkgs.catppuccin-sddm}/share/sddm/themes/catppuccin-mocha-mauve/{icons,backgrounds} assets/
             install -Dm644 ${pkgs.noto-fonts}/share/fonts/noto/NotoSans.ttf assets/fonts/NotoSans.ttf
             sed -i 's/^        Weather.reload();/&\n        WallpaperClasses.refresh();\n        DiskSnapshot.prepare();/' shell.qml
+            sed -i 's/^        Weather.reload();/&\n        Agenda.start();/' shell.qml
+            sed -i 's/^import qs.components.misc$/&\nimport qs.services/; s/^        onLockedChanged: {$/&\n            Agenda.locked = locked;/' modules/lock/Lock.qml
+            grep -q 'Agenda.locked' modules/lock/Lock.qml && grep -q 'Agenda.start' shell.qml
             sed -i 's/^    WmOverlay {}/&\n    Veil {}/; s/^import qs.modules.wmoverlay/import qs.modules.veil\n&/' shell.qml
             sed -i 's/flickableDirection: Flickable.HorizontalFlick/&\n            interactive: false/' modules/dashboard/Content.qml
             sed -i 's/screenState.launcher || screenState.session ? WlrKeyboardFocus.OnDemand/screenState.launcher || screenState.session || screenState.dashboard ? WlrKeyboardFocus.OnDemand/' modules/drawers/ContentWindow.qml
