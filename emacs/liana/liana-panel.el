@@ -8,7 +8,7 @@
 (require 'liana-skill)
 
 (cl-defstruct liana-panel
-  id title empty acts items skill input named run asked (day (liana-day)))
+  id title empty acts items skill input named run asked project (day (liana-day)))
 
 (cl-defstruct liana-offer
   ref text reason claude acts task note new effort theme project)
@@ -140,7 +140,10 @@
                                 (if task (format "## The task I am on: %s\n" task) "")
                                 (vulpea-note-title note)
                                 (liana-explore-excerpt note 1500))
-                        (lambda () (liana-explore-wider note around task)))))
+                        (lambda () (liana-explore-wider note around task)))
+    (when (liana-plan--project-file (vulpea-note-title note))
+      (setf (liana-panel-project liana-panel-shown) (vulpea-note-title note)))
+    ""))
 
 (defun liana-replan ()
   "Ask how much time is left today."
@@ -314,18 +317,20 @@
                             (liana-panel-named panel))))
          (task (and (not (vulpea-note-p named)) named))
          (note (and (vulpea-note-p named) named))
-         (text (liana-panel--text item :text)))
+         (text (liana-panel--text item :text))
+         (idea (and text (not named) (liana-panel--spell-out panel text))))
     (when (and (or named text) (not (and task (liana-plan--planned-p task))))
       (let* ((offer (make-liana-offer
                      :ref (format "c%d" (length (liana-panel-items panel)))
                      :text (cond (task (liana-panel--about task)) (note (vulpea-note-title note))
-                                 (t (liana-panel--spell-out panel text)))
+                                 (t idea))
                      :reason (liana-panel--spell-out panel (or (liana-panel--text item :reason) "")) :claude t :task task :note note
-                     :new (and (not named) (equal "suggest" (liana-panel-id panel)) text) :effort (liana-panel--text item :effort)
-                     :theme (liana-panel--text item :theme) :project (liana-panel--text item :project)
+                     :new idea :effort (liana-panel--text item :effort)
+                     :theme (liana-panel--text item :theme) :project (or (liana-panel--text item :project) (and idea (liana-panel-project panel)))
                      :acts (cond (note '(("open" "open") ("reject" "no")))
                                  ((equal "suggest" (liana-panel-id panel)) liana-panel-task-acts)
-                                 (task '(("open" "open"))))))
+                                 (task '(("open" "open")))
+                                 (t '(("today" "today") ("reject" "no"))))))
              (same (liana-panel--already-p panel offer)))
         (when (and (null note) (or (liana-offer-effort offer) (liana-offer-project offer) (liana-offer-new offer)))
           (setf (liana-offer-reason offer)
