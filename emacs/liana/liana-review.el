@@ -61,15 +61,25 @@
                 (save-excursion (org-back-to-heading t) (liana-note-class))))
   (org-back-to-heading t))
 
-(defun liana--dated-task ()
-  "The task at point as a heading with its dates, or nil when it has none."
-  (when (and (org-get-todo-state) (or (org-entry-get (point) "DEADLINE") (org-entry-get (point) "SCHEDULED")))
-    (concat "* " (org-get-todo-state) " " (org-get-heading t t t t) "\n"
-            (save-excursion (forward-line 1) (string-trim (thing-at-point 'line t))))))
+(defun liana--own-task ()
+  "The task at point as a heading with its dates, or nil when tasks inside stand for it."
+  (let ((dated (or (org-entry-get (point) "DEADLINE") (org-entry-get (point) "SCHEDULED"))))
+    (when (and (org-get-todo-state) (or dated (not (liana--tasks-inside-p))))
+      (concat "* " (org-get-todo-state) " " (org-get-heading t t t t) "\n"
+              (if dated (save-excursion (forward-line 1) (string-trim (thing-at-point 'line t))) "")))))
+
+(defun liana--tasks-inside-p ()
+  "Whether the entry at point holds other tasks."
+  (save-excursion
+    (let ((end (save-excursion (org-end-of-subtree t t) (point))) found)
+      (while (and (not found) (outline-next-heading) (< (point) end))
+        (setq found (org-get-todo-state)))
+      found)))
 
 (defun liana-promote (&optional plain)
   "Move the entry at point into its own final note, keeping its ID.
-Its embedded notes take its metadata and become tasks, unless PLAIN.  A task with dates stays a task."
+Its embedded notes take its metadata and become tasks, unless PLAIN.  A task
+stays one, unless the tasks inside stand for it."
   (interactive "P")
   (liana--check-promotable)
   (liana--take-metadata "final")
@@ -79,7 +89,7 @@ Its embedded notes take its metadata and become tasks, unless PLAIN.  A task wit
          (id (or (org-id-get) (org-id-new)))
          (created (org-entry-get (point) "CREATED"))
          (tags (seq-difference (org-get-tags nil t) liana-tagged-classes))
-         (body (string-join (delete "" (delq nil (list (liana--heading-body) (liana--dated-task)))) "\n\n"))
+         (body (string-join (delete "" (delq nil (list (liana--heading-body) (liana--own-task)))) "\n\n"))
          (file (liana--file-for title)))
     (liana-write-new-file
      file (liana-note-text id "final" title :created created :tags tags :body body))

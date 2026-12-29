@@ -232,9 +232,6 @@ Next to a task, or in one, it is a task too.  Any other heading stays a mere sec
        #'liana-new-embedded
      #'org-insert-heading-respect-content)))
 
-(defvar liana--captured-task nil
-  "ID of the note just written, when its title is marked as a task.")
-
 (defconst liana--context-regexp "^:CONTEXT:\n\\(?:.*\n\\)*?:END:\n")
 
 (defun liana--own-context ()
@@ -302,28 +299,10 @@ task, unless PLAIN."
           (t (save-excursion
                (liana--repair-capture-heading class)
                (liana-stamp class (org-capture-get :liana-context))
-               (liana--settle-embedded)
-               (setq liana--captured-task
-                     (and (equal class "fleeting") (org-get-todo-state) (org-id-get))))))))
-
-(declare-function liana-route-to-task "liana-review")
-
-(defun liana--file-captured-task (id buffer)
-  "Move the note ID in BUFFER, whose title I marked as a task, to the task list."
-  (when (buffer-live-p buffer)
-    (with-current-buffer buffer
-      (org-with-wide-buffer
-       (when-let* ((place (org-find-property "ID" id)))
-         (goto-char place)
-         (liana-route-to-task))))))
+               (liana--settle-embedded))))))
 
 (defun liana--capture-done ()
-  "Close the window at once and file the note after that."
   (setq org-note-abort nil)
-  (when-let* ((id (prog1 liana--captured-task (setq liana--captured-task nil)))
-              (buffer (marker-buffer org-capture-last-stored-marker)))
-    (if noninteractive (liana--file-captured-task id buffer)
-      (run-with-timer 0.1 nil #'liana--file-captured-task id buffer)))
   (liana--close-frame))
 
 (defun liana--keep-out-later-entries ()
