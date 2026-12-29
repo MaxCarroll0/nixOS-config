@@ -624,7 +624,7 @@ in
       };
       extraChecks.EspUnreachable = {
         class = "ExternalCommand";
-        command = "${pkgs.bash}/bin/sh -c '! ${lib.getExe pkgs.curl} -sf --max-time 5 -o /dev/null http://${facts.esp-waker.tailscale}/health'";
+        command = "${pkgs.bash}/bin/sh -c '! ${lib.getExe pkgs.curl} -sf --max-time 5 -o /dev/null http://${facts.esp.tailscale}/health'";
       };
     };
   };

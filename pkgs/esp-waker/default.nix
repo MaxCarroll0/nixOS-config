@@ -9,6 +9,7 @@
   jq,
   ssh-to-age,
   piIp,
+  piUrl,
   tangClients,
   desktopMac,
   vip,
@@ -23,6 +24,7 @@ let
     dontConfigure = true;
 
     postPatch = ''
+      substituteInPlace main/open.html --replace-fail @piUrl@ ${piUrl}
       mkdir -p components
       cp -r ${microlink}/components/. components/
       chmod -R u+w components

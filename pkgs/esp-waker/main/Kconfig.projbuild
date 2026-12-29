@@ -1,7 +1,7 @@
 menu "esp-waker"
     config WAKER_HOSTNAME
         string "Tailnet hostname"
-        default "esp-waker"
+        default "esp"
     config WAKER_PI_NAME
         string "Name of the GPIO-woken host"
         default "pi"

@@ -19,7 +19,7 @@
     ];
   };
 
-  esp-waker = {
+  esp = {
     tailscale = "100.115.139.72";
     wakes = [
       "desktopnew"

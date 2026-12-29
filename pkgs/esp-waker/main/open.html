@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Opening pi</title>
+<style>
+  body { font: 1.1rem system-ui, sans-serif; display: grid; place-content: center; min-height: 90vh; text-align: center; }
+  main { visibility: hidden; }
+  main.waiting { visibility: visible; }
+  small { opacity: .7; }
+</style>
+<main>
+  <p>Waking the pi</p>
+  <small><span id="elapsed">0</span> s, usually under 3 minutes</small>
+</main>
+<noscript><a href="@piUrl@">Open the pi</a></noscript>
+<script>
+  const pi = "@piUrl@";
+  const started = Date.now();
+  const seconds = () => Math.round((Date.now() - started) / 1000);
+  const pause = (ms) => new Promise((done) => setTimeout(done, ms));
+  const answers = () =>
+    fetch(`${pi}/`, { mode: "no-cors", cache: "no-store", signal: AbortSignal.timeout(4000) }).then(() => true, () => false);
+
+  setTimeout(() => document.querySelector("main").classList.add("waiting"), 1000);
+  setInterval(() => (document.getElementById("elapsed").textContent = seconds()), 1000);
+
+  (async () => {
+    while (!(await answers())) {
+      if (seconds() > 300) return location.reload();
+      await pause(1000);
+    }
+    location.replace(pi + location.pathname + location.search + location.hash);
+  })();
+</script>
+</html>

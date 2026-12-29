@@ -382,6 +382,20 @@ static esp_err_t wake_pi_post(httpd_req_t *req) {
     return httpd_resp_sendstr(req, pulse_pi(MANUAL_PULSE_GAP_MS) ? "pulsed\n" : "recently pulsed\n");
 }
 
+extern const char open_html[] asm("_binary_open_html_start");
+
+static esp_err_t open_pi_get(httpd_req_t *req) {
+    if (!from_tailnet(req)) return refuse(req);
+    if (strcmp(req->uri, "/favicon.ico") == 0) return httpd_resp_send_404(req);
+    if (!pi_up() && !atomic_load(&forcing)) {
+        quiet_until_ms = 0;
+        pulse_pi(AUTO_PULSE_GAP_MS);
+    }
+    httpd_resp_set_type(req, "text/html");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    return httpd_resp_sendstr(req, open_html);
+}
+
 static esp_err_t safe_reboot_post(httpd_req_t *req) {
     if (!from_tailnet(req)) return refuse(req);
     return httpd_resp_sendstr(req, safe_reboot() ? "safe rebooting\n" : "already holding\n");
@@ -453,6 +467,8 @@ static void http_start(void) {
     };
     for (size_t i = 0; i < sizeof(uris) / sizeof(uris[0]); i++) httpd_register_uri_handler(server, &uris[i]);
     tang_register(server);
+    const httpd_uri_t open_pi = {.uri = "/*", .method = HTTP_GET, .handler = open_pi_get};
+    httpd_register_uri_handler(server, &open_pi);
 }
 
 static void wifi_event(void *arg, esp_event_base_t base, int32_t id, void *data) {
