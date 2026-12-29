@@ -38,6 +38,8 @@ Lexical binding.
 (use-package emacs
   :custom
   (gc-cons-threshold (* 128 1024 1024))
+  (native-comp-async-report-warnings-errors 'silent)
+  (warning-suppress-types '((neocaml)))
   (gc-cons-percentage 0.2)
   (read-process-output-max (* 1024 1024))
   (tab-always-indent t)
@@ -9935,6 +9937,7 @@ The code lives in =emacs/liana=; this section holds its settings and the =C-c n=
 |----------------------------------+-----------------------------|
 | Capture (class-aware)            | =liana-capture=             |
 | Scratchpad for today             | =liana-scratch=             |
+| Part of a note                   | =liana-part=                |
 | Note from a scratch line         | =liana-new-from-scratch=    |
 | Reference capture + dedup        | =liana-new-reference=       |
 | Daily buffer                     | =liana-daily=               |
@@ -10224,6 +10227,7 @@ Citations run on the built-in =org-cite= with =citar= for completion; =citar-vul
     ("m" "embed a note"          liana-embed)
     ("M" "show or hide embeds"   liana-toggle-embeds)]
    ["This note: sort"
+    ("s" "new part"              liana-part)
     ("p" "make it a lasting note" liana-promote)
     ("k" "make it a task"        liana-route-to-task)
     ("N" "note from this line"   liana-new-from-scratch)

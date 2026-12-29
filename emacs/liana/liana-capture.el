@@ -121,6 +121,59 @@
         ((not (org-at-heading-p)) (insert "* ")))
   (goto-char (point-min)))
 
+;;; Parts
+
+(defun liana--entry-top-p ()
+  "Whether the heading at point is a whole entry rather than a part of one."
+  (or (liana-note-class)
+      (and (bound-and-true-p org-capture-mode) (= (point) (point-min)))))
+
+(defun liana-part (&optional nested)
+  "Start a part of this note: a note of its own, kept inside.
+In a part, start the next one; with NESTED, a part of that part.
+Next to a task, or in one, the new part is a task too."
+  (interactive "P")
+  (let ((stars "*") task)
+    (if (org-before-first-heading-p)
+        (goto-char (point-max))
+      (org-back-to-heading t)
+      (setq stars (make-string (+ (org-current-level) (if (or nested (liana--entry-top-p)) 1 0)) ?*)
+            task (org-get-todo-state))
+      (goto-char (save-excursion (org-end-of-subtree t) (point))))
+    (unless (bolp) (insert "\n"))
+    (insert stars " " (if task "TODO " ""))
+    (unless (bound-and-true-p org-capture-mode)
+      (save-excursion (org-id-get-create)))
+    (when (bound-and-true-p meow-mode) (meow-insert))))
+
+(defvar liana--captured-task nil
+  "ID of the note just written, when its title is marked as a task.")
+
+(defun liana--settle-parts (&optional as-tasks)
+  "Make each part of the entry at point a note, and group task parts under its title.
+With AS-TASKS, make every part a task."
+  (org-back-to-heading t)
+  (let ((title (org-get-heading t t t t)) (top (point-marker)) tasks)
+    (org-map-entries (lambda ()
+                       (unless (= (point) top)
+                         (when (and as-tasks (not (org-get-todo-state))) (org-todo "TODO"))
+                         (when (org-get-todo-state) (setq tasks t))
+                         (org-id-get-create)))
+                     nil 'tree)
+    (when (and tasks (equal (org-get-category top)
+                            (org-with-wide-buffer (org-get-category (point-min)))))
+      (org-entry-put top "CATEGORY" title))
+    (set-marker top nil)))
+
+(defvar liana-capture-mode-map
+  (let ((map (make-sparse-keymap)))
+    (define-key map (kbd "C-<return>") #'liana-part)
+    map))
+
+(define-minor-mode liana-capture-mode
+  "Keys for writing a new note."
+  :lighter nil)
+
 (defun liana--finish-capture ()
   "Add class, ID and context once the text is written, or drop an empty note."
   (when-let* ((class (org-capture-get :liana-class)))
@@ -128,10 +181,25 @@
           ((liana--capture-empty-p) (setq org-note-abort t))
           (t (save-excursion
                (liana--repair-capture-heading class)
-               (liana-stamp class (org-capture-get :liana-context)))))))
+               (liana-stamp class (org-capture-get :liana-context))
+               (liana--settle-parts)
+               (setq liana--captured-task
+                     (and (equal class "fleeting") (org-get-todo-state) (org-id-get))))))))
+
+(declare-function liana-route-to-task "liana-review")
+
+(defun liana--file-captured-task ()
+  "Move a note whose title I marked as a task to the task list."
+  (when-let* ((id (prog1 liana--captured-task (setq liana--captured-task nil)))
+              (buffer (marker-buffer org-capture-last-stored-marker)))
+    (with-current-buffer buffer
+      (org-with-wide-buffer
+       (goto-char (org-find-property "ID" id))
+       (liana-route-to-task)))))
 
 (defun liana--capture-done ()
   (setq org-note-abort nil)
+  (liana--file-captured-task)
   (liana--close-frame))
 
 (defun liana--keep-out-later-entries ()
@@ -145,6 +213,7 @@
 (defun liana--start-capture ()
   (when (org-capture-get :liana-class)
     (liana--keep-out-later-entries)
+    (liana-capture-mode 1)
     (org-capture-put
      :liana-context (or liana--pending-context
                         (liana-context nil (org-capture-get :original-buffer))))
@@ -301,7 +370,7 @@
           header-line-format
           (propertize (if liana-scratch-mode
                           "Scratchpad for today.  C-c C-c saves and closes"
-                        "Fleeting note.  C-c C-c saves, C-c C-k discards")
+                        "Fleeting note.  C-c C-c saves, C-RET adds a part, C-c C-k discards")
                       'face '(:inherit shadow :height 0.9)))))
 
 (defun liana--dress-window ()

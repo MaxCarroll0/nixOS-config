@@ -5,6 +5,7 @@
 (require 'org-clock)
 (require 'org-duration)
 (require 'calendar)
+(require 'text-property-search)
 
 (defconst liana-agenda--dated "^\\*+ (TODO|NEXT|WAITING) |<[0-9]{4}-[0-9]{2}-[0-9]{2}")
 
@@ -334,13 +335,16 @@ PLACE holds the arguments of `liana-agenda--goto'."
                        " "))
     (if (liana-agenda--due-p) (format "Moved, but \"%s\" is still due." title) "")))
 
+(defun liana-agenda--last-used (frame)
+  (window-use-time (frame-selected-window frame)))
+
 (defun liana-agenda--frame ()
   "The window I last worked in, or a new one."
   (or (car (sort (seq-filter (lambda (frame)
                                (and (display-graphic-p frame) (frame-visible-p frame)
                                     (not (frame-parameter frame 'liana))))
                              (frame-list))
-                 :key #'frame-use-time :reverse t))
+                 :key #'liana-agenda--last-used :reverse t))
       (make-frame-on-display (liana--display))))
 
 (defun liana-agenda-visit (id file title &optional pos)

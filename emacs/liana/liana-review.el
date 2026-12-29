@@ -17,7 +17,8 @@
         (directory-files (liana-daily-directory) t "\\.org\\'")))
 
 (defconst liana--inbox-query
-  '(and (or (tags "fleeting") (tags "literature") (tags "task"))
+  '(and (level 1)
+        (or (tags "fleeting") (tags "literature") (tags "task"))
         (not (property "LIANA_PROCESSED"))
         (not (done))))
 
@@ -66,11 +67,12 @@
     (concat "* " (org-get-todo-state) " " (org-get-heading t t t t) "\n"
             (save-excursion (forward-line 1) (string-trim (thing-at-point 'line t))))))
 
-(defun liana-promote ()
+(defun liana-promote (&optional plain)
   "Move the entry at point into its own final note, keeping its ID.
-A task with dates stays a task inside that note."
-  (interactive)
+Its parts become tasks there, unless PLAIN.  A task with dates stays a task."
+  (interactive "P")
   (liana--check-promotable)
+  (unless plain (liana--settle-parts 'as-tasks))
   (let* ((title (org-get-heading t t t t))
          (source buffer-file-name)
          (id (or (org-id-get) (org-id-new)))
@@ -87,9 +89,10 @@ A task with dates stays a task inside that note."
     (liana-visit id)))
 
 (defun liana-route-to-task ()
-  "Move the entry at point to the task list."
+  "Move the entry at point to the task list, its parts becoming tasks too."
   (interactive)
   (liana--check-promotable)
+  (liana--settle-parts 'as-tasks)
   (liana-set-class "task")
   (org-todo "TODO")
   (org-id-get-create)
