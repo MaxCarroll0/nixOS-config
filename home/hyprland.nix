@@ -104,9 +104,9 @@ let
     end
     hl.animation({ leaf = "workspaces", enabled = true, speed = 5, bezier = "standard", style = "slidevert" })
     hl.window_rule({ match = { class = "org.kde.ksshaskpass" }, float = true, center = true, pin = true, stay_focused = true })
-    hl.window_rule({ match = { class = "^(emacs)$", title = "^(liana-note)$" }, float = true, center = true, size = "(monitor_w*0.5) (monitor_h*0.45)" })
+    hl.window_rule({ match = { class = "^(emacs)$", title = "^(liana-note)$" }, float = true, center = true, no_shadow = true, size = "(monitor_w*0.5) (monitor_h*0.45)" })
     hl.window_rule({ match = { class = "^(liana-chat-beside)$" }, tile = true })
-    hl.window_rule({ match = { class = "^(liana-chat)$" }, float = true, center = true, size = "(monitor_w*0.55) (monitor_h*0.75)" })
+    hl.window_rule({ match = { class = "^(liana-chat)$" }, float = true, center = true, no_shadow = true, size = "(monitor_w*0.55) (monitor_h*0.75)" })
     hl.layer_rule({ match = { namespace = "caelestia-veil" }, no_anim = true })
     hl.window_rule({ match = { class = "kitty" }, focus_on_activate = false })
     hl.window_rule({ match = { class = ".*" }, suppress_event = "maximize" })
