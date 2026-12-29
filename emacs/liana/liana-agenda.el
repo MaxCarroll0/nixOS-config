@@ -455,10 +455,11 @@ PLACE holds the arguments of `liana-agenda--goto'."
 (defun liana-agenda-show ()
   "Show the daily agenda in the window I last worked in and return its buffer's name."
   (select-frame-set-input-focus (liana-agenda--frame))
-  (liana-agenda-open)
+  (liana-agenda)
   (buffer-name))
 
-(defun liana-agenda-open ()
+(defun liana-agenda ()
+  "Open today's agenda."
   (interactive)
   (liana-sync)
   (org-agenda nil "d"))

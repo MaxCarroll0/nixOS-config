@@ -140,7 +140,7 @@ JSON object, and ON-DONE the finished run."
   (interactive)
   (liana-skill-open "task-infer"))
 
-(defun liana-chat ()
+(defun liana-brainstorm ()
   "Brainstorm with Claude in a floating terminal."
   (interactive)
   (liana-window "chat"))

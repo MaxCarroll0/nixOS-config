@@ -1,0 +1,55 @@
+;;; liana-commands.el --- The commands M-x offers, and where -*- lexical-binding: t; -*-
+
+(require 'seq)
+(require 'liana-note)
+(require 'liana-sync)
+
+(defvar liana-scratch-mode)
+
+(defconst liana-commands
+  '((anywhere
+     liana-menu
+     liana-capture liana-scratch liana-daily liana-inbox liana-review
+     liana-find liana-search-words liana-search-meaning liana-explore liana-graph liana-old-notes
+     liana-new-note liana-new-reference liana-new-literature-note liana-new-index
+     liana-new-tag liana-new-relation liana-new-theme
+     liana-agenda liana-plan-day liana-suggest-task liana-fit-day liana-theme-tasks
+     liana-evening-review liana-brainstorm
+     liana-sync liana-health)
+    (note
+     liana-link liana-embed liana-toggle-embeds liana-backlinks liana-related-notes
+     liana-index-add liana-insert-skill liana-word-count-mode
+     liana-promote liana-route-to-task liana-mark-processed liana-discard
+     liana-new-from-scratch liana-theme-set liana-break-down)
+    (agenda liana-agenda-sort liana-theme-set liana-break-down)
+    (suggestion liana-suggestion-keep liana-suggestion-undo liana-suggestion-chat)
+    (conflict liana-sync-resolve))
+  "Commands for me to run, by where they apply.")
+
+(defun liana-commands--in-p (place)
+  "Whether the current buffer is a PLACE of `liana-commands'."
+  (pcase place
+    ('anywhere t)
+    ('note (and (derived-mode-p 'org-mode)
+                (or (bound-and-true-p liana-scratch-mode)
+                    (bound-and-true-p org-capture-mode)
+                    (liana-note-file-p (buffer-file-name (buffer-base-buffer))))))
+    ('agenda (derived-mode-p 'org-agenda-mode))
+    ('suggestion (seq-some (lambda (overlay) (overlay-get overlay 'liana-suggestion))
+                           (overlays-in (point-min) (point-max))))
+    ('conflict (eq 'conflict liana-sync-status))))
+
+(defun liana-command-offered-p (command buffer)
+  "Whether completion should offer COMMAND in BUFFER."
+  (with-current-buffer buffer
+    (seq-some (lambda (group) (and (memq command (cdr group)) (liana-commands--in-p (car group))))
+              liana-commands)))
+
+(defun liana-commands-setup ()
+  "Offer only `liana-commands' in M-x."
+  (mapatoms (lambda (symbol)
+              (when (string-prefix-p "liana-" (symbol-name symbol))
+                (put symbol 'completion-predicate #'liana-command-offered-p)))))
+
+(provide 'liana-commands)
+;;; liana-commands.el ends here

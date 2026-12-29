@@ -74,6 +74,7 @@
     file))
 
 (defun liana-daily ()
+  "Open today's daily note."
   (interactive)
   (find-file (liana-daily-file)))
 
@@ -150,12 +151,13 @@
     (when (bound-and-true-p meow-mode) (meow-insert))))
 
 (defun liana-capture (&optional class)
+  "Write down a fleeting note, a task, a scratch line or a literature note."
   (interactive)
   (pcase (or class (completing-read "class: " '("fleeting" "task" "scratch" "literature") nil t))
     ("fleeting" (org-capture nil "f"))
     ("task" (org-capture nil "t"))
     ("scratch" (liana-scratch))
-    ("literature" (call-interactively #'liana-literature-note)))
+    ("literature" (call-interactively #'liana-new-literature-note)))
   (liana-sync))
 
 ;;; Scratch
@@ -210,6 +212,7 @@
       (when (bound-and-true-p meow-mode) (meow-insert)))))
 
 (defun liana-scratch-close ()
+  "Save the scratchpad and close it."
   (interactive)
   (let ((base (buffer-base-buffer)))
     (goto-char (point-max))

@@ -187,7 +187,8 @@ Machine-written and archived notes are offered only when ALL is non-nil."
     (let ((current-prefix-arg nil))
       (liana-visit (vulpea-note-id note)))))
 
-(defun liana-new-final (title)
+(defun liana-new-note (title)
+  "Write a lasting note whose TITLE states its point."
   (interactive "sFinal note (claim title): ")
   (liana-write (liana-create title "final")))
 
@@ -218,6 +219,7 @@ Machine-written and archived notes are offered only when ALL is non-nil."
                         (vulpea-note-title note)))
 
 (defun liana-link (&optional kind)
+  "Link to another note, saying how it relates."
   (interactive)
   (let ((note (liana-read-note "link to"))
         (kind (or kind (completing-read "kind: " liana-link-kinds nil t nil nil "relates"))))
@@ -232,8 +234,8 @@ Machine-written and archived notes are offered only when ALL is non-nil."
       (while (re-search-forward re nil t) (cl-incf n))
       n)))
 
-(defun liana-relation (a b claim)
-  "Create a relation note saying CLAIM about notes A and B."
+(defun liana-new-relation (a b claim)
+  "Write a note making a CLAIM about how notes A and B relate."
   (interactive (list (liana-read-note "endpoint A")
                      (liana-read-note "endpoint B")
                      (read-string "relation claim: ")))
@@ -255,6 +257,7 @@ Machine-written notes form their own group, last."
     (append (nreverse groups) (and ai (list (cons "ai" ai))))))
 
 (defun liana-backlinks ()
+  "List the notes that link to this one."
   (interactive)
   (let* ((note (liana-note-at-point))
          (groups (liana-backlink-groups (vulpea-note-id note))))
@@ -274,11 +277,13 @@ Machine-written notes form their own group, last."
 
 ;;; Tags, indices, embeds
 
-(defun liana-tag-note (tag)
+(defun liana-new-tag (tag)
+  "Write a note about TAG."
   (interactive "sTag: ")
   (liana-write (liana-create tag "tag" :body (format "Notes about =%s=." tag))))
 
-(defun liana-index-new (title)
+(defun liana-new-index (title)
+  "Start an index: a list of notes to begin reading a topic from."
   (interactive "sIndex title: ")
   (liana-write (liana-create (concat title " (index)") "index"
                              :body "Start here to explore:\n")))
@@ -307,6 +312,7 @@ Machine-written notes form their own group, last."
       (vulpea-db-update-file buffer-file-name))))
 
 (defun liana-embed ()
+  "Show the text of another note inside this one."
   (interactive)
   (insert (format "#+transclude: %s :only-contents\n"
                   (liana-link-string "id" (liana-read-note "embed")))))
@@ -315,6 +321,7 @@ Machine-written notes form their own group, last."
 (declare-function org-transclusion-add-all "org-transclusion")
 
 (defun liana-toggle-embeds ()
+  "Show or hide the text of embedded notes."
   (interactive)
   (require 'org-transclusion)
   (if (bound-and-true-p org-transclusion-mode)
@@ -328,8 +335,8 @@ Machine-written notes form their own group, last."
   "The content note for citation KEY."
   (car (vulpea-db-query-by-property "REFERENCES" (concat "@" key))))
 
-(defun liana-ref-capture (key title author year)
-  "Create a content note for KEY unless one exists."
+(defun liana-new-reference (key title author year)
+  "Add a book, paper or other source as a note, cited as KEY."
   (interactive (list (read-string "citekey: ") (read-string "title: ")
                      (read-string "author: ") (read-string "year: ")))
   (if-let* ((existing (liana-reference-note key)))
@@ -365,7 +372,8 @@ Machine-written notes form their own group, last."
   (when (string-prefix-p "@" source)
     (format "[cite:%s%s]\n" source (if (string-blank-p page) "" (concat " p. " page)))))
 
-(defun liana-literature-note (title source page section)
+(defun liana-new-literature-note (title source page section)
+  "Write a note on what I am reading: TITLE, from PAGE and SECTION of SOURCE."
   (interactive
    (list (read-string "literature note (claim): ")
          (or (liana--reading-source) (concat "@" (citar-select-ref)))
@@ -434,6 +442,7 @@ Machine-written notes form their own group, last."
     (nreverse warnings)))
 
 (defun liana-atomicity-lint ()
+  "Say what makes this final note too long or unconnected."
   (interactive)
   (when (and (derived-mode-p 'org-mode)
              (equal (org-entry-get (point-min) "CLASS") "final"))
@@ -442,6 +451,7 @@ Machine-written notes form their own group, last."
             ((called-interactively-p 'any) (message "Liana: atomic"))))))
 
 (defun liana-atomicity-dismiss ()
+  "Let this note be longer than its limit."
   (interactive)
   (org-entry-put (point-min) "IGNORE_LENGTH_LIMIT" "t"))
 

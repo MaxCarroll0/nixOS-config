@@ -14,6 +14,7 @@
 (require 'liana-shell)
 (require 'liana-agent)
 (require 'liana-stubs)
+(require 'liana-commands)
 
 (defun liana-setup ()
   "Start indexing, capture, sync and the desktop shell's data."
@@ -22,6 +23,7 @@
   (liana-agenda-setup)
   (liana-theme-setup)
   (liana-plan-setup)
+  (liana-commands-setup)
   (unless noninteractive
     (liana-sync-setup)
     (liana-explore-setup)

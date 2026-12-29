@@ -80,11 +80,11 @@
   (if (liana-panel-items liana-panel-shown) (liana-panel-choose)
     (message "%s" (liana-panel-empty liana-panel-shown))))
 
-(defun liana-choose-task () "Choose a task for today." (interactive) (liana-panel-from-emacs #'liana-suggest-tasks))
-(defun liana-choose-forgotten () "Reopen an old note." (interactive) (liana-panel-from-emacs #'liana-resurface))
-(defun liana-choose-related () "Go to a related note." (interactive) (liana-panel-from-emacs #'liana-related))
+(defun liana-suggest-task () "Choose a task for today." (interactive) (liana-panel-from-emacs #'liana-suggest-tasks))
+(defun liana-old-notes () "Reopen an old note." (interactive) (liana-panel-from-emacs #'liana-resurface))
+(defun liana-related-notes () "Go to a related note." (interactive) (liana-panel-from-emacs #'liana-related))
 
-(defun liana-choose-fit (hours)
+(defun liana-fit-day (hours)
   "Fit today's tasks in the HOURS left, moving others to tomorrow."
   (interactive "nhours left today: ")
   (liana-panel-from-emacs (lambda () (liana-replan-fit (round (* 60 hours))))))

@@ -9936,21 +9936,21 @@ The code lives in =emacs/liana=; this section holds its settings and the =C-c n=
 | Capture (class-aware)            | =liana-capture=             |
 | Scratchpad for today             | =liana-scratch=             |
 | Note from a scratch line         | =liana-new-from-scratch=    |
-| Reference capture + dedup        | =liana-ref-capture=         |
+| Reference capture + dedup        | =liana-new-reference=       |
 | Daily buffer                     | =liana-daily=               |
 | Inbox (grouped)                  | =liana-inbox=               |
-| Note review walk                 | =liana-review=              |
-| Health of the notes              | =liana-dashboard=           |
-| New final note                   | =liana-new-final=           |
-| Promote to final                 | =liana-promote=             |
+| Review of the notes              | =liana-review=              |
+| What needs attention             | =liana-health=              |
+| New lasting note                 | =liana-new-note=            |
+| Make an entry a lasting note     | =liana-promote=             |
 | Route to task                    | =liana-route-to-task=       |
 | Word count vs class limit        | =liana-word-count-mode=     |
 | Typed link (kinds)               | =liana-link=                |
-| Relation note                    | =liana-relation=            |
+| Relation note                    | =liana-new-relation=        |
 | Embed / toggle embeds            | =liana-embed=               |
-| Tag note                         | =liana-tag-note=            |
-| Index: new, add door             | =liana-index-new=           |
-| Literature note (stamped)        | =liana-literature-note=     |
+| Tag note                         | =liana-new-tag=             |
+| Index: new, add door             | =liana-new-index=           |
+| Literature note (stamped)        | =liana-new-literature-note= |
 | Find by title                    | =liana-find=                |
 | Search by word                   | =liana-search-words=        |
 | Search by meaning                | =liana-search-meaning=      |
@@ -9958,18 +9958,18 @@ The code lives in =emacs/liana=; this section holds its settings and the =C-c n=
 | Backlinks grouped by kind        | =liana-backlinks=           |
 | Graph view                       | =liana-graph=               |
 | Cite, attach, highlight          | =org-cite-insert=           |
-| Daily agenda, evening review     | =liana-agenda-open=         |
+| Daily agenda, evening review     | =liana-agenda=              |
 | Key menu in the agenda           | =?=                         |
 | Order of the agenda              | =V= in the agenda           |
 | Theme of a task                  | =@= in the agenda           |
 | Tasks of a theme, new theme      | =liana-theme-tasks=         |
-| Suggest a task for today         | =liana-choose-task=         |
+| Suggest a task for today         | =liana-suggest-task=        |
 | Today's plan note                | =liana-plan-day=            |
-| Fit today into the time left     | =liana-choose-fit=          |
-| Old notes, related notes         | =liana-choose-forgotten=    |
+| Fit today into the time left     | =liana-fit-day=             |
+| Old notes, related notes         | =liana-old-notes=           |
 | Evening review with Claude       | =liana-evening-review=      |
 | Split or plan a task with Claude | =liana-break-down=          |
-| Brainstorm with Claude           | =liana-chat=                |
+| Brainstorm with Claude           | =liana-brainstorm=          |
 | Text from a skill into this note | =liana-insert-skill=        |
 | Sync now, combine conflicts      | =liana-sync=                |
 | Features still to come           | =liana-stub-menu=           |
@@ -10177,70 +10177,67 @@ Citations run on the built-in =org-cite= with =citar= for completion; =citar-vul
 
 ** Command Surface
 
-=C-c n= opens a menu of every command.
+=C-c n= opens a menu of every command. =M-x liana-= offers the ones that apply where I am, as listed in =liana-commands=.
 
 #+begin_src emacs-lisp
 
-(transient-define-prefix liana-dispatch ()
-  "Liana."
-  [["Capture/Review"
-    ("c" "capture"       liana-capture)
-    ("S" "scratchpad"    liana-scratch)
-    ("b" "ref-capture"   liana-ref-capture)
-    ("d" "daily buffer"  liana-daily)
-    ("x" "inbox"         liana-inbox)
-    ("R" "review notes"  liana-review)
-    ("D" "dashboard"     liana-dashboard)]
-   ["Write"
-    ("n" "new final"     liana-new-final)
-    ("N" "from scratch"  liana-new-from-scratch)
-    ("p" "promote"       liana-promote)
-    ("s" "split"         liana-split-note)
-    ("E" "elaborate"     liana-elaborate)
-    ("w" "word-count"    liana-word-count-mode)]
-   ["Connect"
-    ("l" "link"          liana-link)
-    ("e" "relation"      liana-relation)
-    ("m" "embed"         liana-embed)
-    ("M" "toggle embeds" liana-toggle-embeds)
-    ("t" "tag-note"      liana-tag-note)
-    ("u" "infer links"   liana-infer)]]
-  [["Reference/Read"
-    ("L" "literature"    liana-literature-note)
-    ("@" "cite"          org-cite-insert)
-    ("A" "attach"        org-attach)
-    ("h" "highlight"     org-remark-mark)]
-   ["Navigate"
-    ("f" "find"          liana-find)
-    ("/" "words"         liana-search-words)
-    ("." "meaning"       liana-search-meaning)
-    ("o" "explore"       liana-explore)
-    ("B" "backlinks"     liana-backlinks)
-    ("G" "graph"         liana-graph)]
-   ["Organise"
-    ("i" "index-add"     liana-index-add)
-    ("I" "index-new"     liana-index-new)
-    ("k" "route-to-task" liana-route-to-task)
-    ("y" "sync"          liana-sync)
-    ("Y" "combine"       liana-sync-resolve)]
+(transient-define-prefix liana-menu ()
+  "Every Liana command, by key."
+  [["Write down"
+    ("c" "note or task"          liana-capture)
+    ("S" "scratchpad"            liana-scratch)
+    ("d" "today's daily note"    liana-daily)]
+   ["New"
+    ("n" "lasting note"          liana-new-note)
+    ("L" "note on my reading"    liana-new-literature-note)
+    ("b" "source"                liana-new-reference)
+    ("e" "relation"              liana-new-relation)
+    ("I" "index"                 liana-new-index)
+    ("t" "tag"                   liana-new-tag)
+    ("+" "theme"                 liana-new-theme)]
+   ["Find"
+    ("f" "by title"              liana-find)
+    ("/" "by words"              liana-search-words)
+    ("." "by meaning"            liana-search-meaning)
+    ("o" "with its backlinks"    liana-explore)
+    ("z" "old notes"             liana-old-notes)
+    ("G" "graph"                 liana-graph)]
    ["Today"
-    ("g" "daily agenda"  liana-agenda-open)
-    ("P" "plan note"     liana-plan-day)
-    ("a" "suggest a task" liana-choose-task)
-    ("q" "fit in the time left" liana-choose-fit)
-    ("r" "evening, Claude" liana-evening-review)
-    ("v" "break down"    liana-break-down)]
-   ["Look back"
-    ("z" "old notes"     liana-choose-forgotten)
-    ("Z" "related"       liana-choose-related)
-    ("#" "tasks of a theme" liana-theme-tasks)
-    ("+" "new theme"     liana-theme-new)]
+    ("g" "agenda"                liana-agenda)
+    ("P" "plan note"             liana-plan-day)
+    ("a" "suggest a task"        liana-suggest-task)
+    ("q" "fit in the time left"  liana-fit-day)
+    ("#" "tasks of a theme"      liana-theme-tasks)
+    ("r" "evening review, Claude" liana-evening-review)]
+   ["Look after"
+    ("x" "inbox"                 liana-inbox)
+    ("R" "review notes"          liana-review)
+    ("D" "what needs attention"  liana-health)
+    ("y" "sync"                  liana-sync)
+    ("Y" "combine two versions"  liana-sync-resolve)
+    ("?" "not built yet"         liana-stub-menu)]]
+  [["This note: links"
+    ("l" "link to a note"        liana-link)
+    ("i" "add to an index"       liana-index-add)
+    ("B" "backlinks"             liana-backlinks)
+    ("Z" "related notes"         liana-related-notes)
+    ("m" "embed a note"          liana-embed)
+    ("M" "show or hide embeds"   liana-toggle-embeds)]
+   ["This note: sort"
+    ("p" "make it a lasting note" liana-promote)
+    ("k" "make it a task"        liana-route-to-task)
+    ("N" "note from this line"   liana-new-from-scratch)
+    ("w" "word count"            liana-word-count-mode)]
+   ["This note: add"
+    ("@" "citation"              org-cite-insert)
+    ("A" "attachment"            org-attach)
+    ("h" "highlight"             org-remark-mark)]
    ["Claude"
-    ("C" "brainstorm"    liana-chat)
-    ("T" "text by skill" liana-insert-skill)
-    ("?" "not built yet" liana-stub-menu)]])
+    ("C" "brainstorm"            liana-brainstorm)
+    ("v" "break down a task"     liana-break-down)
+    ("T" "text from a skill"     liana-insert-skill)]])
 
-(keymap-global-set "C-c n" #'liana-dispatch)
+(keymap-global-set "C-c n" #'liana-menu)
 
 #+end_src
 

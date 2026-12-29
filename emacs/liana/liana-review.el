@@ -114,6 +114,7 @@ A task with dates stays a task inside that note."
   (save-buffer))
 
 (defun liana-discard ()
+  "Delete the entry at point."
   (interactive)
   (when (yes-or-no-p "discard subtree? ")
     (liana--remove-subtree)))
@@ -259,7 +260,8 @@ A task with dates stays a task inside that note."
                            (member (plist-get link :type) (cons "id" liana-link-kinds)))
                          (vulpea-note-links note)))))))
 
-(defun liana-dashboard ()
+(defun liana-health ()
+  "Show what needs attention: unfiled, stale and unlinked notes."
   (interactive)
   (require 'org-ql)
   (cl-flet ((count (query) (length (org-ql-select (liana--inbox-files) query))))

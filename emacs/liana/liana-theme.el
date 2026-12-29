@@ -27,7 +27,7 @@
                 :key (lambda (note) (list (or (cdr (assoc "CREATED" (vulpea-note-properties note))) "")
                                           (vulpea-note-path note))))))
 
-(defun liana-theme-new (title)
+(defun liana-new-theme (title)
   "Make TITLE a theme."
   (interactive "snew theme: ")
   (when (assoc (liana-theme--tag-of title) (liana-themes))
@@ -39,7 +39,7 @@
 (defun liana-theme-start ()
   "Create the first themes, unless there are some already."
   (interactive)
-  (unless (liana-themes) (mapc #'liana-theme-new liana-theme-first)))
+  (unless (liana-themes) (mapc #'liana-new-theme liana-theme-first)))
 
 (defvar liana-theme--known nil
   "The themes when they were last read.")

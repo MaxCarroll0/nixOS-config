@@ -253,7 +253,7 @@ Those close in meaning are close to ABOUT, NOTE's title by default."
   (liana--visit-one-of (liana-explore-meaning query) "close in meaning"))
 
 (defun liana-explore ()
-  "Open a note beside its neighbourhood."
+  "Open a note beside the notes that link to it."
   (interactive)
   (liana-visit (vulpea-note-id (liana-read-note "explore")))
   (save-selected-window (liana-backlinks)))
