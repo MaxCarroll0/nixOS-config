@@ -267,6 +267,8 @@ in
               liana
               org-ql
               casual
+              org-edna
+              org-mru-clock
               org-super-agenda
               org-wc
               org-transclusion
