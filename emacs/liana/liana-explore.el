@@ -56,9 +56,24 @@
   "Whether search by meaning has been set up on this machine."
   (file-directory-p (expand-file-name ".org-semantic/semantic" liana-directory)))
 
-(defun liana-explore-meaning (query &optional all apart)
+(defun liana-explore--standing-out (hits apart own)
+  "HITS that stand out from the rest by APART deviations, not counting those in the file OWN.
+OWN matches its own words so well that beside it nothing else would seem close."
+  (let* ((path (lambda (hit) (expand-file-name (org-semantic-hit-file hit) liana-directory)))
+         (score (lambda (hit) (or (plist-get hit :z) 0)))
+         (others (seq-remove (lambda (hit) (equal own (funcall path hit))) hits))
+         (whole (< (length (seq-uniq (mapcar path hits))) (* 2 liana-explore-limit)))
+         (scores (mapcar score others))
+         (mean 0) (spread 1))
+    (when (and own whole (cdr scores))
+      (setq mean (/ (apply #'+ scores) (float (length scores)))
+            spread (sqrt (/ (apply #'+ (mapcar (lambda (z) (expt (- z mean) 2)) scores)) (length scores)))))
+    (seq-filter (lambda (hit) (>= (- (funcall score hit) mean) (* apart spread))) others)))
+
+(defun liana-explore-meaning (query &optional all apart own)
   "Notes whose text means something close to QUERY.
-With APART, only those that stand out from the rest by that many deviations."
+With APART, only those that stand out from the rest by that many deviations,
+leaving out the file OWN."
   (require 'org-semantic)
   (unless (liana-explore--indexed-p)
     (liana-explore-index)
@@ -68,11 +83,10 @@ With APART, only those that stand out from the rest by that many deviations."
     (mapcar (lambda (hit)
               (cons (expand-file-name (org-semantic-hit-file hit) liana-directory)
                     (max 1 (or (org-semantic-hit-line hit) 1))))
-            (seq-filter
-             (lambda (hit) (or (null apart) (>= (or (plist-get hit :z) 0) apart)))
-             (org-semantic-hits
-              (org-semantic-search query :vault liana-directory
-                                   :k (* 2 liana-explore-limit))))))
+            (let ((hits (org-semantic-hits
+                         (org-semantic-search query :vault liana-directory
+                                              :k (* 2 liana-explore-limit)))))
+              (if apart (liana-explore--standing-out hits apart own) hits))))
    all))
 
 (defun liana-explore-index ()
@@ -101,11 +115,11 @@ With APART, only those that stand out from the rest by that many deviations."
 (defconst liana-explore-apart 0.4
   "How far a note must stand out to count as close in meaning.")
 
-(defun liana-explore--near (query)
-  "Up to five notes close in meaning to QUERY, or none before the search is set up."
+(defun liana-explore--near (query &optional own)
+  "Up to five notes close in meaning to QUERY outside the file OWN, or none before the search is set up."
   (and (liana-explore--indexed-p)
        (seq-take (seq-remove (lambda (note) (equal "tag" (liana-class-of note)))
-                             (ignore-errors (liana-explore-meaning query nil liana-explore-apart)))
+                             (ignore-errors (liana-explore-meaning query nil liana-explore-apart own)))
                  5)))
 
 (defun liana-explore--mine-p (note)
@@ -170,7 +184,7 @@ Those close in meaning are close to ABOUT, NOTE's title by default."
                           ((null known) (setq found (append found (list (cons other reason)))))
                           ((not (string-search reason (cdr known)))
                            (setcdr known (concat (cdr known) ", " reason))))))))
-      (add (liana-explore--near (or about (vulpea-note-title note))) "close in meaning")
+      (add (liana-explore--near (or about (vulpea-note-title note)) (vulpea-note-path note)) "close in meaning")
       (dolist (other (seq-take linked 8))
         (add (liana-explore-links (vulpea-note-id other)) (format "through \"%s\"" (vulpea-note-title other)))))
     (seq-remove (lambda (entry) (equal (vulpea-note-path note) (vulpea-note-path (car entry)))) found)))
