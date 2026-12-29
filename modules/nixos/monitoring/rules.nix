@@ -1001,6 +1001,7 @@ in
     {
       name = "agent-usage";
       interval = "1h";
+      eval_offset = "0s";
       rules = map (counter: {
         record = "agent:${counter}:1h";
         expr = "sum without (job) (${counted "agent_${counter}_total"}) > 0";
