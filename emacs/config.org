@@ -383,7 +383,7 @@ Key Bindings (QWERTY)
   (meow-motion-define-key
    '("j" . meow-next)
    '("k" . meow-prev)
-   '("<escape>" . ignore))
+   '("<escape>" . meow-temp-normal))
   (meow-leader-define-key
    ;; Use SPC (0-9) for digit arguments.
    '("1" . meow-digit-argument)
@@ -475,6 +475,27 @@ Setup
   (add-to-list 'meow-mode-state-list '(messages-buffer-mode . normal))
   (add-to-list 'meow-mode-state-list '(eat-mode . insert))
   (add-hook 'ediff-mode-hook #'meow-motion-mode))
+
+#+end_src
+
+Every buffer has NORMAL state behind =<escape>= (or Caps Lock). In buffers with their own single-key commands (Ibuffer, Dired, Magit), =i= or =a= goes back to those keys. A minibuffer opens in INSERT; in NORMAL =j= and =k= move through the candidates and =q= quits.
+
+#+begin_src emacs-lisp
+
+(defun my/meow-minibuffer-setup ()
+  (meow-mode 1))
+
+(defun my/meow-leave-temp-normal (&rest _)
+  (setq meow--temp-normal nil))
+
+(with-eval-after-load 'meow
+  (add-to-list 'meow-mode-state-list '(minibuffer-mode . insert))
+  (setq meow-update-cursor-functions-alist
+        (seq-remove (lambda (entry) (eq (car entry) 'minibufferp))
+                    meow-update-cursor-functions-alist))
+  (keymap-set minibuffer-local-map "<remap> <meow-quit>" #'abort-recursive-edit)
+  (add-hook 'minibuffer-setup-hook #'my/meow-minibuffer-setup 90)
+  (advice-add 'meow--switch-to-normal :before #'my/meow-leave-temp-normal))
 
 #+end_src
 * Window manager
@@ -2577,7 +2598,9 @@ Recursive minibuffers, so an orphaned minibuffer level never blocks M-x, with th
 (use-package embark
   :bind (("C-." . embark-act)
          ("C-;" . embark-dwim)
-         ("C-h B" . embark-bindings))
+         ("C-h B" . embark-bindings)
+         :map vertico-map
+         ("M-SPC" . embark-select))
   :init
   (setq prefix-help-command #'embark-prefix-help-command))
 
