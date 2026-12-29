@@ -83,17 +83,11 @@
 (defun liana-part--up (id)
   "ID of the note that the note with ID is part of."
   (liana-part--once (list 'up id)
-    (save-current-buffer (save-excursion (org-with-wide-buffer (and (liana-part-go id) (liana-part-here)))))))
-
-(defun liana-part-here ()
-  "ID of the note that the entry at point is part of: the one it links to, or whose list it is on."
-  (or (liana-part-of)
-      (and (not (org-before-first-heading-p)) (liana-lasting-note-p)
-           (org-entry-get (point-min) "ID"))))
+    (save-current-buffer (save-excursion (org-with-wide-buffer (and (liana-part-go id) (liana-part-of)))))))
 
 (defun liana-part-above ()
   "The notes that the entry at point is part of, nearest first."
-  (let ((id (liana-part-here)) (seen (list (org-id-get))) found)
+  (let ((id (and (org-id-get) (liana-part-of))) (seen (list (org-id-get))) found)
     (while (and id (not (member id seen)))
       (push id seen)
       (when-let* ((note (liana-part-note id))) (push note found))
@@ -159,8 +153,21 @@
                   (if (liana-part--project-p note) note (liana-part--linked-project (vulpea-note-id note))))
                 above)))
 
+(defun liana-part-project-of (note)
+  "The project that NOTE is, or belongs to."
+  (if (liana-part--project-p note) note
+    (save-current-buffer
+      (save-excursion
+        (org-with-wide-buffer
+         (and (liana-part-go (vulpea-note-id note)) (liana-part-project (liana-part-above))))))))
+
 (defun liana-part-tags ()
-  "Tags of the entry at point, those of what it is part of first."
+  "Tags of the entry at point, those of what it is part of first.
+A plain TODO, which is no note, has only its own."
+  (if (null (org-id-get)) (mapcar #'substring-no-properties (org-get-tags nil t))
+    (liana-part--all-tags)))
+
+(defun liana-part--all-tags ()
   (let* ((above (liana-part-above)) (project (liana-part-project above)))
     (append (and project (vulpea-note-tags project))
             (seq-mapcat #'vulpea-note-tags (reverse above))

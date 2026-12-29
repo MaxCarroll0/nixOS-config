@@ -10206,7 +10206,7 @@ Citations run on the built-in =org-cite= with =citar= for completion; =citar-vul
 
 ** Command Surface
 
-=C-c C-n= opens a menu of every command (=SPC c n= in meow), also in Org, whose own binding it replaces; proof modes keep theirs. =M-x= shows these keys too. =M-x liana-= offers the ones that apply where I am, as listed in =liana-commands=.
+=C-c C-n= opens a menu of every command (=SPC c n= in meow), also in Org, whose own binding it replaces; proof modes keep theirs. =M-x= shows these keys too. A =TODO= line that is no note stays uncategorised, listed last by its file; =C-c C-n K= makes it a task. =M-x liana-= offers the ones that apply where I am, as listed in =liana-commands=.
 
 #+begin_src emacs-lisp
 
@@ -10255,7 +10255,8 @@ Citations run on the built-in =org-cite= with =citar= for completion; =citar-vul
    ["This note: sort"
     ("s" "write a note inside (C-RET)" liana-new-embedded)
     ("p" "make it a lasting note" liana-promote)
-    ("k" "make it a task"        liana-route-to-task)
+    ("K" "make a plain TODO a task" liana-note-here)
+    ("k" "move to the task list" liana-route-to-task)
     ("u" "task state, blocked by" liana-todo)
     ("N" "note from this line"   liana-new-from-scratch)
     ("w" "word count"            liana-word-count-mode)

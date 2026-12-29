@@ -224,6 +224,45 @@ Next to a task, or in one, it is a task too.  Any other heading stays a mere sec
       (liana--embed-region beg end)))
   (liana--show-embedded))
 
+(defun liana-note-here ()
+  "Make the plain heading at point a note where it stands, a task if it is a TODO."
+  (interactive)
+  (org-back-to-heading t)
+  (when (org-id-get) (user-error "This is a note already"))
+  (liana-stamp (if (and (= 1 (org-current-level)) (file-in-directory-p buffer-file-name (liana-daily-directory)))
+                   "fleeting"
+                 (if (org-get-todo-state) "task" "fleeting"))
+               nil)
+  (liana-part-link-embedded)
+  (liana--show-embedded))
+
+(defun liana--insert-task (title stars whole)
+  "Write the task TITLE with STARS at the end of the entry at point, as a part of WHOLE if any."
+  (save-excursion
+    (org-end-of-subtree t)
+    (insert "\n" stars " TODO " title)
+    (liana-stamp "task" nil)
+    (when whole (liana-part-link (car whole) (cdr whole)))))
+
+(defun liana-add-part (title)
+  "Add the task TITLE as a part of the one at point."
+  (org-back-to-heading t)
+  (unless (org-id-get) (liana-note-here))
+  (liana--insert-task title (make-string (1+ (org-current-level)) ?*)
+                      (cons (org-id-get) (org-get-heading t t t t))))
+
+(defun liana-add-next (title)
+  "Add the task TITLE after the one at point, as a part of the same note."
+  (org-back-to-heading t)
+  (liana--insert-task title (make-string (org-current-level) ?*)
+                      (when-let* ((whole (liana-part-of)))
+                        (cons whole (save-current-buffer
+                                      (save-excursion
+                                        (org-with-wide-buffer
+                                         (if (and (liana-part-go whole) (not (org-before-first-heading-p)))
+                                             (org-get-heading t t t t)
+                                           (vulpea-note-title (liana-part-note whole))))))))))
+
 (defun liana-embedded-or-heading ()
   "Write an embedded note in a note of mine, or insert a heading in another Org file."
   (interactive)

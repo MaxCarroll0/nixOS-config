@@ -32,7 +32,7 @@ Singleton {
                 continue;
             let last = found[found.length - 1];
             if (last?.name !== item.group) {
-                const nested = byProject && !["someday", "blocked"].includes(item.kind);
+                const nested = byProject && !["someday", "blocked", "plain"].includes(item.kind);
                 last = {
                     name: item.group,
                     nested,
@@ -121,7 +121,7 @@ Singleton {
     }
 
     function folded(group: var): bool {
-        return folds[group.name] ?? ["Blocked", "Someday"].includes(group.name);
+        return folds[group.name] ?? ["Blocked", "Someday", "Plain TODOs"].includes(group.name);
     }
 
     function fold(group: var): void {

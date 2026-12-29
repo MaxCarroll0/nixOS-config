@@ -132,6 +132,7 @@
     (sort (delq nil
                 (mapcar (lambda (item)
                           (when (and (liana-plan--open-p item) (not (liana-plan--planned-p item))
+                                     (not (eq t (plist-get item :plain)))
                                      (= (plist-get item :parts) (plist-get item :finished))
                                      (not (equal "someday" (plist-get item :kind))))
                             (when-let* ((scored (liana-plan--score item decisions work idle)))
@@ -313,7 +314,7 @@
        (setq pos (point))
        (insert (if (equal file (liana-tasks-file)) "* TODO " "** TODO ") title "\n")
        (goto-char pos)
-       (when (equal file (liana-tasks-file)) (liana-stamp "task" nil)))
+       (liana-stamp "task" nil))
       (unless unsaved (save-buffer)))
     (liana-plan-take (list :id "" :file file :title title :pos pos) :effort effort :theme theme)))
 

@@ -141,8 +141,8 @@
                                 (vulpea-note-title note)
                                 (liana-explore-excerpt note 1500))
                         (lambda () (liana-explore-wider note around task)))
-    (when (liana-plan--project-file (vulpea-note-title note))
-      (setf (liana-panel-project liana-panel-shown) (vulpea-note-title note)))
+    (when-let* ((project (liana-part-project-of note)))
+      (setf (liana-panel-project liana-panel-shown) (vulpea-note-title project)))
     ""))
 
 (defun liana-replan ()
