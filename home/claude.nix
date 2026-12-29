@@ -87,7 +87,10 @@ in
       "cleanupPeriodDays": 36500,
       "env": ((.env // {}) * { "CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION": "0" })
     }' "$_settings" > "$_settings.tmp" && mv "$_settings.tmp" "$_settings"
+  '';
 
+  home.activation.claudeEmacs = lib.mkIf config.programs.emacs.enable (lib.hm.dag.entryAfter [ "claudeSettings" ] /* bash */ ''
+    _settings="$HOME/.claude/settings.json"
     ${pkgs.jq}/bin/jq --arg bin ${claudeEmacs} '
       def mine: any(.hooks[]?; (.command // "") | test("/bin/claude-emacs "));
       def place($event; $entry): .hooks[$event] = ([.hooks[$event][]? | select(mine | not)] + [$entry]);
@@ -102,5 +105,5 @@ in
       run ${claude-code}/bin/claude mcp remove -s user emacs >/dev/null 2>&1 || true
       run ${claude-code}/bin/claude mcp add -s user emacs -- ${claudeEmacs} mcp >/dev/null
     fi
-  '';
+  '');
 }
