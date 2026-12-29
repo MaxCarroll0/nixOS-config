@@ -38,7 +38,6 @@ Singleton {
                     nested,
                     project: nested && item.group !== "Loose tasks" ? item.project : null,
                     head: null,
-                    working: (!byProject && !["someday", "blocked"].includes(item.kind)) || item.kind === "active",
                     items: []
                 };
                 found.push(last);
@@ -50,7 +49,9 @@ Singleton {
         }
         return found;
     }
-    readonly property bool brief: items.length <= 20
+    readonly property int unplanned: groups.reduce((sum, g) => sum + g.items.length + (g.head ? 1 : 0), 0)
+    property bool showsUnplanned
+    readonly property bool unplannedOpen: showsUnplanned || !["project", "theme"].includes(order)
     readonly property bool byProject: order === "project"
     property var pending: ({})
     property var queue: []
@@ -120,7 +121,7 @@ Singleton {
     }
 
     function folded(group: var): bool {
-        return folds[group.name] ?? !(group.working || (brief && group.nested));
+        return folds[group.name] ?? ["Blocked", "Someday"].includes(group.name);
     }
 
     function fold(group: var): void {
@@ -184,11 +185,11 @@ Singleton {
         });
     }
 
-    function defer(item: var): void {
+    function plan(item: var, day: string): void {
         if (busy && !item.id)
             return;
         act({
-            do: "defer",
+            do: day === "today" ? "today" : "defer",
             id: item.id,
             file: item.file,
             title: item.title,

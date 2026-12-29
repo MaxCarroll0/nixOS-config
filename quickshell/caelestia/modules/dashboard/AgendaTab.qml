@@ -231,8 +231,26 @@ Item {
                     color: root.dim
                 }
 
+                Line {
+                    Layout.topMargin: Tokens.spacing.small
+                    visible: Agenda.unplanned > 0
+                    grouped: true
+
+                    Cell {
+                        icon: Agenda.unplannedOpen ? "expand_more" : "chevron_right"
+                        onClicked: Agenda.showsUnplanned = !Agenda.unplannedOpen
+                    }
+
+                    Link {
+                        Layout.fillWidth: true
+                        text: `Not planned for today (${Agenda.unplanned})`
+                        color: hovered ? Colours.palette.m3primary : root.dim
+                        onClicked: Agenda.showsUnplanned = !Agenda.unplannedOpen
+                    }
+                }
+
                 Repeater {
-                    model: Agenda.groups
+                    model: Agenda.unplannedOpen ? Agenda.groups : []
 
                     ColumnLayout {
                         id: group
@@ -394,11 +412,6 @@ Item {
                 required property var modelData
 
                 grouped: true
-                lit: offerHover.hovered
-
-                HoverHandler {
-                    id: offerHover
-                }
 
                 Mono {
                     Layout.alignment: Qt.AlignTop
@@ -488,7 +501,6 @@ Item {
 
         Layout.fillHeight: true
         implicitWidth: root.step
-        implicitHeight: symbol.implicitHeight
 
         MaterialIcon {
             id: symbol
@@ -516,7 +528,7 @@ Item {
         readonly property bool due: Agenda.isDue(task)
 
         enabled: task.todo !== "" && !blocked
-        icon: task.todo === "" ? "event" : blocked ? "lock" : Agenda.shownDone(task) ? "check_box" : "check_box_outline_blank"
+        icon: task.type === "note" ? "notes" : task.todo === "" ? "event" : blocked ? "lock" : Agenda.shownDone(task) ? "check_box" : "check_box_outline_blank"
         color: hovered && enabled ? Colours.palette.m3primary : !enabled ? root.dim : due ? Colours.palette.m3error : Colours.palette.m3onSurfaceVariant
         onClicked: Agenda.tick(task)
     }
@@ -559,8 +571,8 @@ Item {
             }
         ].filter(n => n.text !== "")
 
-        implicitWidth: Math.max(row.implicitWidth, tomorrow.implicitWidth)
-        implicitHeight: tomorrow.implicitHeight
+        implicitWidth: Math.max(row.implicitWidth, plans.implicitWidth)
+        implicitHeight: plans.implicitHeight
 
         Row {
             id: row
@@ -581,13 +593,23 @@ Item {
             }
         }
 
-        Link {
-            id: tomorrow
+        Row {
+            id: plans
 
             anchors.right: parent.right
+            spacing: root.ch
             visible: side.offers
-            text: "[tomorrow]"
-            onClicked: Agenda.defer(side.task)
+
+            Link {
+                visible: side.task.kind !== "today"
+                text: "[today]"
+                onClicked: Agenda.plan(side.task, "today")
+            }
+
+            Link {
+                text: "[tomorrow]"
+                onClicked: Agenda.plan(side.task, "tomorrow")
+            }
         }
     }
 
@@ -599,9 +621,8 @@ Item {
         readonly property var head: entry.head
         readonly property bool done: head !== null && Agenda.shownDone(head)
 
-        Layout.topMargin: Tokens.spacing.medium
+        Layout.topMargin: Tokens.spacing.extraSmall
         grouped: true
-        lit: headingHover.hovered
         opacity: done ? 0.6 : 1
 
         HoverHandler {
@@ -666,19 +687,16 @@ Item {
         }
     }
 
-    component Line: Rectangle {
+    component Line: Item {
         id: line
 
         property string category
         property bool grouped
-        property bool lit
         property real indent
         default property alias content: row.data
 
         Layout.fillWidth: true
-        implicitHeight: row.implicitHeight + 8
-        radius: Tokens.rounding.small / 2
-        color: lit ? Colours.palette.m3surfaceContainerHighest : "transparent"
+        implicitHeight: row.implicitHeight + 4
 
         RowLayout {
             id: row
@@ -735,7 +753,6 @@ Item {
         readonly property bool due: Agenda.isDue(modelData)
 
         category: modelData.category
-        lit: hover.hovered
         opacity: done ? 0.5 : 1
 
         HoverHandler {
