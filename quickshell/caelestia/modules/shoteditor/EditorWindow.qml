@@ -7,7 +7,6 @@ import Quickshell.Io
 import Caelestia
 import Caelestia.Config
 import qs.components
-import qs.components.controls
 import qs.services
 import qs.utils
 
@@ -20,37 +19,37 @@ FloatingWindow {
     readonly property var tools: [
         {
             name: "pen",
-            icon: "edit",
+            hint: "p",
             key: Qt.Key_P
         },
         {
             name: "highlight",
-            icon: "ink_highlighter",
+            hint: "h",
             key: Qt.Key_H
         },
         {
             name: "arrow",
-            icon: "north_east",
+            hint: "a",
             key: Qt.Key_A
         },
         {
             name: "box",
-            icon: "rectangle",
+            hint: "r",
             key: Qt.Key_R
         },
         {
             name: "ellipse",
-            icon: "circle",
+            hint: "o",
             key: Qt.Key_O
         },
         {
             name: "text",
-            icon: "title",
+            hint: "t",
             key: Qt.Key_T
         },
         {
             name: "pixelate",
-            icon: "blur_on",
+            hint: "b",
             key: Qt.Key_B
         }
     ]
@@ -72,7 +71,7 @@ FloatingWindow {
     property bool closing
     readonly property bool busy: grabbing || clipboard.running
     property bool grabbing
-    readonly property string status: chordPending ? "C-x-" : saved ? "Saved" : copied ? "Copied" : ""
+    readonly property string status: chordPending ? "C-x-" : saved ? "saved" : copied ? "copied" : ""
 
     function begin(x: real, y: real): void {
         finish();
@@ -102,7 +101,7 @@ FloatingWindow {
         if (!mark)
             return;
         draft = null;
-        keys.forceActiveFocus();
+        keyboard.forceActiveFocus();
         const dragged = mark.points.length > 1 || mark.tool === "pen" || mark.tool === "highlight";
         if (mark.tool === "text" ? !mark.text.trim() : !dragged)
             return;
@@ -114,7 +113,7 @@ FloatingWindow {
     function undo(): void {
         if (draft) {
             draft = null;
-            keys.forceActiveFocus();
+            keyboard.forceActiveFocus();
         } else if (marks.length) {
             undone = [...undone, marks[marks.length - 1]];
             marks = marks.slice(0, -1);
@@ -221,12 +220,12 @@ FloatingWindow {
     }
 
     title: "Screenshot"
-    color: Colours.tPalette.m3surface
+    color: Colours.palette.m3surface
     surfaceFormat.opaque: false
 
     implicitWidth: Math.min(screen.width * 0.85, Math.max(minimumSize.width, canvas.width + contentItem.Tokens.padding.large * 2))
-    implicitHeight: Math.min(screen.height * 0.85, Math.max(minimumSize.height, canvas.height + toolbar.implicitHeight + contentItem.Tokens.padding.large * 3))
-    minimumSize.width: toolbar.implicitWidth + contentItem.Tokens.padding.large * 2
+    implicitHeight: Math.min(screen.height * 0.85, Math.max(minimumSize.height, canvas.height + toolbar.implicitHeight + footer.implicitHeight + contentItem.Tokens.padding.large * 5))
+    minimumSize.width: Math.max(toolbar.implicitWidth, footer.implicitWidth) + contentItem.Tokens.padding.large * 2
     minimumSize.height: 260
 
     contentItem.Config.screen: screen.name
@@ -257,11 +256,18 @@ FloatingWindow {
     }
 
     Item {
-        id: keys
+        id: keyboard
 
         anchors.fill: parent
         focus: true
         Keys.onPressed: event => event.accepted = win.handleKey(event)
+    }
+
+    TextMetrics {
+        id: widestStatus
+
+        font: win.contentItem.Tokens.font.mono.small
+        text: "copied"
     }
 
     RowLayout {
@@ -271,116 +277,138 @@ FloatingWindow {
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.margins: Tokens.padding.large
-        spacing: Tokens.spacing.medium
+        spacing: Tokens.spacing.large * 1.5
 
-        Group {
-            Repeater {
-                model: win.tools
+        Repeater {
+            model: win.tools
 
-                IconButton {
-                    required property var modelData
+            Choice {
+                required property var modelData
 
-                    icon: modelData.icon
-                    type: IconButton.Text
-                    isToggle: true
-                    checked: win.tool === modelData.name
-                    color: internalChecked ? Colours.palette.m3primary : "transparent"
-                    activeOnColour: Colours.palette.m3onPrimary
-                    padding: Tokens.padding.small
-                    onClicked: {
-                        internalChecked = true;
-                        win.finish();
-                        win.tool = modelData.name;
-                    }
+                hint: modelData.hint
+                text: modelData.name
+                selected: win.tool === modelData.name
+                onPicked: {
+                    win.finish();
+                    win.tool = modelData.name;
                 }
             }
         }
 
-        Group {
-            Repeater {
-                model: win.colours
-
-                Choice {
-                    required property string modelData
-
-                    chosen: win.colour === modelData
-                    onPicked: win.colour = modelData
-
-                    Rectangle {
-                        anchors.centerIn: parent
-                        implicitWidth: 18
-                        implicitHeight: 18
-                        radius: 9
-                        color: parent.modelData
-                        border.width: 1
-                        border.color: Qt.alpha(Colours.palette.m3onSurface, 0.25)
-                    }
-                }
-            }
-        }
-
-        Group {
-            Repeater {
-                model: [5, 9, 14]
-
-                Choice {
-                    required property int modelData
-                    required property int index
-
-                    chosen: win.size === index
-                    onPicked: win.size = index
-
-                    Rectangle {
-                        anchors.centerIn: parent
-                        implicitWidth: parent.modelData
-                        implicitHeight: parent.modelData
-                        radius: height / 2
-                        color: Colours.palette.m3onSurface
-                    }
-                }
-            }
+        Item {
+            Layout.fillWidth: true
+            Layout.minimumWidth: Tokens.spacing.large
         }
 
         StyledText {
-            Layout.fillWidth: true
-            Layout.minimumWidth: 60
+            Layout.preferredWidth: widestStatus.advanceWidth
             horizontalAlignment: Text.AlignRight
             text: win.status
+            font: Tokens.font.mono.small
             color: win.chordPending ? Colours.palette.m3primary : Colours.palette.m3onSurfaceVariant
         }
 
-        Group {
-            Action {
-                icon: "undo"
-                disabled: !win.marks.length && !win.draft
-                onClicked: win.undo()
-            }
+        Choice {
+            hint: "C-x C-c"
+            text: "close"
+            onPicked: win.close()
+        }
+    }
 
-            Action {
-                icon: "redo"
-                disabled: !win.undone.length
-                onClicked: win.redo()
-            }
+    Rule {
+        id: divider
 
-            Action {
-                icon: "save"
-                onClicked: win.save()
-            }
+        anchors.top: toolbar.bottom
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.topMargin: Tokens.padding.medium
+    }
 
-            Action {
-                icon: "close"
-                onClicked: win.close()
+    RowLayout {
+        id: footer
+
+        anchors.bottom: parent.bottom
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.margins: Tokens.padding.large
+        spacing: Tokens.spacing.large * 1.5
+
+        RowLayout {
+            spacing: Tokens.spacing.small
+
+            Repeater {
+                model: win.colours
+
+                Rectangle {
+                    id: swatch
+
+                    required property string modelData
+                    readonly property bool selected: win.colour === modelData
+
+                    implicitWidth: 16
+                    implicitHeight: 16
+                    radius: 2
+                    color: modelData
+                    border.width: 1
+                    border.color: Colours.palette.m3outlineVariant
+
+                    Underline {
+                        visible: swatch.selected
+                        anchors.topMargin: 3
+                    }
+
+                    Press {
+                        onClicked: win.colour = swatch.modelData
+                    }
+                }
             }
+        }
+
+        Repeater {
+            model: ["thin", "medium", "thick"]
+
+            Choice {
+                required property string modelData
+                required property int index
+
+                text: modelData
+                selected: win.size === index
+                onPicked: win.size = index
+            }
+        }
+
+        Item {
+            Layout.fillWidth: true
+        }
+
+        Choice {
+            hint: "C-/"
+            text: "undo"
+            available: win.marks.length > 0 || win.draft !== null
+            onPicked: win.undo()
+        }
+
+        Choice {
+            hint: "C-y"
+            text: "redo"
+            available: win.undone.length > 0
+            onPicked: win.redo()
+        }
+
+        Choice {
+            hint: "C-x C-s"
+            text: "save"
+            onPicked: win.save()
         }
     }
 
     Item {
         id: stage
 
-        anchors.top: toolbar.bottom
+        anchors.top: divider.bottom
         anchors.left: parent.left
         anchors.right: parent.right
-        anchors.bottom: parent.bottom
+        anchors.bottom: footer.top
         anchors.margins: Tokens.padding.large
 
         Item {
@@ -388,6 +416,14 @@ FloatingWindow {
             width: canvas.width
             height: canvas.height
             scale: Math.min(1, stage.width / Math.max(1, width), stage.height / Math.max(1, height))
+
+            Rectangle {
+                anchors.fill: parent
+                anchors.margins: -1
+                color: "transparent"
+                border.width: 1
+                border.color: Colours.palette.m3outlineVariant
+            }
 
             Item {
                 id: canvas
@@ -472,43 +508,63 @@ FloatingWindow {
         }
     }
 
-    component Group: StyledRect {
-        default property alias content: row.data
-
-        Layout.fillHeight: true
-        implicitWidth: row.implicitWidth + Tokens.padding.extraSmall * 2
-        implicitHeight: row.implicitHeight + Tokens.padding.extraSmall * 2
-        radius: Tokens.rounding.large
-        color: Colours.tPalette.m3surfaceContainer
-
-        RowLayout {
-            id: row
-
-            anchors.centerIn: parent
-            spacing: Tokens.spacing.extraSmall / 2
-        }
+    component Underline: Rectangle {
+        anchors.top: parent.bottom
+        width: parent.width
+        height: 2
+        color: Colours.palette.m3primary
     }
 
-    component Choice: StyledRect {
+    component Press: MouseArea {
+        anchors.fill: parent
+        anchors.margins: -4
+        hoverEnabled: true
+        cursorShape: Qt.PointingHandCursor
+    }
+
+    component Choice: Item {
         id: choice
 
-        property bool chosen
+        property alias text: label.text
+        property alias hint: keys.text
+        property bool selected
+        property bool available: true
 
         signal picked
 
-        implicitWidth: 30
-        implicitHeight: 30
-        radius: height / 2
-        border.width: chosen ? 2 : 0
-        border.color: Colours.palette.m3primary
+        implicitWidth: row.implicitWidth
+        implicitHeight: row.implicitHeight
 
-        StateLayer {
+        Row {
+            id: row
+
+            spacing: Tokens.spacing.small
+
+            StyledText {
+                id: keys
+
+                visible: text !== ""
+                font: Tokens.font.mono.small
+                color: choice.available ? Colours.palette.m3outline : Colours.palette.m3outlineVariant
+            }
+
+            StyledText {
+                id: label
+
+                font: choice.selected ? Tokens.font.mono.builders.small.weight(Font.Bold).build() : Tokens.font.mono.small
+                color: !choice.available ? Colours.palette.m3outlineVariant : choice.selected || press.containsMouse ? Colours.palette.m3onSurface : Colours.palette.m3primary
+
+                Underline {
+                    visible: choice.selected
+                }
+            }
+        }
+
+        Press {
+            id: press
+
+            enabled: choice.available
             onClicked: choice.picked()
         }
-    }
-
-    component Action: IconButton {
-        type: IconButton.Text
-        padding: Tokens.padding.small
     }
 }
