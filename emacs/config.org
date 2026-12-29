@@ -4411,6 +4411,7 @@ Citar etc. TODO
 * Tree Sitters
 
 Prefer tree-sitter modes when their grammar and mode are available.
+The table of modes is built once at startup, since =treesit-auto= otherwise checks every grammar again for each file opened.
 
 #+begin_src emacs-lisp
 
@@ -4423,6 +4424,7 @@ Prefer tree-sitter modes when their grammar and mode are available.
         (seq-remove (lambda (language) (memq language '(markdown org)))
                     treesit-auto-langs))
   (global-treesit-auto-mode +1)
+  (advice-remove 'set-auto-mode-0 #'treesit-auto--set-major-remap)
   (setq major-mode-remap-alist
         (treesit-auto--build-major-mode-remap-alist)))
 
