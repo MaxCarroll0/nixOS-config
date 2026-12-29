@@ -38,7 +38,7 @@
 (defun liana--refresh-inbox ()
   "Bring a visible inbox up to date."
   (when-let* ((window (get-buffer-window "*Org QL View: Inbox*")))
-    (with-selected-window window (org-ql-view-refresh))))
+    (let ((inhibit-message t)) (with-selected-window window (org-ql-view-refresh)))))
 
 ;;; Acting on one entry
 
@@ -55,10 +55,10 @@
   (save-buffer))
 
 (defun liana--check-promotable ()
-  (org-back-to-heading t)
-  (when (member (liana-note-class) liana-unpromotable-classes)
+  (when (member (save-excursion (org-back-to-heading t) (liana-note-class)) liana-unpromotable-classes)
     (user-error "A %s entry stays where it is; make a new note from it instead"
-                (liana-note-class))))
+                (save-excursion (org-back-to-heading t) (liana-note-class))))
+  (org-back-to-heading t))
 
 (defun liana-promote ()
   "Move the entry at point into its own final note, keeping its ID."
@@ -147,7 +147,8 @@
 (defun liana--review-line (step)
   "Go STEP lines at a time to the next written line of the scratchpad."
   (let ((start (point)))
-    (while (and (zerop (forward-line step)) (looking-at-p "\\s-*$") (not (eobp))))
+    (while (and (zerop (forward-line step)) (not (eobp))
+                (or (looking-at-p "\\s-*$") (not (liana-scratch-line-p)))))
     (unless (liana-scratch-line-p) (goto-char start))))
 
 (defun liana-review-line-down () (interactive) (liana--review-line 1))
@@ -161,8 +162,25 @@
      (liana--refresh-inbox)
      (liana--review-goto-next)))
 
-(liana--define-review-step liana-review-promote (liana-promote))
-(liana--define-review-step liana-review-route (liana-route-to-task))
+(defun liana--review-take (class)
+  "Make a note of CLASS from this line of the scratchpad and go to the next."
+  (save-excursion (liana-new-from-scratch class))
+  (liana--refresh-inbox)
+  (liana--review-line 1))
+
+(liana--define-review-step liana--review-promote-entry (liana-promote))
+(liana--define-review-step liana--review-route-entry (liana-route-to-task))
+
+(defun liana-review-promote ()
+  "Make a final note of this entry, or of this line of the scratchpad."
+  (interactive)
+  (if (liana-scratch-line-p) (liana--review-take "final") (liana--review-promote-entry)))
+
+(defun liana-review-route ()
+  "Make a task of this entry, or of this line of the scratchpad."
+  (interactive)
+  (if (liana-scratch-line-p) (liana--review-take "task") (liana--review-route-entry)))
+
 (liana--define-review-step liana-review-archive (liana-mark-processed))
 (liana--define-review-step liana-review-discard (liana-discard))
 

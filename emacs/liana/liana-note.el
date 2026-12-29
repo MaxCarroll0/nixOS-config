@@ -355,18 +355,26 @@ Machine-written notes form their own group, last."
   (when (and (derived-mode-p 'pdf-view-mode) (fboundp 'pdf-view-current-page))
     (number-to-string (pdf-view-current-page))))
 
+(declare-function citar-select-ref "citar")
+
 (defun liana--reading-source ()
-  (and (derived-mode-p 'org-mode) (org-entry-get (point) "REFERENCES" t)))
+  (and (derived-mode-p 'org-mode)
+       (or (org-entry-get (point) "REFERENCES" t) (org-entry-get (point) "SOURCE" t))))
+
+(defun liana--cite-page (source page)
+  (when (string-prefix-p "@" source)
+    (format "[cite:%s%s]\n" source (if (string-blank-p page) "" (concat " p. " page)))))
 
 (defun liana-literature-note (title source page section)
   (interactive
    (list (read-string "literature note (claim): ")
-         (or (liana--reading-source) (read-string "source (@key): "))
+         (or (liana--reading-source) (concat "@" (citar-select-ref)))
          (or (liana--reading-page) (read-string "page: "))
          (read-string "section: ")))
   (liana-write
    (liana-create title "literature"
                  :tags '("literature")
+                 :body (liana--cite-page source page)
                  :properties `(("SOURCE" . ,source) ("PAGE" . ,page)
                                ("SECTION" . ,section))))
   (liana-literature-nudge))
