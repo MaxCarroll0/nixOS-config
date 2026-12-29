@@ -60,8 +60,15 @@
                 (save-excursion (org-back-to-heading t) (liana-note-class))))
   (org-back-to-heading t))
 
+(defun liana--dated-task ()
+  "The task at point as a heading with its dates, or nil when it has none."
+  (when (and (org-get-todo-state) (or (org-entry-get (point) "DEADLINE") (org-entry-get (point) "SCHEDULED")))
+    (concat "* " (org-get-todo-state) " " (org-get-heading t t t t) "\n"
+            (save-excursion (forward-line 1) (string-trim (thing-at-point 'line t))))))
+
 (defun liana-promote ()
-  "Move the entry at point into its own final note, keeping its ID."
+  "Move the entry at point into its own final note, keeping its ID.
+A task with dates stays a task inside that note."
   (interactive)
   (liana--check-promotable)
   (let* ((title (org-get-heading t t t t))
@@ -69,7 +76,7 @@
          (id (or (org-id-get) (org-id-new)))
          (created (org-entry-get (point) "CREATED"))
          (tags (seq-difference (org-get-tags nil t) liana-tagged-classes))
-         (body (liana--heading-body))
+         (body (string-join (delete "" (delq nil (list (liana--heading-body) (liana--dated-task)))) "\n\n"))
          (file (liana--file-for title)))
     (liana-write-new-file
      file (liana-note-text id "final" title :created created :tags tags :body body))
