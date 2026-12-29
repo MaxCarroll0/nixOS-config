@@ -30,14 +30,11 @@
 
 (defvar org-agenda-show-log-scoped)
 
-(defconst liana-agenda-loose "Tasks"
-  "Category of the tasks that belong to no project.")
-
 (defconst liana-agenda-someday-tag "someday"
   "Tag of projects that are not being worked on.")
 
 (defun liana-agenda--projects (categories)
-  (seq-uniq (remove liana-agenda-loose categories)))
+  (seq-uniq (remove liana-loose categories)))
 
 (defun liana-agenda--blocked-p (entry)
   "Whether the task of ENTRY waits for its parts, which are listed instead."
@@ -178,7 +175,7 @@
     ((guard (equal "theme" liana-agenda-order))
      (let ((theme (plist-get item :theme))) (if (string-empty-p theme) "No theme" theme)))
     ("someday" "Someday")
-    (_ (if (equal liana-agenda-loose (plist-get item :category)) "Loose tasks"
+    (_ (if (equal liana-loose (plist-get item :category)) "Loose tasks"
          (plist-get item :category)))))
 
 (defun liana-agenda--rank (item)
@@ -186,7 +183,7 @@
   (pcase (plist-get item :kind)
     ("today" (list 0 (plist-get item :file) (plist-get item :pos)))
     ("active" (list 3 (plist-get item :category)))
-    ("open" (list (if (equal liana-agenda-loose (plist-get item :category)) 5 4)
+    ("open" (list (if (equal liana-loose (plist-get item :category)) 5 4)
                   (plist-get item :category)))
     ("blocked" (list 6 ""))
     (_ (list 7 ""))))
@@ -319,15 +316,33 @@ PLACE holds the arguments of `liana-agenda--goto'."
     (org-entry-delete (point) "LAST_REPEAT")
     (liana-agenda--forget-repeat)))
 
+(defun liana-agenda--parts ()
+  "How many tasks inside the one at point are open, and how many there are."
+  (save-excursion
+    (org-back-to-heading t)
+    (let ((end (save-excursion (org-end-of-subtree t t) (point))) (open 0) (all 0))
+      (while (and (outline-next-heading) (< (point) end))
+        (when (org-get-todo-state)
+          (setq all (1+ all))
+          (unless (org-entry-is-done-p) (setq open (1+ open)))))
+      (cons open all))))
+
+(defun liana-agenda--finish ()
+  "Mark the task at point done and say what is still open inside it."
+  (when (string< (or (liana-agenda--timestamp "SCHEDULED") "9") (liana-day))
+    (push (liana-agenda--late-key) liana-agenda--late))
+  (let ((org-enforce-todo-dependencies nil)) (org-todo 'done))
+  (pcase (car (liana-agenda--parts))
+    (0 "")
+    (1 "Done, with one part still open.")
+    (open (format "Done, with %d parts still open." open))))
+
 (defun liana-agenda-tick (id file title &optional pos)
-  "Mark a task done, or open again when it already is."
+  "Mark a task done, whatever is open inside it, or open again when it already is."
   (liana-agenda--edit (list id file title pos)
-    (cond ((liana-agenda--done-today-p) (liana-agenda--undo-repeat))
-          ((org-entry-is-done-p) (org-todo "TODO"))
-          (t (when (string< (or (liana-agenda--timestamp "SCHEDULED") "9") (liana-day))
-               (push (liana-agenda--late-key) liana-agenda--late))
-             (org-todo 'done)))
-    ""))
+    (cond ((liana-agenda--done-today-p) (liana-agenda--undo-repeat) "")
+          ((org-entry-is-done-p) (org-todo "TODO") "")
+          (t (liana-agenda--finish)))))
 
 (defun liana-agenda--time-of-day ()
   "The time or time range the task at point is scheduled for, if any."
@@ -473,7 +488,7 @@ PLACE holds the arguments of `liana-agenda--goto'."
     (setq liana-agenda--active (liana-agenda--projects today)))
   `((:name "Blocked" :pred liana-agenda--waiting-p :order 5)
     (:name "Someday" :tag ,liana-agenda-someday-tag :order 6)
-    (:name "Loose tasks" :category ,liana-agenda-loose :order 4)
+    (:name "Loose tasks" :category ,liana-loose :order 4)
     (:auto-map liana-agenda--active-project :order 2)
     (:auto-map liana-agenda--project :order 3)))
 

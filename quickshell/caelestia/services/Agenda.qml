@@ -24,33 +24,37 @@ Singleton {
     readonly property bool canGreet: greeting && !locked && !fullscreen
 
     readonly property var items: data?.items ?? []
-    readonly property var today: items.filter(i => i.kind === "today" && !kept(i))
+    readonly property var today: items.filter(i => i.kind === "today")
     readonly property var groups: {
         const found = [];
         for (const item of items) {
             if (!item.group)
                 continue;
-            if (found.length === 0 || found[found.length - 1].name !== item.group)
-                found.push({
+            let last = found[found.length - 1];
+            if (last?.name !== item.group) {
+                const nested = byProject && !["someday", "blocked"].includes(item.kind);
+                last = {
                     name: item.group,
-                    project: byProject && !["someday", "blocked"].includes(item.kind) ? item.project : null,
+                    nested,
+                    project: nested && item.group !== "Loose tasks" ? item.project : null,
+                    head: null,
                     working: (!byProject && !["someday", "blocked"].includes(item.kind)) || item.kind === "active",
-                    done: 0,
                     items: []
-                });
-            found[found.length - 1].items.push(item);
-        }
-        for (const group of found) {
-            const finished = items.filter(i => kept(i) && samePlace(i.project, group.project));
-            group.done = finished.length;
-            if (finished.length > 0)
-                group.items = [...group.items, ...finished].sort((a, b) => a.pos - b.pos);
+                };
+                found.push(last);
+            }
+            if (item.heading)
+                last.head = item;
+            else
+                last.items.push(item);
         }
         return found;
     }
+    readonly property bool brief: items.length <= 20
     readonly property bool byProject: order === "project"
     property var pending: ({})
     property var queue: []
+    property string current
     property var folds: ({})
     readonly property var buttons: data?.buttons ?? []
     readonly property var sorts: data?.sorts ?? []
@@ -116,7 +120,7 @@ Singleton {
     }
 
     function folded(group: var): bool {
-        return folds[group.name] ?? !group.working;
+        return folds[group.name] ?? !(group.working || (brief && group.nested));
     }
 
     function fold(group: var): void {
@@ -126,15 +130,7 @@ Singleton {
     }
 
     function rows(): string {
-        return [today.map(i => name(i) + i.time), ...groups.map(g => [g.name, ...g.items.map(name)])].join();
-    }
-
-    function samePlace(a: var, b: var): bool {
-        return !!a && !!b && a.file === b.file && a.pos === b.pos;
-    }
-
-    function kept(item: var): bool {
-        return byProject && item.kind === "today" && item.type === "closed" && item.scheduled !== data.date && items.some(i => ["active", "open"].includes(i.kind) && samePlace(i.project, item.project));
+        return [today.map(i => name(i) + i.time), ...groups.map(g => [g.name, ...g.items.map(i => name(i))])].join();
     }
 
     function name(item: var): string {
@@ -145,15 +141,21 @@ Singleton {
         return pending[name(item)] ?? item.done;
     }
 
+    function isDue(item: var): bool {
+        return !shownDone(item) && item.type.includes("deadline") && !item.type.startsWith("upcoming");
+    }
+
     function act(action: var): void {
+        const asked = JSON.stringify(action);
         if (actor.running) {
-            if (action.do === "tick")
+            if (asked !== current && !queue.some(a => JSON.stringify(a) === asked))
                 queue = [...queue, action];
             return;
         }
+        current = asked;
         message = "";
         unasked = false;
-        actor.command = ["timeout", "10", "emacsclient", "--eval", `(liana-shell-act "${Qt.btoa(JSON.stringify(action))}")`];
+        actor.command = ["timeout", "10", "emacsclient", "--eval", `(liana-shell-act "${Qt.btoa(asked)}")`];
         actor.running = true;
     }
 
@@ -183,6 +185,8 @@ Singleton {
     }
 
     function defer(item: var): void {
+        if (busy && !item.id)
+            return;
         act({
             do: "defer",
             id: item.id,

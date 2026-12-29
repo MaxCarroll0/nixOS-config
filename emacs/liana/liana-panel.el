@@ -48,7 +48,7 @@
 (defun liana-panel--about (item)
   "ITEM's title, with its project."
   (let ((category (plist-get item :category)))
-    (if (or (equal liana-agenda-loose category) (string-empty-p category)) (plist-get item :title)
+    (if (or (equal liana-loose category) (string-empty-p category)) (plist-get item :title)
       (format "%s: %s" category (plist-get item :title)))))
 
 (defun liana-panel--offer-task (candidate)

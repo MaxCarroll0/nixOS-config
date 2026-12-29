@@ -483,10 +483,18 @@ Machine-written notes form their own group, last."
           (forward-line 1))))
     counts))
 
+(defconst liana-loose "Tasks"
+  "Category of the tasks that belong to no project.")
+
+(defun liana--default-category ()
+  "What the tasks of this note belong to: its title, or nothing for a daily note."
+  (if (and buffer-file-name (file-in-directory-p buffer-file-name (liana-daily-directory))) liana-loose
+    (cadar (org-collect-keywords '("TITLE")))))
+
 (defun liana--note-buffer-setup ()
   (when (liana-note-file-p)
     (visual-line-mode 1)
-    (unless org-category (setq-local org-category (cadar (org-collect-keywords '("TITLE")))))
+    (unless org-category (setq-local org-category (liana--default-category)))
     (add-hook 'after-save-hook #'liana-atomicity-lint nil t)
     (add-hook 'after-save-hook #'liana-literature-nudge nil t)))
 

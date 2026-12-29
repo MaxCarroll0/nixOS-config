@@ -19,6 +19,7 @@ Item {
     readonly property var timed: Agenda.today.filter(i => i.time !== "")
     readonly property var untimed: Agenda.today.filter(i => i.time === "")
     readonly property real step: ch * 3
+    readonly property real indent: step + ch
     readonly property var grid: {
         if (timed.length === 0)
             return [];
@@ -251,8 +252,8 @@ Item {
                             model: group.folded ? [] : group.modelData.items
 
                             Task {
-                                grouped: group.modelData.project !== null
-                                indent: root.step
+                                grouped: group.modelData.nested
+                                indent: root.indent * (group.modelData.head ? 2 : 1) + root.indent * modelData.depth
                             }
                         }
                     }
@@ -471,7 +472,6 @@ Item {
             anchors.fill: parent
             anchors.margins: -3
             hoverEnabled: true
-            enabled: !Agenda.busy
             cursorShape: Qt.PointingHandCursor
             onClicked: link.clicked()
         }
@@ -508,42 +508,160 @@ Item {
         }
     }
 
+    component Check: Cell {
+        id: check
+
+        required property var task
+        readonly property bool blocked: (task.blocker ?? "") !== ""
+        readonly property bool due: Agenda.isDue(task)
+
+        enabled: task.todo !== "" && !blocked
+        icon: task.todo === "" ? "event" : blocked ? "lock" : Agenda.shownDone(task) ? "check_box" : "check_box_outline_blank"
+        color: hovered && enabled ? Colours.palette.m3primary : !enabled ? root.dim : due ? Colours.palette.m3error : Colours.palette.m3onSurfaceVariant
+        onClicked: Agenda.tick(task)
+    }
+
+    component Priority: Mono {
+        required property var task
+
+        visible: task.priority !== ""
+        text: `[#${task.priority}]`
+        color: task.priority === "A" ? Colours.palette.m3error : root.dim
+    }
+
+    component Side: Item {
+        id: side
+
+        required property var task
+        required property bool hovered
+        property bool brief
+        readonly property bool offers: hovered && task.todo !== "" && !Agenda.shownDone(task)
+        readonly property var notes: [
+            {
+                text: task.worked === "" ? "" : task.worked === "0:00" ? "worked on" : `worked ${task.worked}`,
+                colour: Colours.palette.m3secondary
+            },
+            {
+                text: brief ? task.extra : "",
+                colour: Agenda.isDue(task) ? Colours.palette.m3error : root.dim
+            },
+            {
+                text: task.effort,
+                colour: root.dim
+            },
+            {
+                text: task.tags.length > 0 ? `:${task.tags.join(":")}:` : "",
+                colour: Colours.palette.m3tertiary
+            },
+            {
+                text: task.parts > 0 ? `${task.finished} of ${task.parts} done` : "",
+                colour: root.dim
+            }
+        ].filter(n => n.text !== "")
+
+        implicitWidth: Math.max(row.implicitWidth, tomorrow.implicitWidth)
+        implicitHeight: tomorrow.implicitHeight
+
+        Row {
+            id: row
+
+            anchors.right: parent.right
+            spacing: root.ch
+            visible: !side.offers
+
+            Repeater {
+                model: side.notes
+
+                Mono {
+                    required property var modelData
+
+                    text: modelData.text
+                    color: modelData.colour
+                }
+            }
+        }
+
+        Link {
+            id: tomorrow
+
+            anchors.right: parent.right
+            visible: side.offers
+            text: "[tomorrow]"
+            onClicked: Agenda.defer(side.task)
+        }
+    }
+
     component Heading: Line {
         id: heading
 
         required property var entry
         required property bool folded
+        readonly property var head: entry.head
+        readonly property bool done: head !== null && Agenda.shownDone(head)
 
         Layout.topMargin: Tokens.spacing.medium
         grouped: true
         lit: headingHover.hovered
+        opacity: done ? 0.6 : 1
 
         HoverHandler {
             id: headingHover
         }
 
         Cell {
-            icon: heading.folded ? "chevron_right" : "expand_more"
+            enabled: heading.entry.items.length > 0
+            icon: !enabled ? "" : heading.folded ? "chevron_right" : "expand_more"
             color: Colours.palette.m3primary
             onClicked: Agenda.fold(heading.entry)
         }
 
+        Loader {
+            Layout.fillHeight: true
+            active: heading.head !== null
+            visible: active
+            sourceComponent: Check {
+                task: heading.head
+            }
+        }
+
+        Loader {
+            active: heading.head !== null && heading.head.priority !== ""
+            visible: active
+            sourceComponent: Priority {
+                task: heading.head
+            }
+        }
+
         Link {
             Layout.fillWidth: true
+            Layout.fillHeight: true
+            verticalAlignment: Text.AlignVCenter
             text: heading.entry.name
             color: Colours.palette.m3primary
             font: root.monoBold
             elide: Text.ElideRight
             onClicked: {
-                if (heading.entry.project)
-                    Agenda.visit(heading.entry.project);
+                const place = heading.head ?? heading.entry.project;
+                if (place)
+                    Agenda.visit(place);
                 else
                     Agenda.fold(heading.entry);
             }
         }
 
+        Loader {
+            active: heading.head !== null
+            visible: active
+            sourceComponent: Side {
+                task: heading.head
+                hovered: headingHover.hovered
+                brief: true
+            }
+        }
+
         Mono {
-            text: heading.entry.done > 0 ? `${heading.entry.done} of ${heading.entry.items.length} done` : `${heading.entry.items.length}`
+            visible: heading.head === null
+            text: `${heading.entry.items.length}`
             color: root.dim
         }
     }
@@ -609,30 +727,12 @@ Item {
     }
 
     component Task: Line {
-        id: task
+        id: entry
 
         required property var modelData
         readonly property bool blocked: (modelData.blocker ?? "") !== ""
         readonly property bool done: Agenda.shownDone(modelData)
-        readonly property bool due: !done && modelData.type.includes("deadline") && !modelData.type.startsWith("upcoming")
-        readonly property var notes: [
-            {
-                text: modelData.worked === "" ? "" : modelData.worked === "0:00" ? "worked on" : `worked ${modelData.worked}`,
-                colour: Colours.palette.m3secondary
-            },
-            {
-                text: grouped ? modelData.extra : "",
-                colour: due ? Colours.palette.m3error : root.dim
-            },
-            {
-                text: modelData.effort,
-                colour: root.dim
-            },
-            {
-                text: modelData.tags.length > 0 ? `:${modelData.tags.join(":")}:` : "",
-                colour: Colours.palette.m3tertiary
-            }
-        ].filter(n => n.text !== "")
+        readonly property bool due: Agenda.isDue(modelData)
 
         category: modelData.category
         lit: hover.hovered
@@ -643,69 +743,35 @@ Item {
         }
 
         Mono {
-            visible: !task.grouped
+            visible: !entry.grouped
             Layout.preferredWidth: root.ch * 12
-            text: task.modelData.time || task.modelData.extra
-            color: task.due ? Colours.palette.m3error : Colours.palette.m3onSurfaceVariant
+            text: entry.modelData.time || entry.modelData.extra
+            color: entry.due ? Colours.palette.m3error : Colours.palette.m3onSurfaceVariant
             elide: Text.ElideRight
         }
 
-        Cell {
-            enabled: task.modelData.todo !== "" && !task.blocked
-            icon: task.modelData.todo === "" ? "event" : task.blocked ? "lock" : task.done ? "check_box" : "check_box_outline_blank"
-            color: hovered && enabled ? Colours.palette.m3primary : task.blocked || task.modelData.todo === "" ? root.dim : task.due ? Colours.palette.m3error : Colours.palette.m3onSurfaceVariant
-            onClicked: Agenda.tick(task.modelData)
+        Check {
+            task: entry.modelData
         }
 
-        Mono {
-            visible: task.modelData.priority !== ""
-            text: `[#${task.modelData.priority}]`
-            color: task.modelData.priority === "A" ? Colours.palette.m3error : root.dim
+        Priority {
+            task: entry.modelData
         }
 
         Link {
             Layout.fillWidth: true
             Layout.fillHeight: true
             verticalAlignment: Text.AlignVCenter
-            text: task.blocked ? `${task.modelData.title}  (blocked by ${task.modelData.blocker})` : task.modelData.title
-            color: hovered ? Colours.palette.m3primary : task.blocked ? root.dim : task.due ? Colours.palette.m3error : Colours.palette.m3onSurface
+            text: entry.blocked ? `${entry.modelData.title}  (blocked by ${entry.modelData.blocker})` : entry.modelData.title
+            color: hovered ? Colours.palette.m3primary : entry.blocked ? root.dim : entry.due ? Colours.palette.m3error : Colours.palette.m3onSurface
             elide: Text.ElideRight
-            onClicked: Agenda.visit(task.modelData)
+            onClicked: Agenda.visit(entry.modelData)
         }
 
-        Item {
-            readonly property bool offers: hover.hovered && task.modelData.todo !== "" && !task.done
-
-            implicitWidth: Math.max(notes.implicitWidth, tomorrow.implicitWidth)
-            implicitHeight: tomorrow.implicitHeight
-
-            Row {
-                id: notes
-
-                anchors.right: parent.right
-                spacing: root.ch
-                visible: !parent.offers
-
-                Repeater {
-                    model: task.notes
-
-                    Mono {
-                        required property var modelData
-
-                        text: modelData.text
-                        color: modelData.colour
-                    }
-                }
-            }
-
-            Link {
-                id: tomorrow
-
-                anchors.right: parent.right
-                visible: parent.offers
-                text: "[tomorrow]"
-                onClicked: Agenda.defer(task.modelData)
-            }
+        Side {
+            task: entry.modelData
+            hovered: hover.hovered
+            brief: entry.grouped
         }
     }
 }

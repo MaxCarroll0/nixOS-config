@@ -32,14 +32,69 @@
   "When today is over."
   (time-add (org-time-string-to-time (liana-day nil 1)) (* 3600 org-extend-today-until)))
 
+(defun liana-shell--rows (items)
+  "ITEMS as the shell lists them, each with its :group and its :depth in it."
+  (if (not (equal "project" liana-agenda-order))
+      (mapcar (lambda (item) (liana-shell--row item 0)) items)
+    (let ((groups (seq-group-by #'liana-agenda-group
+                               (sort (liana-shell--keep-finished items) :key #'liana-agenda--rank))))
+      (mapcan (lambda (group)
+                (if (member (car group) '("" "Blocked" "Someday"))
+                    (mapcar (lambda (item) (liana-shell--row item 0)) (cdr group))
+                  (liana-shell--tree (cdr group))))
+              (cons (or (assoc "" groups) '("")) (seq-remove (lambda (group) (equal "" (car group))) groups))))))
+
+(defun liana-shell--row (item depth &rest more)
+  (append (list :group (liana-agenda-group item) :depth depth) more item))
+
+(defun liana-shell--keep-finished (items)
+  "ITEMS with those finished today beside what is still open in their project."
+  (let ((kinds (mapcar (lambda (item) (cons (plist-get item :category) (plist-get item :kind)))
+                       (seq-filter (lambda (item) (member (plist-get item :kind) '("open" "active"))) items))))
+    (mapcar (lambda (item)
+              (if-let* ((_ (equal '("today" "closed") (list (plist-get item :kind) (plist-get item :type))))
+                        (_ (not (equal (liana-day) (plist-get item :scheduled))))
+                        (kind (cdr (assoc (plist-get item :category) kinds))))
+                  (plist-put (copy-sequence item) :kind kind)
+                item))
+            items)))
+
+(defun liana-shell--place (item)
+  (list (plist-get item :file) (plist-get item :pos)))
+
+(defun liana-shell--tree (items)
+  "The ITEMS of one project in the order they are written, each below the tasks it is part of."
+  (let (rows seen)
+    (dolist (item (sort items :key #'liana-shell--place))
+      (org-with-file-buffer (plist-get item :file)
+        (org-with-wide-buffer
+         (goto-char (plist-get item :pos))
+         (let ((tasks (list item)) (project (plist-get item :project)))
+           (while (org-up-heading-safe)
+             (when (org-get-todo-state)
+               (push (plist-put (liana-agenda--item
+                                 (propertize (org-get-heading) 'type "todo" 'org-hd-marker (point-marker)))
+                                :kind (plist-get item :kind))
+                     tasks)))
+           (let ((depth 0))
+             (dolist (task tasks)
+               (let ((heading (equal (liana-shell--place task) (liana-shell--place project))))
+                 (unless (member (liana-shell--place task) seen)
+                   (push (liana-shell--place task) seen)
+                   (goto-char (plist-get task :pos))
+                   (pcase-let ((`(,open . ,all) (liana-agenda--parts)))
+                     (push (liana-shell--row task depth :heading (if heading t :false)
+                                             :parts all :finished (- all open))
+                           rows)))
+                 (unless heading (setq depth (1+ depth))))))))))
+    (nreverse rows)))
+
 (defun liana-shell-data ()
   (list :time (truncate (float-time))
         :date (liana-day)
         :ends (truncate (float-time (liana-shell--day-end)))
         :sync (symbol-name (or liana-sync-status 'unknown))
-        :items (vconcat (mapcar (lambda (item)
-                                  (append (list :group (liana-agenda-group item)) item))
-                                (liana-agenda-arrange (liana-agenda-items))))
+        :items (vconcat (liana-shell--rows (liana-agenda-arrange (liana-agenda-items))))
         :buttons (liana-shell--labels liana-shell-buttons)
         :sorts (liana-shell--labels liana-agenda-orders)
         :order liana-agenda-order
