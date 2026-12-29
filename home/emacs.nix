@@ -266,6 +266,7 @@ in
               org-semantic
               liana
               org-ql
+              casual
               org-super-agenda
               org-wc
               org-transclusion
