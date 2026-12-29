@@ -10104,7 +10104,9 @@ Clocking in and straight out records that a task was worked on, a task with sub-
   :custom
   (org-clock-persist t)
   (org-clock-persist-file (liana-state-file "org-clock.el"))
-  :config (org-clock-persistence-insinuate))
+  :config
+  (unless (file-exists-p org-clock-persist-file) (org-clock-save))
+  (org-clock-persistence-insinuate))
 
 (use-package org-mru-clock
   :bind ("C-c C-x C-r" . org-mru-clock-in)
