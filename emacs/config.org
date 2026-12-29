@@ -9893,7 +9893,7 @@ Default to mononoki font
 #+begin_src emacs-lisp
 
   (set-face-attribute 'default nil
-                      :family "mononoki"
+                      :family "Mononoki Nerd Font Mono"
                       :height 120
                       :weight 'normal
                       :width  'normal)
