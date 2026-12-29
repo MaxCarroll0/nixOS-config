@@ -66,6 +66,12 @@
   (when-let* ((value (org-entry-get (point) property)))
     (format-time-string "%Y-%m-%d" (org-time-string-to-time value))))
 
+(defvar liana-agenda--late nil
+  "Repeating tasks done after the day they were due, as (DAY FILE TITLE).")
+
+(defun liana-agenda--late-key ()
+  (list (liana-day) buffer-file-name (org-get-heading t t t t)))
+
 (defun liana-agenda--item (entry)
   (let ((time (get-text-property 0 'time-of-day entry))
         (type (get-text-property 0 'type entry)))
@@ -91,7 +97,8 @@
                                    "(.*" "" (or (get-text-property 0 'extra entry) "")))
               :tags (vconcat (seq-difference (mapcar #'substring-no-properties (org-get-tags nil t))
                                              liana-tagged-classes))
-              :time (cond ((or (equal "repeated" type)
+              :time (cond ((or (and (equal "repeated" type)
+                                    (not (member (liana-agenda--late-key) liana-agenda--late)))
                                (and (equal "closed" type)
                                     (equal (liana-day) (liana-agenda--timestamp "SCHEDULED"))))
                            (liana-agenda--start-time))
@@ -298,7 +305,9 @@ PLACE holds the arguments of `liana-agenda--goto'."
   (liana-agenda--edit (list id file title pos)
     (cond ((liana-agenda--done-today-p) (liana-agenda--undo-repeat))
           ((org-entry-is-done-p) (org-todo "TODO"))
-          (t (org-todo 'done)))
+          (t (when (string< (or (liana-agenda--timestamp "SCHEDULED") "9") (liana-day))
+               (push (liana-agenda--late-key) liana-agenda--late))
+             (org-todo 'done)))
     ""))
 
 (defun liana-agenda--time-of-day ()
