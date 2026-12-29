@@ -58,9 +58,10 @@ Item {
     Connections {
         target: Agenda
 
-        function onVisited(buffer: string): void {
+        function onLeft(buffer: string): void {
             ShellState.forActive().dashboard = false;
-            Quickshell.execDetached(["liana-window", "focus", buffer]);
+            if (buffer)
+                Quickshell.execDetached(["liana-window", "focus", buffer]);
         }
     }
 
@@ -181,15 +182,34 @@ Item {
                     color: root.dim
                 }
 
-                Heading {
-                    visible: Agenda.open.length > 0
-                    text: "Open tasks"
-                }
-
                 Repeater {
-                    model: Agenda.open
+                    model: Agenda.groups
 
-                    Task {}
+                    ColumnLayout {
+                        id: group
+
+                        required property var modelData
+                        readonly property bool folded: Agenda.folded(modelData)
+
+                        Layout.fillWidth: true
+                        spacing: 0
+
+                        Heading {
+                            text: `${group.folded ? "▸" : "▾"} ${group.modelData.name} (${group.modelData.items.length})`
+
+                            MouseArea {
+                                anchors.fill: parent
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: Agenda.fold(group.modelData)
+                            }
+                        }
+
+                        Repeater {
+                            model: group.folded ? [] : group.modelData.items
+
+                            Task {}
+                        }
+                    }
                 }
 
                 Heading {
@@ -444,6 +464,12 @@ Item {
             visible: hover.hovered && task.modelData.todo !== "" && !task.modelData.done
             text: "[tomorrow]"
             onClicked: Agenda.defer(task.modelData)
+        }
+
+        Mono {
+            visible: task.modelData.worked !== ""
+            text: task.modelData.worked === "0:00" ? "worked on" : `worked ${task.modelData.worked}`
+            color: Colours.palette.m3secondary
         }
 
         Mono {

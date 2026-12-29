@@ -111,6 +111,20 @@ JSON object, and ON-DONE the finished run."
     (user-error "Liana: %s is still working" (liana-run-skill run)))
   (liana-window "chat" "--resume" (liana-run-session run)))
 
+(defun liana-skill-open (skill)
+  "Start SKILL as a Claude chat in a floating terminal."
+  (liana-window "chat" "--skill" skill))
+
+(defun liana-evening-review ()
+  "Go over today's tasks with Claude."
+  (interactive)
+  (liana-skill-open "evening-review"))
+
+(defun liana-break-down ()
+  "Split a task or plan what follows it with Claude."
+  (interactive)
+  (liana-skill-open "task-infer"))
+
 (defun liana-chat ()
   "Brainstorm with Claude in a floating terminal."
   (interactive)

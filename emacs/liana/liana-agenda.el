@@ -72,7 +72,8 @@
               :worked (liana-agenda--worked-today)
               :type type
               :category (or (get-text-property 0 'org-category entry) (org-get-category) "")
-              :extra (string-trim (or (get-text-property 0 'extra entry) ""))
+              :extra (string-trim (replace-regexp-in-string
+                                   "(.*" "" (or (get-text-property 0 'extra entry) "")))
               :tags (vconcat (seq-difference (mapcar #'substring-no-properties (org-get-tags nil t))
                                              liana-tagged-classes))
               :time (if (and time (not (member type '("closed" "clock"))))
@@ -81,6 +82,15 @@
               :effort (or (org-entry-get (point) org-effort-property) "")
               :scheduled (or (liana-agenda--timestamp "SCHEDULED") "")
               :deadline (or (liana-agenda--timestamp "DEADLINE") ""))))))
+
+(defun liana-agenda-group (item)
+  "Heading ITEM is listed under, empty for today."
+  (pcase (plist-get item :kind)
+    ("today" "")
+    ("next" "Next")
+    ("someday" "Someday")
+    (_ (if (equal liana-agenda-loose (plist-get item :category)) "Loose tasks"
+         (plist-get item :category)))))
 
 (defun liana-agenda--rank (item)
   "Where ITEM comes: today, Next, active projects, other projects, loose, someday."
@@ -321,6 +331,12 @@ PLACE holds the arguments of `liana-agenda--goto'."
 
 (defun liana-agenda--search-group (&optional bound move backward looking-at)
   (outline-search-text-property 'org-super-agenda-header t bound move backward looking-at))
+
+(defun liana-agenda-show ()
+  "Show the daily agenda in the window I last worked in and return its buffer's name."
+  (select-frame-set-input-focus (liana-agenda--frame))
+  (liana-agenda-open)
+  (buffer-name))
 
 (defun liana-agenda-open ()
   (interactive)

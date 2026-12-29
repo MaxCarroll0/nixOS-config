@@ -15,7 +15,22 @@ Singleton {
 
     readonly property var items: data?.items ?? []
     readonly property var today: items.filter(i => i.kind === "today")
-    readonly property var open: items.filter(i => i.kind === "open")
+    readonly property var groups: {
+        const found = [];
+        for (const item of items) {
+            if (!item.group)
+                continue;
+            if (found.length === 0 || found[found.length - 1].name !== item.group)
+                found.push({
+                    name: item.group,
+                    working: ["next", "active"].includes(item.kind),
+                    items: []
+                });
+            found[found.length - 1].items.push(item);
+        }
+        return found;
+    }
+    property var folds: ({})
     readonly property var buttons: data?.buttons ?? []
     readonly property var sorts: data?.sorts ?? []
     readonly property var results: data?.results ?? null
@@ -29,12 +44,21 @@ Singleton {
             opener.running = true;
     }
 
-    signal visited(buffer: string)
+    signal left(buffer: string)
+
+    function folded(group: var): bool {
+        return folds[group.name] ?? !group.working;
+    }
+
+    function fold(group: var): void {
+        folds = Object.assign({}, folds, {
+            [group.name]: !folded(group)
+        });
+    }
 
     function act(action: var): void {
         if (actor.running)
             return;
-        actor.visiting = action.do === "visit";
         message = "";
         actor.command = ["timeout", "10", "emacsclient", "--eval", `(liana-shell-act "${Qt.btoa(JSON.stringify(action))}")`];
         actor.running = true;
@@ -80,8 +104,6 @@ Singleton {
     Process {
         id: actor
 
-        property bool visiting
-
         stdout: StdioCollector {
             id: answer
         }
@@ -96,8 +118,8 @@ Singleton {
             }
             try {
                 const said = JSON.parse(answer.text);
-                if (visiting)
-                    root.visited(said);
+                if (said.startsWith("focus:"))
+                    root.left(said.slice(6));
                 else
                     root.message = said;
             } catch (e) {

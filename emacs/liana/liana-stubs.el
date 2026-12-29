@@ -27,7 +27,6 @@
   (liana-related "finding related notes and tasks")
   (liana-replan "replanning the day")
   (liana-mark-progress "marking progress")
-  (liana-break-down "breaking a task down")
   (liana-agenda-sort "sorting the agenda")
   (liana-themes "themes")
   (liana-theme-graph "the theme graph")

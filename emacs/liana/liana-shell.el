@@ -7,14 +7,15 @@
 (require 'liana-sync)
 
 (defconst liana-shell-buttons
-  '(("suggest" "Suggest tasks" liana-suggest-tasks)
+  '(("review" "Evening review" liana-agenda-show liana-evening-review)
+    ("suggest" "Suggest tasks" liana-suggest-tasks)
     ("resurface" "Resurface" liana-resurface)
     ("related" "Related" liana-related)
     ("replan" "Replan the day" liana-replan)
     ("progress" "Mark progress" liana-mark-progress)
-    ("breakdown" "Break down" liana-break-down)
+    ("breakdown" "Break down" liana-break-down liana-break-down)
     ("cluster" "Cluster" liana-cluster))
-  "Agenda buttons as (ID LABEL COMMAND).")
+  "Agenda buttons as (ID LABEL COMMAND OPENS-CLAUDE).")
 
 (defconst liana-shell-sorts
   '(("effort" "Effort") ("priority" "Priority") ("deadline" "Deadline")
@@ -47,7 +48,9 @@
   (list :time (truncate (float-time))
         :date (format-time-string "%Y-%m-%d")
         :sync (symbol-name (or liana-sync-status 'unknown))
-        :items (vconcat (liana-agenda-items))
+        :items (vconcat (mapcar (lambda (item)
+                                  (append (list :group (liana-agenda-group item)) item))
+                                (liana-agenda-items)))
         :buttons (liana-shell--labels liana-shell-buttons)
         :sorts (liana-shell--labels liana-shell-sorts)
         :results (liana-shell--results)))
@@ -82,7 +85,9 @@
                      :object-type 'plist :null-object nil :false-object nil))
 
 (defun liana-shell-act (encoded)
-  "Do the action ENCODED, base64 JSON, and return what the shell should say."
+  "Do the action ENCODED, base64 JSON, and return what the shell should say.
+An answer starting with \"focus:\" names a buffer to go to, or nothing when
+another window has opened."
   (let* ((action (liana-shell--decode encoded))
          (id (or (plist-get action :id) ""))
          (file (plist-get action :file))
@@ -91,14 +96,21 @@
     (pcase (plist-get action :do)
       ("tick" (prog1 (liana-agenda-tick id file title pos) (liana-shell-refresh)))
       ("defer" (prog1 (liana-agenda-defer id file title nil pos) (liana-shell-refresh)))
-      ("visit" (liana-agenda-visit id file title pos))
-      ("button" (liana-shell--said (nth 2 (assoc id liana-shell-buttons))))
-      ("skill" (liana-shell--said (nth 2 (assoc id liana-shell-buttons)) 'skill))
+      ("visit" (concat "focus:" (liana-agenda-visit id file title pos)))
+      ("button" (liana-shell--press id))
+      ("skill" (liana-shell--press id t))
       ("sort" (liana-shell--said #'liana-agenda-sort id))
       ("chat" (liana-skill-chat (or (liana-run-by-session id)
                                     (user-error "That session is no longer known")))
        "")
       (other (error "Unknown action: %s" other)))))
+
+(defun liana-shell--press (id &optional claude)
+  "Press the button ID, or the CLAUDE symbol beside it."
+  (pcase-let ((`(,_ ,_ ,command ,chat) (assoc id liana-shell-buttons)))
+    (cond ((and chat (or claude (eq chat command))) (funcall chat) "focus:")
+          (chat (concat "focus:" (funcall command)))
+          (t (liana-shell--said command)))))
 
 (defun liana-shell--said (command &rest arguments)
   "Run COMMAND with ARGUMENTS and return the text it answers with."
