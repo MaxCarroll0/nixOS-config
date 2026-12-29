@@ -1,0 +1,53 @@
+diff -ru a/src/caelestia/subcommands/screenshot.py b/src/caelestia/subcommands/screenshot.py
+--- a/src/caelestia/subcommands/screenshot.py	2026-12-29 22:30:14.589050868 +0000
++++ b/src/caelestia/subcommands/screenshot.py	2026-12-29 22:30:26.263949051 +0000
+@@ -1,6 +1,7 @@
+ import subprocess
+ from argparse import Namespace
+ from datetime import datetime
++from pathlib import Path
+ 
+ from caelestia.utils import hypr
+ from caelestia.utils.notify import notify
+@@ -26,12 +27,16 @@
+             )
+         else:
+             sc_data = subprocess.check_output(["grim", "-l", "0", "-g", self.args.region.strip(), "-"])
+-            swappy = subprocess.Popen(["swappy", "-f", "-"], stdin=subprocess.PIPE, start_new_session=True)
++            self.edit(self.store(sc_data))
+ 
+-            # Ensure stdin is not None for the type checker
+-            if swappy.stdin:
+-                swappy.stdin.write(sc_data)
+-                swappy.stdin.close()
++    def store(self, sc_data: bytes) -> Path:
++        dest = screenshots_cache_dir / datetime.now().strftime("%Y%m%d%H%M%S")
++        screenshots_cache_dir.mkdir(exist_ok=True, parents=True)
++        dest.write_bytes(sc_data)
++        return dest
++
++    def edit(self, image: Path) -> None:
++        subprocess.run(["caelestia-shell", "ipc", "call", "shotEditor", "open", str(image)])
+ 
+     def fullscreen(self) -> None:
+         cmd = ["grim"]
+@@ -43,9 +48,7 @@
+ 
+         subprocess.run(["wl-copy"], input=sc_data)
+ 
+-        dest = screenshots_cache_dir / datetime.now().strftime("%Y%m%d%H%M%S")
+-        screenshots_cache_dir.mkdir(exist_ok=True, parents=True)
+-        dest.write_bytes(sc_data)
++        dest = self.store(sc_data)
+ 
+         action = notify(
+             "-i",
+@@ -59,7 +62,7 @@
+         )
+ 
+         if action == "open":
+-            subprocess.Popen(["swappy", "-f", dest], start_new_session=True)
++            self.edit(dest)
+         elif action == "save":
+             new_dest = (screenshots_dir / dest.name).with_suffix(".png")
+             new_dest.parent.mkdir(exist_ok=True, parents=True)

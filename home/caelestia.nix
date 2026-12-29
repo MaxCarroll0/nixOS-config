@@ -56,6 +56,7 @@ let
     # Upstream replaces patchPhase without applying patches.
     postUnpack = (old.postUnpack or "") + ''
       patch -d "$sourceRoot" -p1 < ${./patches/caelestia-cli-shell-systemd.patch}
+      patch -d "$sourceRoot" -p1 < ${./patches/caelestia-cli-shot-editor.patch}
     '';
     postInstall =
       (old.postInstall or "")
@@ -113,6 +114,9 @@ let
             sed -i 's/flickableDirection: Flickable.HorizontalFlick/&\n            interactive: false/' modules/dashboard/Content.qml
             sed -i 's/screenState.launcher || screenState.session ? WlrKeyboardFocus.OnDemand/screenState.launcher || screenState.session || (screenState.dashboard \&\& !Agenda.unasked) ? WlrKeyboardFocus.OnDemand/' modules/drawers/ContentWindow.qml
             sed -i 's/if (!conf.dashboard.showOnHover && s.dashboard/& \&\& !Agenda.unasked/; s/^    HyprlandFocusGrab {$/    Shortcut {\n        sequence: "Escape"\n        enabled: root.screenState.dashboard\n        onActivated: root.screenState.dashboard = false\n    }\n\n&/' modules/drawers/ContentWindow.qml
+            sed -i 's/Quickshell.execDetached(\["swappy", "-f", path\]);/ShotEditor.open(path);/; s/^import qs.services$/&\nimport qs.modules.shoteditor/' modules/areapicker/Picker.qml
+            sed -i 's/^        Weather.reload();/&\n        ShotEditor;/; s/^import qs.modules.veil$/import qs.modules.shoteditor\n&/' shell.qml
+            grep -q 'ShotEditor.open(path)' modules/areapicker/Picker.qml && [ "$(grep -ci 'shoteditor' shell.qml)" = 2 ]
             [ "$(grep -c 'Agenda.unasked' modules/drawers/ContentWindow.qml)" = 2 ] && grep -q 'sequence: "Escape"' modules/drawers/ContentWindow.qml
           '';
         }
