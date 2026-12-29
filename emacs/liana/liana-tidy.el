@@ -32,9 +32,22 @@
     (liana-tidy--margin)
     (org-tidy-mode)))
 
+(defun liana-tidy--list-p ()
+  "Whether this is a daily note or the task list, whose headings are separate entries."
+  (and buffer-file-name
+       (or (file-equal-p buffer-file-name (liana-tasks-file))
+           (file-in-directory-p buffer-file-name (liana-daily-directory)))))
+
+(defun liana-tidy-fold ()
+  "Show only the entries of a daily note or the task list."
+  (when (liana-tidy--list-p)
+    (org-cycle-overview)
+    (org-cycle-show-empty-lines 'overview)))
+
 (defun liana-tidy-setup ()
   (advice-add 'org-tidy-buffer :after #'liana-tidy--to-margin)
-  (add-hook 'org-mode-hook #'liana-tidy))
+  (add-hook 'org-mode-hook #'liana-tidy)
+  (add-hook 'org-mode-hook #'liana-tidy-fold))
 
 (provide 'liana-tidy)
 ;;; liana-tidy.el ends here

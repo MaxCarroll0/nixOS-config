@@ -10040,7 +10040,7 @@ Vulpea indexes every entry that has an ID, with its links and fields, and =fswat
 
 #+end_src
 
-Properties and context shrink to a =⋮= in the right margin, which shows them on hover; =C-c n H= unfolds them.
+Properties and context shrink to a =⋮= in the right margin, which shows them on hover; =C-c n H= unfolds them. The daily note and the task list open with only their entries showing.
 
 ** Daily Agenda
 
