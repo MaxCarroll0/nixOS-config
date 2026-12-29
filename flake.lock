@@ -815,11 +815,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1795051887,
-        "narHash": "sha256-SA2tNNzVSWUBSDyUsrW5itAiL/WszRkRATZQa2NVq7M=",
+        "lastModified": 1798553829,
+        "narHash": "sha256-T1R+9G+DGbuWY4EEvyGoEk0VaQh187g6WN03hpsnMhY=",
         "ref": "main",
-        "rev": "5518c7ed0c9951331a525d1ed5dfd79b06c7387e",
-        "revCount": 11,
+        "rev": "a2779eb76e1ed99d2b85f926d1eac095be43d6e0",
+        "revCount": 12,
         "type": "git",
         "url": "ssh://git@github.com/MaxCarroll0/jobs-scout"
       },
