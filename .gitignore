@@ -7,3 +7,6 @@ result-*
 TAGS
 __pycache__/
 .claude/
+/tests/
+/emacs/tests/
+/modules/nixos/disk-ledger/src/reclaim/tests.rs

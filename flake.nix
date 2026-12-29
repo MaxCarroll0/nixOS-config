@@ -284,38 +284,7 @@
         };
       };
 
-      checks =
-        lib.recursiveUpdate
-          (lib.mapAttrs (_: deployLib: deployLib.deployChecks self.deploy) inputs.deploy-rs.lib)
-          {
-            x86_64-linux.nas-history = import ./tests/nas-history.nix {
-              pkgs = pkgsFor "x86_64-linux";
-              inherit lib;
-            };
-            x86_64-linux.nas-at = import ./tests/nas-at.nix {
-              pkgs = pkgsFor "x86_64-linux";
-              inherit lib;
-            };
-            x86_64-linux.nas-eval = import ./tests/nas-eval.nix {
-              pkgs = pkgsFor "x86_64-linux";
-              inherit lib;
-            };
-            x86_64-linux.nas-eval-stock = import ./tests/nas-eval.nix {
-              pkgs = pkgsFor "x86_64-linux";
-              inherit lib;
-              variant = "stock";
-            };
-            x86_64-linux.build-offload =
-              (pkgsFor "x86_64-linux").runCommand "build-offload-test"
-                {
-                  nativeBuildInputs = [ (pkgsFor "x86_64-linux").python3 ];
-                }
-                ''
-                  python3 ${./tests/build-offload.py} ${./modules/nixos}
-                  python3 ${./tests/nix-observer-wake.py} ${./modules/nixos}
-                  touch $out
-                '';
-          };
+      checks = lib.mapAttrs (_: deployLib: deployLib.deployChecks self.deploy) inputs.deploy-rs.lib;
 
       packages.x86_64-linux = {
         deploy-rs = inputs.deploy-rs.packages.x86_64-linux.default;

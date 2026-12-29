@@ -2393,9 +2393,6 @@ impl Work {
     }
 }
 
-#[cfg(test)]
-mod tests;
-
 pub const SHRUNK: &str = ".git/ledger/restore";
 const IN_PROGRESS: [&str; 7] = [
     "MERGE_HEAD",

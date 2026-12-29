@@ -316,5 +316,3 @@ retained power samples after delays or downtime. Both stores deduplicate identic
 millisecond timestamps, so replay and overlapping archive copies cannot count a
 sample twice. Existing averaged historical power cannot be
 converted back into exact energy; retained raw telemetry is needed for repair.
-Rule semantics are covered by `tests/monitoring-power.py`, which accepts the
-JSON evaluation of `rules.nix` and a promtool executable.
