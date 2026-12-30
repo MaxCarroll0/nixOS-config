@@ -295,6 +295,12 @@ in
       mv "$f.tmp" "$f"
     '';
 
+    home.activation.caelestiaBatteryGuard = lib.hm.dag.entryAfter [ "caelestiaVpnIcon" ] ''
+      f="${config.xdg.configHome}/caelestia/shell.json"
+      ${lib.getExe pkgs.jq} '.general.battery.criticalLevel = 0' "$f" > "$f.tmp"
+      mv "$f.tmp" "$f"
+    '';
+
     # Chromium rewrites Preferences from memory on exit, and vertical tabs have no policy.
     home.activation.chromiumVerticalTabs = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
       f="${config.xdg.configHome}/chromium/Default/Preferences"

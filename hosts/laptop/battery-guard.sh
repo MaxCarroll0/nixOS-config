@@ -49,7 +49,7 @@ if [ "$capacity" -le "$hibernate_at" ]; then
   echo "battery $capacity% and $status but falling; hibernating"
   rm -f "$state/history"
   echo "$now" >"$state/attempt"
-  exec hibernate-with-room "battery $capacity%"
+  exec systemctl hibernate
 fi
 
 if [ "$capacity" -le "$saver_at" ]; then

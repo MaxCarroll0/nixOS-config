@@ -81,45 +81,11 @@
   swapDevices = lib.mkForce [
     {
       device = "/swapfile";
-      priority = 10;
-      size = 12 * 1024;
-    }
-    {
-      device = "/swapfile2";
-      priority = 5;
-      size = 8 * 1024;
+      size = 20 * 1024;
     }
   ];
   systemd.tmpfiles.settings.lru-gen."/sys/kernel/mm/lru_gen/min_ttl_ms".w.argument = "1000";
   systemd.sleep.settings.Sleep.AllowHibernation = lib.mkForce true;
-  systemd.services.hibernate-fit = {
-    description = "Size the hibernation image to the swap that is actually free";
-    wantedBy = [
-      "hibernate.target"
-      "hybrid-sleep.target"
-    ];
-    before = [
-      "systemd-hibernate.service"
-      "systemd-hybrid-sleep.service"
-    ];
-    unitConfig.DefaultDependencies = false;
-    serviceConfig.Type = "oneshot";
-    script = ''
-      read -r _ total _ < <(grep MemTotal /proc/meminfo)
-      read -r _ free _ < <(grep SwapFree /proc/meminfo)
-      default=$(( total * 1024 * 2 / 5 ))
-      room=$(${pkgs.gawk}/bin/awk '$1 == "/var/lib/hibernate-room/swapfile" { print ($3 - $4) * 1024 }' /proc/swaps)
-      if [ -n "$room" ]; then
-        fit=$(( room * 9 / 10 ))
-        free=$(( room / 1024 ))
-      else
-        fit=$(( free * 1024 / 2 ))
-      fi
-      target=$(( fit < default ? fit : default ))
-      echo "$target" > /sys/power/image_size
-      echo "image target $(( target >> 20 )) MiB from $(( free >> 10 )) MiB free swap"
-    '';
-  };
   services.upower = {
     criticalPowerAction = "Hibernate";
     percentageLow = 10;
@@ -128,10 +94,10 @@
   };
   # The stock unit rewrites a resized swapfile with dd, outlasting the swap device's 90s timeout.
   systemd.services.mkswap-swapfile.preStart = ''
-    if [[ "$(stat -c %s /swapfile 2>/dev/null || echo 0)" != "$((12 * 1024 * 1024 * 1024))" ]] \
+    if [[ "$(stat -c %s /swapfile 2>/dev/null || echo 0)" != "$((20 * 1024 * 1024 * 1024))" ]] \
       || [[ "$(${pkgs.util-linux}/bin/blkid -p -o value -s TYPE /swapfile 2>/dev/null)" != swap ]]; then
       rm -f /swapfile
-      ${pkgs.util-linux}/bin/fallocate -l 12GiB /swapfile
+      ${pkgs.util-linux}/bin/fallocate -l 20GiB /swapfile
       chmod 600 /swapfile
       ${pkgs.util-linux}/bin/mkswap /swapfile
     fi
