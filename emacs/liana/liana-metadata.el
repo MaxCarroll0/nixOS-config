@@ -142,7 +142,8 @@
 
 (defun liana-metadata (name)
   "Give the note at point the project, theme or tag NAME, or take it away, and go on writing its text."
-  (interactive (list (completing-read "Project, theme or tag: " (liana-metadata--table (liana-metadata--choices)))))
+  (interactive (list (let ((completion-ignore-case t))
+                       (completing-read "Project, theme or tag: " (liana-metadata--table (liana-metadata--choices))))))
   (if-let* ((choice (liana-metadata--find name (liana-metadata--choices))))
       (funcall (liana-metadata--choice-function choice) (liana-metadata--choice-argument choice))
     (liana-metadata--new-tag name))
