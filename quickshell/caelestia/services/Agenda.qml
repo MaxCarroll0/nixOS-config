@@ -28,38 +28,35 @@ Singleton {
     readonly property var groups: {
         const found = [];
         for (const item of items) {
-            if (!item.group)
+            if (item.kind === "today")
                 continue;
             let last = found[found.length - 1];
             if (last?.name !== item.group) {
-                const nested = byProject && !["someday", "blocked", "loose"].includes(item.kind);
                 last = {
                     name: item.group,
-                    nested,
-                    project: nested && item.group !== "No project" ? item.project : null,
-                    head: null,
+                    project: grouping === "project" && item.group === item.category ? item.project : null,
+                    count: 0,
                     items: []
                 };
                 found.push(last);
             }
-            if (item.heading)
-                last.head = item;
-            else
-                last.items.push(item);
+            last.items.push(item);
+            if (!item.context)
+                last.count++;
         }
         return found;
     }
-    readonly property int unplanned: groups.reduce((sum, g) => sum + g.items.length + (g.head ? 1 : 0), 0)
+    readonly property int unplanned: groups.reduce((sum, g) => sum + g.count, 0)
     property bool showsUnplanned
-    readonly property bool unplannedOpen: showsUnplanned || !["project", "theme"].includes(order)
-    readonly property bool byProject: order === "project"
     property var pending: ({})
     property var queue: []
     property string current
     property var folds: ({})
     readonly property var buttons: data?.buttons ?? []
     readonly property var sorts: data?.sorts ?? []
-    readonly property string order: data?.order ?? "project"
+    readonly property string order: data?.order ?? ""
+    readonly property var groupings: data?.groupings ?? []
+    readonly property string grouping: data?.grouping ?? ""
     readonly property var panel: data?.panel ?? null
     readonly property bool old: data !== null && (!reachable || Date.now() / 1000 > data.ends)
     readonly property date day: data?.date ? new Date(data.date + "T12:00") : new Date()
@@ -124,6 +121,39 @@ Singleton {
         return folds[group.name] ?? ["Blocked", "Someday", "Loose tasks"].includes(group.name);
     }
 
+    function hasParts(items: var, at: int): bool {
+        return at + 1 < items.length && items[at + 1].depth > items[at].depth;
+    }
+
+    function unfolded(items: var): var {
+        const shown = [];
+        let hidden = Infinity;
+        items.forEach((item, at) => {
+            if (item.depth > hidden)
+                return;
+            const whole = hasParts(items, at);
+            hidden = whole && folds[name(item)] ? item.depth : Infinity;
+            shown.push(Object.assign({}, item, {
+                whole
+            }));
+        });
+        return shown;
+    }
+
+    function arrange(what: string, id: string): void {
+        showsUnplanned = true;
+        act({
+            do: what,
+            id
+        });
+    }
+
+    function foldParts(item: var): void {
+        folds = Object.assign({}, folds, {
+            [name(item)]: !folds[name(item)]
+        });
+    }
+
     function fold(group: var): void {
         folds = Object.assign({}, folds, {
             [group.name]: !folded(group)
@@ -143,7 +173,7 @@ Singleton {
     }
 
     function isDue(item: var): bool {
-        return !shownDone(item) && item.type.includes("deadline") && !item.type.startsWith("upcoming");
+        return (item.deadline ?? "") !== "" && item.deadline <= data.date;
     }
 
     function act(action: var): void {

@@ -121,26 +121,20 @@ Item {
                 Layout.fillWidth: true
             }
 
-            Mono {
-                visible: !root.showThemes
-                text: "sort:"
-                color: root.dim
+            Choices {
+                name: "group"
+                options: Agenda.groupings
+                chosen: Agenda.grouping
             }
 
-            Repeater {
-                model: Agenda.sorts
+            Item {
+                implicitWidth: root.ch * 2
+            }
 
-                Link {
-                    required property var modelData
-
-                    visible: !root.showThemes
-                    text: modelData.label.toLowerCase()
-                    color: hovered || modelData.id === Agenda.order ? Colours.palette.m3primary : Colours.palette.m3onSurfaceVariant
-                    onClicked: Agenda.act({
-                        do: "sort",
-                        id: modelData.id
-                    })
-                }
+            Choices {
+                name: "sort"
+                options: Agenda.sorts
+                chosen: Agenda.order
             }
         }
     }
@@ -237,20 +231,20 @@ Item {
                     grouped: true
 
                     Cell {
-                        icon: Agenda.unplannedOpen ? "expand_more" : "chevron_right"
-                        onClicked: Agenda.showsUnplanned = !Agenda.unplannedOpen
+                        icon: Agenda.showsUnplanned ? "expand_more" : "chevron_right"
+                        onClicked: Agenda.showsUnplanned = !Agenda.showsUnplanned
                     }
 
                     Link {
                         Layout.fillWidth: true
                         text: `Not planned for today (${Agenda.unplanned})`
                         color: hovered ? Colours.palette.m3primary : root.dim
-                        onClicked: Agenda.showsUnplanned = !Agenda.unplannedOpen
+                        onClicked: Agenda.showsUnplanned = !Agenda.showsUnplanned
                     }
                 }
 
                 Repeater {
-                    model: Agenda.unplannedOpen ? Agenda.groups : []
+                    model: Agenda.showsUnplanned ? Agenda.groups : []
 
                     ColumnLayout {
                         id: group
@@ -262,16 +256,17 @@ Item {
                         spacing: 0
 
                         Heading {
+                            visible: group.modelData.name !== ""
                             entry: group.modelData
                             folded: group.folded
                         }
 
                         Repeater {
-                            model: group.folded ? [] : group.modelData.items
+                            model: group.folded ? [] : Agenda.unfolded(group.modelData.items)
 
                             Task {
-                                grouped: group.modelData.nested
-                                indent: root.indent * (group.modelData.head ? 2 : 1) + root.indent * modelData.depth
+                                grouped: true
+                                indent: root.indent * modelData.depth
                             }
                         }
                     }
@@ -446,7 +441,7 @@ Item {
                 Repeater {
                     model: offer.modelData.acts
 
-                    Link {
+                    Choice {
                         required property var modelData
 
                         Layout.alignment: Qt.AlignTop
@@ -463,6 +458,34 @@ Item {
             Layout.bottomMargin: Tokens.spacing.small
             implicitHeight: 1
             color: Colours.palette.m3outlineVariant
+        }
+    }
+
+    component Choices: RowLayout {
+        id: choices
+
+        required property string name
+        required property var options
+        required property string chosen
+
+        visible: !root.showThemes && options.length > 0
+        spacing: root.ch
+
+        Mono {
+            text: `${choices.name}:`
+            color: root.dim
+        }
+
+        Repeater {
+            model: choices.options
+
+            Link {
+                required property var modelData
+
+                text: modelData.label.toLowerCase()
+                color: hovered || modelData.id === choices.chosen ? Colours.palette.m3primary : Colours.palette.m3onSurfaceVariant
+                onClicked: Agenda.arrange(choices.name, modelData.id)
+            }
         }
     }
 
@@ -487,6 +510,43 @@ Item {
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
             onClicked: link.clicked()
+        }
+    }
+
+    component Choice: Item {
+        id: choice
+
+        property alias text: label.text
+        readonly property bool hovered: area.containsMouse
+
+        signal clicked
+
+        implicitWidth: label.implicitWidth + root.ch * 2
+        implicitHeight: label.implicitHeight
+
+        Mono {
+            id: label
+
+            anchors.centerIn: parent
+            color: choice.hovered ? Colours.palette.m3primary : Colours.palette.m3onSurfaceVariant
+        }
+
+        Rectangle {
+            anchors.left: label.left
+            anchors.right: label.right
+            anchors.top: label.bottom
+            visible: choice.hovered
+            implicitHeight: 1
+            color: Colours.palette.m3primary
+        }
+
+        MouseArea {
+            id: area
+
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: choice.clicked()
         }
     }
 
@@ -525,11 +585,10 @@ Item {
 
         required property var task
         readonly property bool blocked: (task.blocker ?? "") !== ""
-        readonly property bool due: Agenda.isDue(task)
 
-        enabled: task.todo !== "" && !blocked
-        icon: task.type === "note" ? "notes" : task.todo === "" ? "event" : blocked ? "lock" : Agenda.shownDone(task) ? "check_box" : "check_box_outline_blank"
-        color: hovered && enabled ? Colours.palette.m3primary : !enabled ? root.dim : due ? Colours.palette.m3error : Colours.palette.m3onSurfaceVariant
+        enabled: task.todo !== "" && !blocked && !task.context
+        icon: task.context || task.type === "note" ? "notes" : task.todo === "" ? "event" : blocked ? "lock" : Agenda.shownDone(task) ? "check_box" : "check_box_outline_blank"
+        color: hovered && enabled ? Colours.palette.m3primary : !enabled ? root.dim : Colours.palette.m3onSurfaceVariant
         onClicked: Agenda.tick(task)
     }
 
@@ -547,7 +606,7 @@ Item {
         required property var task
         required property bool hovered
         property bool brief
-        readonly property bool offers: hovered && task.todo !== "" && !Agenda.shownDone(task)
+        readonly property bool offers: hovered && task.todo !== "" && !task.context && !Agenda.shownDone(task)
         readonly property var notes: [
             {
                 text: task.worked === "" ? "" : task.worked === "0:00" ? "worked on" : `worked ${task.worked}`,
@@ -555,11 +614,19 @@ Item {
             },
             {
                 text: brief ? task.extra : "",
-                colour: Agenda.isDue(task) ? Colours.palette.m3error : root.dim
+                colour: root.dim
+            },
+            {
+                text: !brief || task.depth > 0 ? "" : task.loose ? task.label : Agenda.grouping !== "project" && task.project ? task.category : "",
+                colour: root.dim
             },
             {
                 text: task.effort,
                 colour: root.dim
+            },
+            {
+                text: Agenda.shownDone(task) ? "" : task.due ?? "",
+                colour: Agenda.isDue(task) ? Colours.palette.m3error : root.dim
             },
             {
                 text: task.tags.length > 0 ? `:${task.tags.join(":")}:` : "",
@@ -571,14 +638,17 @@ Item {
             }
         ].filter(n => n.text !== "")
 
-        implicitWidth: Math.max(row.implicitWidth, plans.implicitWidth)
-        implicitHeight: plans.implicitHeight
+        Layout.fillHeight: true
+        Layout.rightMargin: -root.ch
+        implicitWidth: Math.max(row.implicitWidth + root.ch, plans.implicitWidth)
 
         Row {
             id: row
 
             anchors.right: parent.right
-            spacing: root.ch
+            anchors.rightMargin: root.ch
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: root.ch * 2
             visible: !side.offers
 
             Repeater {
@@ -597,16 +667,17 @@ Item {
             id: plans
 
             anchors.right: parent.right
-            spacing: root.ch
             visible: side.offers
 
-            Link {
+            Choice {
                 visible: side.task.kind !== "today"
+                height: side.height
                 text: "[today]"
                 onClicked: Agenda.plan(side.task, "today")
             }
 
-            Link {
+            Choice {
+                height: side.height
                 text: "[tomorrow]"
                 onClicked: Agenda.plan(side.task, "tomorrow")
             }
@@ -618,39 +689,14 @@ Item {
 
         required property var entry
         required property bool folded
-        readonly property var head: entry.head
-        readonly property bool done: head !== null && Agenda.shownDone(head)
 
         Layout.topMargin: Tokens.spacing.extraSmall
         grouped: true
-        opacity: done ? 0.6 : 1
-
-        HoverHandler {
-            id: headingHover
-        }
 
         Cell {
-            enabled: heading.entry.items.length > 0
-            icon: !enabled ? "" : heading.folded ? "chevron_right" : "expand_more"
+            icon: heading.folded ? "chevron_right" : "expand_more"
             color: Colours.palette.m3primary
             onClicked: Agenda.fold(heading.entry)
-        }
-
-        Loader {
-            Layout.fillHeight: true
-            active: heading.head !== null
-            visible: active
-            sourceComponent: Check {
-                task: heading.head
-            }
-        }
-
-        Loader {
-            active: heading.head !== null && heading.head.priority !== ""
-            visible: active
-            sourceComponent: Priority {
-                task: heading.head
-            }
         }
 
         Link {
@@ -662,27 +708,15 @@ Item {
             font: root.monoBold
             elide: Text.ElideRight
             onClicked: {
-                const place = heading.head ?? heading.entry.project;
-                if (place)
-                    Agenda.visit(place);
+                if (heading.entry.project)
+                    Agenda.visit(heading.entry.project);
                 else
                     Agenda.fold(heading.entry);
             }
         }
 
-        Loader {
-            active: heading.head !== null
-            visible: active
-            sourceComponent: Side {
-                task: heading.head
-                hovered: headingHover.hovered
-                brief: true
-            }
-        }
-
         Mono {
-            visible: heading.head === null
-            text: `${heading.entry.items.length}`
+            text: `${heading.entry.count}`
             color: root.dim
         }
     }
@@ -750,9 +784,8 @@ Item {
         required property var modelData
         readonly property bool blocked: (modelData.blocker ?? "") !== ""
         readonly property bool done: Agenda.shownDone(modelData)
-        readonly property bool due: Agenda.isDue(modelData)
 
-        category: modelData.loose ? modelData.file_title : modelData.category
+        category: modelData.label
         opacity: done ? 0.5 : 1
 
         HoverHandler {
@@ -763,8 +796,15 @@ Item {
             visible: !entry.grouped
             Layout.preferredWidth: root.ch * 12
             text: entry.modelData.time || entry.modelData.extra
-            color: entry.due ? Colours.palette.m3error : Colours.palette.m3onSurfaceVariant
+            color: Colours.palette.m3onSurfaceVariant
             elide: Text.ElideRight
+        }
+
+        Cell {
+            visible: entry.grouped
+            enabled: entry.modelData.whole ?? false
+            icon: !enabled ? "" : Agenda.folds[Agenda.name(entry.modelData)] ? "chevron_right" : "expand_more"
+            onClicked: Agenda.foldParts(entry.modelData)
         }
 
         Check {
@@ -780,7 +820,7 @@ Item {
             Layout.fillHeight: true
             verticalAlignment: Text.AlignVCenter
             text: entry.blocked ? `${entry.modelData.title}  (blocked by ${entry.modelData.blocker})` : entry.modelData.title
-            color: hovered ? Colours.palette.m3primary : entry.blocked ? root.dim : entry.due ? Colours.palette.m3error : Colours.palette.m3onSurface
+            color: hovered ? Colours.palette.m3primary : entry.blocked || entry.modelData.context ? root.dim : Colours.palette.m3onSurface
             elide: Text.ElideRight
             onClicked: Agenda.visit(entry.modelData)
         }
