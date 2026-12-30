@@ -26,8 +26,6 @@ HEADLESS = "sdk-cli"
 HOLD_FOR_TAG = 30 * 60
 SETTLE_TIME = 90
 COUNTER_IDLE = 3 * 86400
-OPEN_FOR = 2 * 3600
-REPORTS_WITHIN = 300
 SHOWN_AT_ZERO = 20
 SESSION_IDLE = 30 * 86400
 INTERVALS_KEPT = 2 * 3600
@@ -159,7 +157,6 @@ class Usage:
         return {"category": category, "project": category.split("/")[0], "activity": activity} if category else None
 
     def record(self, identity, fixed, name, labels, value):
-        self.session(identity)["reports"] = True
         place = self.place(identity, fixed)
         if place:
             self.add(name, {**labels, **place}, value)
@@ -344,12 +341,6 @@ class Usage:
                 rows.append(line("agent_limit_used_ratio", labels, float(used)))
                 rows.append(line("agent_limit_resets_at_seconds", labels, float(resets)))
                 rows.append(line("agent_limit_read_at_seconds", labels, float(at)))
-            uncounted = sum(
-                now - session["seen"] < OPEN_FOR and now - session["first"] > REPORTS_WITHIN and session["replies"] + bool(session["category"]) > 0
-                for session in self.sessions.values()
-                if not session.get("reports") and not session["claude"]
-            )
-            rows.append(line("agent_sessions_uncounted", [], float(uncounted)))
             rows.append(line("agent_usage_held_samples", [], float(len(self.pending))))
         return "\n".join(rows) + "\n"
 

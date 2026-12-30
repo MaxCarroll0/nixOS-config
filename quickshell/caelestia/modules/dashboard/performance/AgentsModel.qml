@@ -29,7 +29,6 @@ Item {
     property var samples: []
     property var previous: ({})
     property var limits: []
-    property int uncounted: 0
     property real since: 0
     property var calendar: ({})
     property var slots: ({})
@@ -508,16 +507,11 @@ Item {
             used: latest("agent_limit_used_ratio"),
             resets: latest("agent_limit_resets_at_seconds"),
             read: latest("agent_limit_read_at_seconds"),
-            uncounted: [live, "query", {
-                    query: "sum(agent_sessions_uncounted)",
-                    time: now
-                }],
             since: [history, "query", {
                     query: "min(tfirst_over_time(agent:cost_usd:1h[90d]))",
                     time: now
                 }]
         }, results => {
-            root.uncounted = parseInt(results.uncounted?.[0]?.value[1] ?? 0);
             if (results.since)
                 root.since = parseFloat(results.since[0]?.value[1] ?? root.now) - 3600;
             if (!results.used)
@@ -604,7 +598,7 @@ Item {
         onTriggered: root.refresh()
     }
 
-    readonly property var kept: ["measure", "toolTime", "group", "days", "filters", "sortKey", "sortDown", "samples", "previous", "limits", "uncounted", "since", "calendar", "slots", "updatedAt", "piUp"]
+    readonly property var kept: ["measure", "toolTime", "group", "days", "filters", "sortKey", "sortDown", "samples", "previous", "limits", "since", "calendar", "slots", "updatedAt", "piUp"]
 
     Component.onCompleted: {
         const saved = AgentsSnapshot.model;
