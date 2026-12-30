@@ -111,7 +111,8 @@ let
             sed -i 's/^        Weather.reload();/&\n        Agenda.start();/' shell.qml
             sed -i 's/^import qs.components.misc$/&\nimport qs.services/; s/^        onLockedChanged: {$/&\n            Agenda.locked = locked;/' modules/lock/Lock.qml
             grep -q 'Agenda.locked' modules/lock/Lock.qml && grep -q 'Agenda.start' shell.qml
-            sed -i 's/^    WmOverlay {}/&\n    Veil {}/; s/^import qs.modules.wmoverlay/import qs.modules.veil\n&/' shell.qml
+            sed -i 's/^    WmOverlay {}/&\n    Veil {}\n    WindowFill {}/; s/^import qs.modules.wmoverlay/import qs.modules.veil\nimport qs.modules.windowfill\n&/' shell.qml
+            grep -q 'WindowFill {}' shell.qml && grep -q 'import qs.modules.windowfill' shell.qml
             sed -i 's/flickableDirection: Flickable.HorizontalFlick/&\n            interactive: false/' modules/dashboard/Content.qml
             sed -i 's/screenState.launcher || screenState.session ? WlrKeyboardFocus.OnDemand/screenState.launcher || screenState.session || (screenState.dashboard \&\& !Agenda.unasked) ? WlrKeyboardFocus.OnDemand/' modules/drawers/ContentWindow.qml
             sed -i 's/if (!conf.dashboard.showOnHover && s.dashboard/& \&\& !Agenda.unasked/; s/^    HyprlandFocusGrab {$/    Shortcut {\n        sequence: "Escape"\n        enabled: root.screenState.dashboard\n        onActivated: root.screenState.dashboard = false\n    }\n\n&/' modules/drawers/ContentWindow.qml
@@ -154,6 +155,25 @@ let
       if pgrep -x -u "$(id -u)" chromium > /dev/null; then
         ${pkgs.chromium}/bin/chromium --refresh-platform-policy --no-startup-window || true
       fi
+    '';
+  };
+
+  windowFill = pkgs.writeShellApplication {
+    name = "window-fill";
+    runtimeInputs = [
+      pkgs.coreutils
+      pkgs.kitty
+    ];
+    text = ''
+      mode=$1
+      fill=$2
+      if [ "$mode" = lit ]; then lit=t; else lit=nil; fi
+      timeout 1 emacsclient --eval "(when (fboundp 'wm-light-windows) (wm-light-windows $lit))" > /dev/null 2>&1 &
+      for socket in "$XDG_RUNTIME_DIR"/kitty-*; do
+        [ -S "$socket" ] || continue
+        timeout 1 kitten @ --to "unix:$socket" set-colors --all --configured "background=$fill" > /dev/null 2>&1 &
+      done
+      wait
     '';
   };
 
@@ -284,7 +304,10 @@ in
       fi
     '';
 
-    home.packages = [ pkgs.imv ];
+    home.packages = [
+      pkgs.imv
+      windowFill
+    ];
 
     xdg.mimeApps.defaultApplications = lib.genAttrs [
       "image/png"

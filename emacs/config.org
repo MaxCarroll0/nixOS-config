@@ -574,7 +574,8 @@ that was crossed, not whichever was last used. The bridge names the edge entered
 ** Palette
 
 Colours come from the runtime palette written by =theme-set=, so a scheme change needs no
-rebuild. Faces are set from semantic roles rather than named colours.
+rebuild. Faces are set from semantic roles rather than named colours. The shell lights the background
+through =wm-light-windows= while the window manager is in NORMAL.
 
 #+begin_src emacs-lisp
 
@@ -636,6 +637,27 @@ rebuild. Faces are set from semantic roles rather than named colours.
                                  (no-special-glyphs . t)))
 (set-face-attribute 'tooltip nil :family 'unspecified :inherit 'default)
 
+(defvar wm-lit nil
+  "Whether the window manager is in NORMAL.")
+
+(defun wm-paint-fill ()
+  "Fill every frame with the background for the window manager's mode."
+  (let ((fill (wm-role (if wm-lit "surface" "bg"))))
+    (dolist (face '(default fringe scroll-bar))
+      (set-face-attribute face nil :background fill))
+    (dolist (frame (frame-list))
+      (when (frame-parameter frame 'wm-outline)
+        (set-frame-parameter frame 'wm-outline-state nil)))
+    (wm-outline-refresh)
+    (force-mode-line-update t)))
+
+(defun wm-light-windows (lit)
+  "Show whether the window manager is in NORMAL, as LIT says."
+  (setq wm-lit lit)
+  (when wm-theme-roles
+    (wm-paint-fill)
+    t))
+
 (defun wm-theme-reload (&optional path)
   "Load the palette at PATH and restyle faces from its roles."
   (interactive)
@@ -645,8 +667,7 @@ rebuild. Faces are set from semantic roles rather than named colours.
             (with-temp-buffer
               (insert-file-contents file)
               (json-parse-buffer :object-type 'alist :false-object nil)))
-      (set-face-attribute 'default nil
-                          :background (wm-role "bg") :foreground (wm-role "fg"))
+      (set-face-attribute 'default nil :foreground (wm-role "fg"))
       (set-face-attribute 'region nil
                           :background (wm-role "sel-bg") :foreground (wm-role "sel-fg"))
       (set-face-attribute 'mode-line nil
@@ -661,12 +682,10 @@ rebuild. Faces are set from semantic roles rather than named colours.
       (set-face-attribute 'wm-mode-line-saved nil :foreground (wm-role "fg-faint"))
       (set-face-attribute 'wm-mode-line-edited nil :foreground (wm-role "error"))
       (set-face-attribute 'wm-mode-line-locked nil :foreground (wm-role "info"))
-      (set-face-attribute 'fringe nil :background (wm-role "bg"))
-      (set-face-attribute 'scroll-bar nil
-                          :background (wm-role "bg") :foreground (wm-role "overlay"))
+      (set-face-attribute 'scroll-bar nil :foreground (wm-role "overlay"))
       (set-face-attribute 'cursor nil :background (wm-role "accent"))
       (wm-theme-popups)
-      (wm-outline-refresh)
+      (wm-paint-fill)
       t)))
 
 #+end_src
@@ -834,6 +853,8 @@ stays legible on both shades.
                   (face-background 'default frame t)
                 (wm-role "border-inactive"))))
     (set-face-attribute 'internal-border frame :background seam)
+    (when (frame-parameter frame 'liana)
+      (set-face-attribute 'header-line frame :background seam))
     (dolist (face '(window-divider window-divider-first-pixel window-divider-last-pixel))
       (set-face-attribute face frame :foreground seam))))
 

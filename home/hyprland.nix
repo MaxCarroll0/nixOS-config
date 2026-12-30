@@ -328,7 +328,13 @@ in
   ];
 
   config = {
-    programs.kitty.enable = true;
+    programs.kitty = {
+      enable = true;
+      settings = {
+        allow_remote_control = "socket-only";
+        listen_on = "unix:\${XDG_RUNTIME_DIR}/kitty-{kitty_pid}";
+      };
+    };
 
     xdg.configFile."hypr/wm".source = ./hypr/wm;
 

@@ -17,9 +17,9 @@ both are generated from the same attrset in `home/hyprland.nix`:
 - **Chords, from anywhere:** flat `SUPER` chords for the hot path, plus `SUPER` + a letter for
   each prefix map. These work in apps and in NORMAL alike.
 - **NORMAL state, like meow normal:** Caps Lock (or `s-ESC`) enters a sticky `normal` submap.
-  The bar always shows the mode (`I` or `N`), and NORMAL lightens the shell frame and thickens
-  window borders. Caps Lock on a focused Emacs goes to meow's NORMAL state first;
-  a second press in a row enters the desktop's. Going fullscreen leaves NORMAL, and
+  The bar always shows the mode (`I` or `N`), and NORMAL lights the shell frame and the background of Emacs and kitty, and thickens
+  window borders. Caps Lock on a focused Emacs goes to meow's NORMAL state,
+  and from there to the desktop's. Going fullscreen leaves NORMAL, and
   Caps `F` toggles it back. Inside it, every plain
   `SUPER`/`SUPER SHIFT` chord also works with `SUPER` dropped (`h`, `H`, `1`, `q` ...), the
   prefix maps open on their bare letter (`w s g m p`), and `SPC` opens the **keypad**: a leader
