@@ -152,7 +152,7 @@ let
         (target {
           expr = "topk_avg(6, ${
             named by fallback (scaled unit (sum by (starting "$__interval" record matchers)))
-          } default 0, \"${by}=other\")";
+          } default 0, \"${by}=other\") and on() (time() + step() <= now())";
           legend = "{{${by}}}";
           interval = "1h";
         })
