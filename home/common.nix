@@ -257,6 +257,7 @@ let
 in
 {
   imports = [
+    ./mpv.nix
     ./base.nix
     ./claude.nix
     ./agent-usage.nix
@@ -350,15 +351,6 @@ in
     text = ''
       [Wallet]
       Enabled=false
-    '';
-  };
-
-  xdg.configFile."mpv/mpv.conf" = {
-    force = true;
-    text = ''
-      fullscreen=yes
-      screenshot-format=png
-      screenshot-png-compression=7
     '';
   };
 
