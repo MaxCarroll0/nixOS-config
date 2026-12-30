@@ -4,6 +4,7 @@
 (require 'liana-agenda)
 (require 'liana-part)
 (require 'liana-panel)
+(require 'liana-shape)
 (require 'liana-skill)
 (require 'liana-stubs)
 (require 'liana-sync)
@@ -14,8 +15,8 @@
     ("resurface" "Resurface" liana-resurface)
     ("related" "Related" liana-related)
     ("replan" "Replan the day" liana-replan liana-replan-chat)
-    ("breakdown" "Break down" liana-break-down liana-break-down)
-    ("cluster" "Cluster" liana-cluster))
+    ("breakdown" "Break down" liana-shape-break-down)
+    ("cluster" "Cluster" liana-shape-cluster))
   "Agenda buttons as (ID LABEL COMMAND OPENS-CLAUDE).")
 
 (defvar liana-shell--greeted 0

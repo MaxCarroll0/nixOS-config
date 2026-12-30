@@ -32,11 +32,9 @@
 (liana-define-stubs 5
   (liana-explore-ranked "combined ranking")
   (liana-unusual-links "finding unusual links")
-  (liana-cluster "clustering notes")
   (liana-elaborate "elaborating a note")
   (liana-infer "inferring tags and links")
   (liana-maintain "note maintenance")
-  (liana-split-note "splitting a note")
   (liana-summarise "summarising notes"))
 
 (liana-define-stubs 6

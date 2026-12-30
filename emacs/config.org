@@ -11018,7 +11018,8 @@ The code lives in =emacs/liana=; this section holds its settings and the =C-c C-
 | Fit today into the time left     | =liana-fit-day=             |
 | Old notes, related notes         | =liana-old-notes=           |
 | Evening review with Claude       | =liana-evening-review=      |
-| Split or plan a task with Claude | =liana-break-down=          |
+| Break down the note or task      | =liana-break-down=          |
+| Gather its cluster               | =liana-cluster=             |
 | Brainstorm with Claude           | =liana-brainstorm=          |
 | Text from a skill into this note | =liana-insert-skill=        |
 | Sync now, combine conflicts      | =liana-sync=                |
@@ -11287,6 +11288,7 @@ Citations run on the built-in =org-cite= with =citar= for completion; =citar-vul
     ("i" "add to an index"       liana-index-add)
     ("B" "backlinks"             liana-backlinks)
     ("Z" "related notes"         liana-related-notes)
+    ("U" "its cluster"           liana-cluster)
     ("m" "embed a note"          liana-embed)
     ("M" "show or hide embeds"   liana-toggle-embeds)]
    ["This note: sort"
@@ -11296,6 +11298,7 @@ Citations run on the built-in =org-cite= with =citar= for completion; =citar-vul
     ("k" "move to the task list" liana-route-to-task)
     ("u" "task state, blocked by" liana-todo)
     ("N" "note from this line"   liana-new-from-scratch)
+    ("v" "break it down"         liana-break-down)
     ("w" "word count"            liana-word-count-mode)
     ("H" "show or hide properties" org-tidy-toggle)]
    ["This note: add"
@@ -11304,7 +11307,6 @@ Citations run on the built-in =org-cite= with =citar= for completion; =citar-vul
     ("h" "highlight"             org-remark-mark)]
    ["Claude"
     ("C" "brainstorm"            liana-brainstorm)
-    ("v" "break down a task"     liana-break-down)
     ("T" "text from a skill"     liana-insert-skill)]])
 
 (keymap-global-set "C-c C-n" #'liana-menu)

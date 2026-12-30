@@ -8,10 +8,10 @@
 (require 'liana-skill)
 
 (cl-defstruct liana-panel
-  id title empty acts items skill input named run asked project (day (liana-day)))
+  id title empty acts items skill input named run asked project idea-acts note-acts (day (liana-day)))
 
 (cl-defstruct liana-offer
-  ref text reason claude acts task note new effort theme project)
+  ref text reason claude acts task note new effort theme project piece)
 
 (defvar liana-panel-shown nil
   "The `liana-panel' on show, if any.")
@@ -313,6 +313,18 @@
 
 (defun liana-panel--answer (panel item)
   "Add ITEM, a suggestion from Claude, to PANEL."
+  (if-let* ((piece (liana-panel--text item :piece))) (liana-panel--name-piece panel piece item)
+   (liana-panel--answer-new panel item)))
+
+(defun liana-panel--name-piece (panel ref item)
+  "Give the piece REF of PANEL the title Claude found for it in ITEM."
+  (when-let* ((offer (seq-find (lambda (offer) (and (liana-offer-piece offer) (equal ref (liana-offer-ref offer)))) (liana-panel-items panel)))
+              (text (liana-panel--text item :text)))
+    (setf (liana-offer-text offer) text (liana-offer-claude offer) t)
+    (liana-panel--changed)))
+
+(defun liana-panel--answer-new (panel item)
+  "Add ITEM, a task, note or idea from Claude, to PANEL."
   (let* ((named (cdr (assoc (or (liana-panel--text item :task) (liana-panel--text item :note) "")
                             (liana-panel-named panel))))
          (task (and (not (vulpea-note-p named)) named))
@@ -327,7 +339,8 @@
                      :reason (liana-panel--spell-out panel (or (liana-panel--text item :reason) "")) :claude t :task task :note note
                      :new idea :effort (liana-panel--text item :effort)
                      :theme (liana-panel--text item :theme) :project (or (liana-panel--text item :project) (and idea (liana-panel-project panel)))
-                     :acts (cond (note '(("open" "open") ("reject" "no")))
+                     :acts (cond (note (or (liana-panel-note-acts panel) '(("open" "open") ("reject" "no"))))
+                                 ((and idea (liana-panel-idea-acts panel)))
                                  ((equal "suggest" (liana-panel-id panel)) liana-panel-task-acts)
                                  (task '(("open" "open")))
                                  (t '(("today" "today") ("reject" "no"))))))
@@ -424,6 +437,9 @@ Return what to say, or \"focus:BUFFER\" to go to an Emacs window."
           ("later" (liana-decide "later" (liana-panel--key offer) title) (liana-panel--drop offer) "")
           ("reject" (liana-decide "reject" (liana-panel--key offer) title) (liana-panel--drop offer) "")
           ("open" (concat "focus:" (liana-panel--open offer)))
+          ((let (and do (pred functionp))
+             (nth 2 (assoc act (if offer (liana-offer-acts offer) (liana-panel-acts panel)))))
+           (funcall do offer))
           (_ (user-error "Unknown action: %s" act)))
       (liana-panel--changed))))
 
@@ -473,10 +489,11 @@ Return what to say, or \"focus:BUFFER\" to go to an Emacs window."
           (list :annotation-function
                 (lambda (text) (concat "  " (liana-offer-reason (cdr (assoc text offers)))))))
          (offer (cdr (assoc (completing-read (concat (liana-panel-title panel) " ") offers nil t) offers)))
-         (acts (append (mapcar #'reverse (liana-offer-acts offer))
+         (acts (append (mapcar (lambda (act) (list (nth 1 act) (nth 0 act))) (liana-offer-acts offer))
+                       (mapcar (lambda (act) (list (nth 1 act) (nth 0 act) t)) (seq-filter (lambda (act) (nth 2 act)) (liana-panel-acts panel)))
                        (and (liana-offer-task offer) '(("open" "open")))))
-         (act (cadr (assoc (completing-read "do: " acts nil t) acts))))
-    (liana-panel-act act (liana-offer-ref offer))))
+         (act (cdr (assoc (completing-read "do: " acts nil t) acts))))
+    (liana-panel-act (car act) (unless (cadr act) (liana-offer-ref offer)))))
 
 (provide 'liana-panel)
 ;;; liana-panel.el ends here
