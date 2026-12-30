@@ -171,7 +171,7 @@ Item {
         Caption {
             objectName: "uncounted"
             visible: agents.uncounted > 0
-            text: `${agents.uncounted} open ${agents.uncounted === 1 ? "session is" : "sessions are"} not counted until restarted.`
+            text: `${agents.uncounted} ${agents.uncounted === 1 ? "agent" : "agents"} started before tracking, not counted until respawned.`
         }
 
         RowLayout {
