@@ -418,12 +418,10 @@ Item {
                     Layout.fillWidth: true
                     spacing: 0
 
-                    Link {
-                        Layout.fillWidth: true
+                    Title {
                         text: offer.modelData.text
                         color: hovered && offer.modelData.opens ? Colours.palette.m3primary : Colours.palette.m3onSurface
-                        elide: Text.ElideRight
-                        onClicked: {
+                        onOpened: {
                             if (offer.modelData.opens)
                                 offers.act("open", offer.modelData.ref);
                         }
@@ -497,8 +495,9 @@ Item {
         id: link
 
         readonly property bool hovered: area.containsMouse
+        property alias cursorShape: area.cursorShape
 
-        signal clicked
+        signal clicked(control: bool)
 
         color: hovered ? Colours.palette.m3primary : Colours.palette.m3onSurfaceVariant
 
@@ -509,7 +508,26 @@ Item {
             anchors.margins: -3
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
-            onClicked: link.clicked()
+            onClicked: event => link.clicked((event.modifiers & Qt.ControlModifier) !== 0)
+        }
+    }
+
+    component Title: Link {
+        id: title
+
+        property bool foldable
+
+        signal toggled
+        signal opened
+
+        Layout.fillWidth: true
+        elide: Text.ElideRight
+        cursorShape: foldable ? Qt.PointingHandCursor : Qt.ArrowCursor
+        onClicked: control => {
+            if (control)
+                title.opened();
+            else if (foldable)
+                title.toggled();
         }
     }
 
@@ -699,19 +717,17 @@ Item {
             onClicked: Agenda.fold(heading.entry)
         }
 
-        Link {
-            Layout.fillWidth: true
+        Title {
             Layout.fillHeight: true
             verticalAlignment: Text.AlignVCenter
             text: heading.entry.name
             color: Colours.palette.m3primary
             font: root.monoBold
-            elide: Text.ElideRight
-            onClicked: {
+            foldable: true
+            onToggled: Agenda.fold(heading.entry)
+            onOpened: {
                 if (heading.entry.project)
                     Agenda.visit(heading.entry.project);
-                else
-                    Agenda.fold(heading.entry);
             }
         }
 
@@ -815,14 +831,14 @@ Item {
             task: entry.modelData
         }
 
-        Link {
-            Layout.fillWidth: true
+        Title {
             Layout.fillHeight: true
             verticalAlignment: Text.AlignVCenter
             text: entry.blocked ? `${entry.modelData.title}  (blocked by ${entry.modelData.blocker})` : entry.modelData.title
             color: hovered ? Colours.palette.m3primary : entry.blocked || entry.modelData.context ? root.dim : Colours.palette.m3onSurface
-            elide: Text.ElideRight
-            onClicked: Agenda.visit(entry.modelData)
+            foldable: entry.modelData.whole ?? false
+            onToggled: Agenda.foldParts(entry.modelData)
+            onOpened: Agenda.visit(entry.modelData)
         }
 
         Side {
