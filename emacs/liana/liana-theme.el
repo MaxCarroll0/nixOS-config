@@ -108,6 +108,8 @@
         (push (liana-day (org-time-string-to-time (match-string-no-properties 1))) finished)))
     (when (or known marked finished)
       (list :title (org-link-display-format (org-get-heading t t t t))
+            :id (org-id-get)
+            :project (plist-get (liana-agenda--project-place) :id)
             :tags (liana-part-tags)
             :known known
             :only (seq-remove (lambda (day) (assoc day known))
@@ -160,7 +162,7 @@ Without clocked time, its estimate is shared over the days it was marked."
       (cdr liana-theme--practice))))
 
 (defun liana-theme-work ()
-  "All recorded work, as entries with :day, :minutes, :theme and :title."
+  "All recorded work, as entries with :day, :minutes, :theme, :title, :id and :project."
   (liana-theme-offer)
   (liana-part-remembering (liana-theme--read-work)))
 
@@ -170,9 +172,11 @@ Without clocked time, its estimate is shared over the days it was marked."
       (dolist (task (liana-theme--tasks-in file))
         (let ((theme (liana-theme-of (plist-get task :tags))))
           (pcase-dolist (`(,day . ,minutes) (liana-theme--worked task))
-            (push (list :day day :minutes minutes :theme theme :title (plist-get task :title)) work)))))
+            (push (list :day day :minutes minutes :theme theme :title (plist-get task :title)
+                        :id (or (plist-get task :id) "") :project (or (plist-get task :project) "")) work)))))
     (pcase-dolist (`(,day . ,minutes) (and (assoc liana-practice-theme liana-theme--known) (liana-theme--practice)))
-      (push (list :day day :minutes minutes :theme liana-practice-theme :title "Interview practice")
+      (push (list :day day :minutes minutes :theme liana-practice-theme :title "Interview practice"
+                  :id "" :project "")
             work))
     work))
 

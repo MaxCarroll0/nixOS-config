@@ -124,41 +124,53 @@
 
 ;;; Projects
 
+(defun liana-part-tagged-p (note tag)
+  "Whether NOTE has TAG itself, not from what it is written in."
+  (and (member tag (vulpea-note-tags note))
+       (or (zerop (vulpea-note-level note))
+           (liana-part--once (list 'tagged tag (vulpea-note-id note))
+             (save-current-buffer
+               (save-excursion
+                 (org-with-wide-buffer
+                  (and (liana-part-go (vulpea-note-id note)) (member tag (org-get-tags nil t)) t))))))))
+
+(defun liana-part-goal-p (note) (liana-part-tagged-p note "goal"))
+
+(defun liana-part-finished-p (note)
+  "Whether NOTE, a project or goal, is one I have finished."
+  (or (liana-part-tagged-p note "finished")
+      (member (vulpea-note-todo note) '("DONE" "CANCELLED"))))
+
 (defun liana-part--project-p (note)
-  "Whether NOTE is a project: an index, or a note with the tag itself, not from what it is written in."
-  (or (equal "index" (liana-class-of note))
-      (and (member "project" (vulpea-note-tags note))
-           (or (zerop (vulpea-note-level note))
-               (liana-part--once (list 'project (vulpea-note-id note))
-                 (save-current-buffer
-                   (save-excursion
-                     (org-with-wide-buffer
-                      (and (liana-part-go (vulpea-note-id note)) (member "project" (org-get-tags nil t)) t)))))))))
+  "Whether NOTE is a project: an index, or tagged as a project or a goal."
+  (or (equal "index" (liana-class-of note)) (liana-part-tagged-p note "project") (liana-part-goal-p note)))
 
 (defun liana-part--projects ()
-  "Project notes, those tagged so before other indexes."
+  "Project notes, those tagged so before other indexes, and goals last."
   (liana-part--once 'projects
-    (seq-filter #'liana-part--project-p
-                (seq-uniq (append (vulpea-db-query-by-tags-some '("project"))
-                                  (vulpea-db-query-by-property "CLASS" "index"))
-                          (lambda (a b) (equal (vulpea-note-id a) (vulpea-note-id b)))))))
+    (let ((notes (seq-filter #'liana-part--project-p
+                             (seq-uniq (append (vulpea-db-query-by-tags-some '("project" "goal"))
+                                               (vulpea-db-query-by-property "CLASS" "index"))
+                                       (lambda (a b) (equal (vulpea-note-id a) (vulpea-note-id b)))))))
+      (append (seq-remove #'liana-part-goal-p notes) (seq-filter #'liana-part-goal-p notes)))))
 
-(defun liana-part--linked-project (id)
-  "The project that the note with ID links to, or that links to it."
+(defun liana-part--linked-projects (id)
+  "The projects that the note with ID links to, or that link to it."
   (when id
     (let ((to (when-let* ((note (liana-part-note id)))
                 (mapcar (lambda (link) (plist-get link :dest)) (vulpea-note-links note)))))
-      (seq-find (lambda (project)
-                  (or (member (vulpea-note-id project) to)
-                      (seq-some (lambda (link) (equal id (plist-get link :dest))) (vulpea-note-links project))))
-                (liana-part--projects)))))
+      (seq-filter (lambda (project)
+                    (or (member (vulpea-note-id project) to)
+                        (seq-some (lambda (link) (equal id (plist-get link :dest))) (vulpea-note-links project))))
+                  (liana-part--projects)))))
 
 (defun liana-part-project (above)
-  "The project of the entry at point, which is part of the notes ABOVE."
-  (or (liana-part--linked-project (org-id-get))
-      (seq-some (lambda (note)
-                  (if (liana-part--project-p note) note (liana-part--linked-project (vulpea-note-id note))))
-                above)))
+  "The project of the entry at point, which is part of the notes ABOVE, or else its goal."
+  (let ((found (append (liana-part--linked-projects (org-id-get))
+                       (seq-mapcat (lambda (note)
+                                     (if (liana-part--project-p note) (list note) (liana-part--linked-projects (vulpea-note-id note))))
+                                   above))))
+    (or (seq-find (lambda (project) (not (liana-part-goal-p project))) found) (car found))))
 
 (defun liana-part-project-of (note)
   "The project that NOTE is, or belongs to."

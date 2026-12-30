@@ -9,7 +9,8 @@
 (declare-function meow-insert "meow-command")
 
 (defconst liana-metadata-special
-  '(("a project" . "project") ("a goal" . "goal") ("for someday" . "someday"))
+  '(("a project" . "project") ("a goal" . "goal") ("a milestone" . "milestone")
+    ("finished" . "finished") ("for someday" . "someday"))
   "Tags that mean something to Liana, as (CHOICE . TAG).")
 
 ;;; The note at point
@@ -65,13 +66,26 @@
   "Make the note at point part of PROJECT, a note, in place of another, or no longer if it is."
   (save-excursion
     (liana-metadata--start)
-    (let* ((links (liana-metadata--links)) (projects (liana-part--projects))
+    (let* ((links (liana-metadata--links)) (projects (seq-remove #'liana-part-goal-p (liana-part--projects)))
            (others (seq-remove (lambda (link) (seq-some (lambda (each) (liana-metadata--link-to-p link each)) (cons project projects)))
                                links)))
       (when (equal (vulpea-note-id project) (org-entry-get (point) "ID")) (user-error "A project is not part of itself"))
       (liana-metadata--put-links
        (if (seq-some (lambda (link) (liana-metadata--link-to-p link project)) links) others
          (append others (list (liana-link-string "partof" project))))))))
+
+(defun liana-metadata--goal-link-p (link goal)
+  (string-match-p (format "\\[\\[[a-z]+:%s\\]" (regexp-quote (vulpea-note-id goal))) link))
+
+(defun liana-metadata-put-goal (goal)
+  "Link the note at point with GOAL, a note it serves, or no longer if it is."
+  (save-excursion
+    (liana-metadata--start)
+    (when (equal (vulpea-note-id goal) (org-entry-get (point) "ID")) (user-error "A goal does not serve itself"))
+    (let* ((links (liana-metadata--links))
+           (others (seq-remove (lambda (link) (liana-metadata--goal-link-p link goal)) links)))
+      (liana-metadata--put-links
+       (if (length= others (length links)) (append links (list (liana-link-string "id" goal))) others)))))
 
 ;;; The prompt
 
@@ -82,18 +96,22 @@
   (let* ((tags (liana-metadata-tags))
          (links (save-excursion (liana-metadata--start) (liana-metadata--links)))
          (themes (liana-themes))
+         (projects (liana-part--projects))
+         (goals (seq-filter #'liana-part-goal-p projects))
          (known (append (mapcar #'cdr liana-metadata-special) (mapcar #'car themes) liana-tagged-classes)))
     (cl-flet ((tag (group name tag)
                 (make-liana-metadata-choice :name name :group group :note (format ":%s:" tag) :set (and (member tag tags) t)
-                                            :function #'liana-metadata--toggle-tag :argument tag)))
+                                            :function #'liana-metadata--toggle-tag :argument tag))
+              (link (group note linked-p function)
+                (let ((set (and (seq-some (lambda (link) (funcall linked-p link note)) links) t)))
+                  (and (or set (not (liana-part-finished-p note)))
+                       (make-liana-metadata-choice :name (vulpea-note-title note) :group group :note (liana-class-of note)
+                                                   :set set :function function :argument note)))))
       (liana-metadata--distinct
        (append (mapcar (lambda (special) (tag "This note is" (car special) (cdr special))) liana-metadata-special)
-               (mapcar (lambda (project)
-                         (make-liana-metadata-choice
-                          :name (vulpea-note-title project) :group "Project" :note (liana-class-of project)
-                          :set (and (seq-some (lambda (link) (liana-metadata--link-to-p link project)) links) t)
-                          :function #'liana-metadata-put-project :argument project))
-                       (liana-part--projects))
+               (delq nil (mapcar (lambda (project) (link "Project" project #'liana-metadata--link-to-p #'liana-metadata-put-project))
+                                 (seq-difference projects goals)))
+               (delq nil (mapcar (lambda (goal) (link "Goal" goal #'liana-metadata--goal-link-p #'liana-metadata-put-goal)) goals))
                (mapcar (lambda (theme) (tag "Theme" (cdr theme) (car theme))) themes)
                (mapcar (lambda (tag) (tag "Tag" tag tag)) (seq-difference tags known)))))))
 

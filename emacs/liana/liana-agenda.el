@@ -368,17 +368,18 @@ A note without a value of its own has the first one among its parts."
                entries))))
     entries))
 
-(defun liana-agenda-items ()
-  "The daily agenda: today, the rest of their projects, then everything else."
+(defun liana-agenda-items (&optional later)
+  "The daily agenda: today, the rest of their projects, then everything else.
+With LATER, also what is scheduled for a later day."
   (liana-theme-offer)
-  (liana-part-remembering (liana-agenda--read)))
+  (liana-part-remembering (liana-agenda--read later)))
 
-(defun liana-agenda--read ()
+(defun liana-agenda--read (later)
   (let* ((files (liana-agenda-files))
          (today (calendar-gregorian-from-absolute (org-today)))
          (org-agenda-buffer nil)
          (org-select-this-todo-keyword nil)
-         (org-agenda-todo-ignore-scheduled 'future)
+         (org-agenda-todo-ignore-scheduled (if later nil 'future))
          (org-agenda-tags-todo-honor-ignore-options t)
          (org-agenda-show-log t)
          (org-agenda-show-log-scoped t)

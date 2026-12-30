@@ -13,6 +13,7 @@
 (require 'liana-plan)
 (require 'liana-skill)
 (require 'liana-panel)
+(require 'liana-goal)
 (require 'liana-shape)
 (require 'liana-insert)
 (require 'liana-shell)
