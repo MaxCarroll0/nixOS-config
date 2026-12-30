@@ -6,9 +6,31 @@ usage: liana-notes words TEXT       notes containing TEXT
        liana-notes links ID         notes linked to or from ID
        liana-notes add [--from SOURCE] fleeting|task TITLE [- < BODY]
        liana-notes edit ID OLD < NEW     put NEW in place of OLD in a note, or at its end if OLD is ""
+       liana-notes suggestions [DAYS]    what sessions suggested, and what I took of it
 Notes are listed as ID, class, title and file, separated by tabs.
 TEXT
   exit 2
+}
+
+log=${XDG_STATE_HOME:-$HOME/.local/state}/liana/suggestions.jsonl
+
+remember() {
+  mkdir -p "${log%/*}"
+  jq -c --arg session "$1" --arg directory "${2/#$HOME/\~}" \
+    '{time: (now | floor), session: $session, directory: $directory} + .' >>"$log"
+}
+
+taken() {
+  [ -n "${CLAUDE_CODE_SESSION_ID:-}" ] || return 0
+  jq -Rn --arg kind "$1" 'input | split("\t") | {taken: {do: $kind, id: .[0], class: .[1], title: .[2]}}' |
+    remember "$CLAUDE_CODE_SESSION_ID" "$PWD"
+}
+
+save() {
+  local line
+  line=$(ask)
+  printf '%s\n' "$line"
+  taken "$1" <<<"$line" || true
 }
 
 ask() {
@@ -27,7 +49,7 @@ words | meaning | links)
   ;;
 edit)
   [ $# -eq 3 ] || usage
-  jq -cn --arg id "$2" --arg old "$3" --arg new "$(cat)" '{do: "edit", id: $id, old: $old, new: $new}' | ask
+  jq -cn --arg id "$2" --arg old "$3" --arg new "$(cat)" '{do: "edit", id: $id, old: $old, new: $new}' | save edit
   ;;
 add)
   shift
@@ -45,7 +67,23 @@ add)
   esac
   jq -cn --arg class "$1" --arg title "$2" --arg body "$body" --arg from "$from" \
     --arg directory "${PWD/#$HOME/\~}" \
-    '{do: "add", class: $class, title: $title, body: $body, from: $from, directory: $directory}' | ask
+    '{do: "add", class: $class, title: $title, body: $body, from: $from, directory: $directory}' | save add
+  ;;
+offered)
+  input=$(cat)
+  offered=$(jq -c '(.last_assistant_message // "") | split("\n")
+    | (map(test("^[#* ]*Suggested notes[*: ]*$")) | rindex(true)) as $start
+    | if $start == null then [] else .[$start + 1:] | map(select(test("^[-*] ")) | .[2:]) end' <<<"$input")
+  [ "$offered" = "[]" ] ||
+    jq -n --argjson offered "$offered" '{offered: $offered}' |
+    remember "$(jq -r .session_id <<<"$input")" "$(jq -r .cwd <<<"$input")"
+  ;;
+suggestions)
+  [ -e "$log" ] || exit 0
+  jq -rs --argjson days "${2:-30}" 'map(select(.time > now - $days * 86400)) | group_by(.session) | sort_by(.[0].time)[]
+    | "\(.[0].time | strflocaltime("%Y-%m-%d")) \(.[0].directory)",
+      (map(.offered // empty | .[]) | reduce .[] as $line ([]; if index($line) then . else . + [$line] end) | .[] | "  suggested: \(.)"),
+      (map(.taken // empty) | if . == [] then "  took nothing" else .[] | "  took: \(.do) \(.class) \(.title) [\(.id)]" end)' "$log"
   ;;
 *) usage ;;
 esac

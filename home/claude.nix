@@ -100,6 +100,11 @@ in
       | place("PostToolUse"; { matcher: "Edit|Write|MultiEdit|NotebookEdit", hooks: run("post-tool"; 5) })
     ' "$_settings" > "$_settings.tmp" && mv "$_settings.tmp" "$_settings"
 
+    ${pkgs.jq}/bin/jq --arg command "${config.home.profileDirectory}/bin/liana-notes offered" '
+      .hooks.Stop = ([.hooks.Stop[]? | select(any(.hooks[]?; .command == $command) | not)]
+        + [{ hooks: [{ type: "command", command: $command, timeout: 5 }] }])
+    ' "$_settings" > "$_settings.tmp" && mv "$_settings.tmp" "$_settings"
+
     _claude_json="$HOME/.claude.json"
     if [ -f "$_claude_json" ] && [ "$(${pkgs.jq}/bin/jq -r '.mcpServers.emacs.command // empty' "$_claude_json")" != ${claudeEmacs} ]; then
       run ${claude-code}/bin/claude mcp remove -s user emacs >/dev/null 2>&1 || true
