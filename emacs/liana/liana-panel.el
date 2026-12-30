@@ -6,6 +6,7 @@
 (require 'liana-explore)
 (require 'liana-goal)
 (require 'liana-plan)
+(require 'liana-longer)
 (require 'liana-skill)
 
 (cl-defstruct liana-panel
@@ -222,16 +223,6 @@
                         entries)
                        "\n")))
 
-(defun liana-panel--misc (day)
-  "My remarks in the plan note of DAY."
-  (let ((file (liana-plan-file day)))
-    (if (not (file-exists-p file)) ""
-      (with-temp-buffer
-        (insert-file-contents file)
-        (if (re-search-forward "^\\* Misc *\n" nil t)
-            (string-trim (buffer-substring (point) (point-max)))
-          "")))))
-
 (defun liana-panel--plan-context (panel items candidates)
   "Describe ITEMS and CANDIDATES, naming each task in PANEL."
   (let* ((planned (seq-filter (lambda (item) (and (liana-plan--open-p item) (liana-plan--planned-p item))) items))
@@ -262,10 +253,11 @@
                                      (org-duration-from-minutes
                                       (alist-get (car theme) (liana-theme-totals work) 0 nil #'equal) 'h:mm)))
                            liana-theme--known "\n"))
+       (if-let* ((name (liana-period-plan-on))) (section (concat "My plan for " (liana-period-title name)) (liana-longer-summary (liana-theme-work))) "")
        (section "Suggestions I rejected lately"
                 (mapconcat (lambda (decision) (concat "- " (plist-get decision :title))) rejected "\n"))
-       (section "My remarks today" (liana-panel--misc (liana-day)))
-       (section (concat "My remarks in the last plan, " since) (liana-panel--misc since))))))
+       (section "My remarks today" (liana-longer-misc (liana-day)))
+       (section (concat "My remarks in the last plan, " since) (liana-longer-misc since))))))
 
 (defcustom liana-panel-evidence "~/.claude/skills/evening-review/day.sh"
   "Script that prints what I did on a day."

@@ -84,8 +84,9 @@
                       (if (string-empty-p last) 30 (min 30 (- (liana-days-until last)))))))
             liana-theme--known)))
 
-(defun liana-plan--score (item decisions work idle)
-  "Score ITEM for today as (SCORE . REASONS), or nil when it was put off."
+(defun liana-plan--score (item decisions work idle &optional plan)
+  "Score ITEM for today as (SCORE . REASONS), or nil when it was put off.
+PLAN is the context of the plan for this week or month, if there is one."
   (let ((disfavour (liana-plan-disfavour (liana-plan-key item) decisions))
         (score (org-get-priority (if (string-empty-p (plist-get item :priority)) ""
                                    (format "[#%s] " (plist-get item :priority)))))
@@ -101,6 +102,16 @@
                                              (<= -3 (liana-days-until (plist-get entry :day)))))
                         work)
           (add 600 "started this week"))
+        (when plan
+          (pcase (liana-period-place item plan)
+            ('now (add 1500 (format "planned for %s" (liana-period-title (plist-get plan :now)))))
+            ('pool (add 800 (format "in the plan for %s" (liana-period-title (plist-get plan :name)))))))
+        (pcase-let ((`(,_ ,wanted ,had ,_) (assoc (plist-get item :theme) (plist-get plan :shares))))
+          (when wanted
+            (let ((behind (- wanted (or had 0))))
+              (when (> behind 0.05)
+                (add (round (* 1500 behind))
+                     (and had (format "%s is behind" (cdr (assoc (plist-get item :theme) liana-theme--known)))))))))
         (let ((days (alist-get (plist-get item :theme) idle 0 nil #'equal))
               (theme (cdr (assoc (plist-get item :theme) liana-theme--known))))
           (when (> days 3)
@@ -115,14 +126,16 @@
          (items (or items (liana-agenda-items)))
          (work (seq-filter (lambda (entry) (< (- (liana-days-until (plist-get entry :day))) 30))
                            (liana-theme-work)))
-         (idle (liana-plan--idle-days work)))
+         (plan (liana-part-remembering (liana-period-context work)))
+         (idle (seq-remove (lambda (theme) (assoc (car theme) (plist-get plan :shares))) (liana-plan--idle-days work))))
     (sort (delq nil
                 (mapcar (lambda (item)
                           (when (and (liana-plan--open-p item) (not (liana-plan--planned-p item))
                                      (not (eq t (plist-get item :loose)))
                                      (= (plist-get item :parts) (plist-get item :finished))
-                                     (not (equal "someday" (plist-get item :kind))))
-                            (when-let* ((scored (liana-plan--score item decisions work idle)))
+                                     (or (not (equal "someday" (plist-get item :kind)))
+                                         (and plan (memq (liana-period-place item plan) '(now pool)))))
+                            (when-let* ((scored (liana-plan--score item decisions work idle plan)))
                               (list item (car scored) (string-join (cdr scored) ", ")))))
                         items))
           :key #'cadr :reverse t)))

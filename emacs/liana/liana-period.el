@@ -242,5 +242,33 @@ HAD is nil before an hour is recorded."
                (seq-filter (lambda (entry) (and (plist-get entry :when) (plist-get entry :theme) (equal (plist-get entry :theme) (plist-get item :theme))))
                            entries))))))
 
+(defun liana-period-context (work &optional date)
+  "What the plan for DATE, today by default, says about tasks, given WORK, or nil without a plan.
+A plist with the :name of the period, its :entries, a :matcher for items and the theme :shares so far."
+  (when-let* ((date (or date (liana-day))) (name (liana-period-plan-on date)) (entries (liana-period-read name)))
+    (list :name name :entries entries :matcher (liana-period-matcher entries)
+          :now (if (eq 'month (liana-period-level name)) (liana-period-on 'week date) date)
+          :shares (liana-period-shares entries work (liana-period-start name) date))))
+
+(defun liana-period-place (item context)
+  "How the plan of CONTEXT has ITEM: `now', `pool', `later' for another day only, or nil."
+  (when-let* ((found (funcall (plist-get context :matcher) item)))
+    (cond ((seq-some (lambda (entry) (member (plist-get context :now) (plist-get entry :when))) found) 'now)
+          ((seq-some (lambda (entry) (null (plist-get entry :when))) found) 'pool)
+          (t 'later))))
+
+(defun liana-period-keep (items)
+  "ITEMS that are for today or in the plan for this week."
+  (liana-part-remembering
+    (if-let* ((context (liana-period-context nil)))
+        (let ((end (liana-period-end (liana-period-on 'week (liana-day)))))
+          (seq-filter (lambda (item)
+                        (let ((day (plist-get item :scheduled)))
+                          (or (equal "today" (plist-get item :kind))
+                              (and (or (string-empty-p day) (not (string< end day)))
+                                   (or (not (string-empty-p day)) (liana-period-place item context))))))
+                      items))
+      items)))
+
 (provide 'liana-period)
 ;;; liana-period.el ends here

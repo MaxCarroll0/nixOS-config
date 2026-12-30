@@ -109,9 +109,17 @@
       (liana-due-text deadline)
     ""))
 
+(defun liana-agenda--later ()
+  "The day that the task at point is planned for, when that is after today."
+  (let ((day (and (not (org-entry-is-done-p)) (liana-agenda--timestamp "SCHEDULED"))))
+    (if (and day (string< (liana-day) day))
+        (string-trim (format-time-string (if (< (liana-days-until day) 7) "%A" "%e %b") (org-time-string-to-time day)))
+      "")))
+
 (defun liana-agenda-due ()
-  "When the task at point is due, for the front of its agenda line."
-  (let ((due (if (derived-mode-p 'org-mode) (liana-agenda--due) ""))) (if (string-empty-p due) "" (concat due ": "))))
+  "When the task at point is due or planned for, for the front of its agenda line."
+  (let ((parts (if (derived-mode-p 'org-mode) (remove "" (list (liana-agenda--later) (liana-agenda--due))))))
+    (if parts (concat (string-join parts ", ") ": ") "")))
 
 (defun liana-agenda--item (entry)
   (let ((time (get-text-property 0 'time-of-day entry))
@@ -162,7 +170,8 @@
               :effort (or (org-entry-get (point) org-effort-property) "")
               :scheduled (or (liana-agenda--timestamp "SCHEDULED") "")
               :deadline (or (liana-agenda--timestamp "DEADLINE") "")
-              :due (liana-agenda--due))))))
+              :due (liana-agenda--due)
+              :later (liana-agenda--later))))))
 
 (defconst liana-agenda-groupings '(("project" "Project") ("theme" "Theme") ("flat" "Flat"))
   "What tasks can be grouped by, as (NAME LABEL).")
@@ -187,6 +196,25 @@
   (set variable value)
   (when (derived-mode-p 'org-agenda-mode) (org-agenda-redo))
   "")
+
+(defconst liana-agenda-scopes '(("all" "Everything") ("week" "This week"))
+  "What the agenda can be limited to, as (NAME LABEL).")
+
+(defvar liana-agenda-scope "all"
+  "Which of `liana-agenda-scopes' the agenda shows, in Emacs and the dashboard.")
+
+(defun liana-agenda-limit (scope)
+  "Limit the agenda to SCOPE."
+  (interactive (list (liana-agenda--choose "show: " liana-agenda-scopes)))
+  (when (and (equal "week" scope) (null (liana-period-plan-on))) (user-error "This week has no plan yet"))
+  (liana-agenda--rearrange 'liana-agenda-scope scope liana-agenda-scopes))
+
+(defun liana-agenda--week-p ()
+  (and (equal "week" liana-agenda-scope) (liana-period-plan-on) t))
+
+(defun liana-agenda-shown ()
+  "The items of the agenda as it is limited."
+  (if (liana-agenda--week-p) (liana-period-keep (liana-agenda-items t)) (liana-agenda-items)))
 
 (defun liana-agenda-group-by (grouping)
   "Group the agenda by GROUPING."
@@ -283,7 +311,7 @@ A note without a value of its own has the first one among its parts."
            (let ((parts (liana-part-count id)))
              (append (list :parts (cdr parts) :finished (- (cdr parts) (car parts)) :todo "" :type "note" :kind "note"
                            :priority "" :effort "" :worked "" :extra "" :blocker "" :time "" :tags [] :done :false
-                           :theme "" :scheduled "" :deadline "" :due "" :category "" :label "")
+                           :theme "" :scheduled "" :deadline "" :due "" :later "" :category "" :label "")
                      (liana-agenda--place (liana-part-note id))))))))))
 
 (defun liana-agenda--group-key (group)
@@ -316,7 +344,7 @@ A note without a value of its own has the first one among its parts."
 (defun liana-agenda-rows (&optional items)
   "ITEMS, or the whole agenda, as listed: today, then each group, with :group, :depth and :context."
   (liana-part-remembering
-    (let* ((items (liana-agenda--keep-finished (or items (liana-agenda-items))))
+    (let* ((items (liana-agenda--keep-finished (or items (liana-agenda-shown))))
            (today-p (lambda (item) (equal "today" (plist-get item :kind))))
            (rest (seq-group-by #'liana-agenda-group (seq-remove today-p items))))
       (cl-labels ((row (item group depth context)
@@ -624,13 +652,17 @@ PLACE holds the arguments of `liana-agenda--find'."
                       (puthash (list (plist-get row :file) (plist-get row :pos))
                                (list index (plist-get row :kind) (plist-get row :group)) liana-agenda--places))
                     rows)
-    (unless (equal "flat" liana-agenda-grouping)
-      (cons (list :discard (list :pred (liana-agenda--among 1 "today")))
-            (seq-map-indexed
-             (lambda (name index)
-               (list :name name :order index :pred (liana-agenda--among 2 name)))
-             (seq-uniq (mapcar (lambda (row) (plist-get row :group))
-                               (seq-remove (lambda (row) (equal "today" (plist-get row :kind))) rows))))))))
+    (append
+     (when (liana-agenda--week-p) (list (list :discard (list :pred #'liana-agenda--left-out-p))))
+     (unless (and (equal "flat" liana-agenda-grouping) (not (liana-agenda--week-p))) (list (list :discard (list :pred (liana-agenda--among 1 "today")))))
+     (unless (equal "flat" liana-agenda-grouping)
+       (seq-map-indexed
+        (lambda (name index)
+          (list :name name :order index :pred (liana-agenda--among 2 name)))
+        (seq-uniq (mapcar (lambda (row) (plist-get row :group))
+                          (seq-remove (lambda (row) (equal "today" (plist-get row :kind))) rows))))))))
+
+(defun liana-agenda--left-out-p (entry) (null (liana-agenda--place-of entry)))
 
 (defun liana-agenda-fold ()
   "Let the groups of the daily agenda fold, and fold those not being worked on."
@@ -665,6 +697,8 @@ PLACE holds the arguments of `liana-agenda--find'."
   (liana-part-remembering (org-agenda nil "d")))
 
 (declare-function liana-sync "liana-sync")
+(declare-function liana-period-plan-on "liana-period")
+(declare-function liana-period-keep "liana-period")
 (declare-function liana-theme-of "liana-theme")
 (declare-function liana-theme-offer "liana-theme")
 (declare-function liana--display "liana-capture")

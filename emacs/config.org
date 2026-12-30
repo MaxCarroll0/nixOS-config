@@ -11396,6 +11396,7 @@ When Claude edits a note, the note is a draft until I decide: =C-c C-a= keeps th
 
 One agenda for the day and for the evening review: today, then everything else, with projects not in use today folded.
 =G= groups it by project, theme or not at all, and =V= sorts it by deadline, priority or effort, both the tasks and the groups.
+=L= limits it to the plan for this week, with what is scheduled later in the week.
 A note stays together with its parts, and comes where its own value puts it, or else its first part.
 Today is what is scheduled: a deadline only shows on its task.
 A day lasts until 5am.
@@ -11427,7 +11428,7 @@ Clocking in and straight out records that a task was worked on, a blocked task i
                    (org-agenda-entry-types '(:scheduled :timestamp :sexp))
                    (org-super-agenda-groups nil)))
        (alltodo "" ((org-agenda-overriding-header "")
-                    (org-agenda-todo-ignore-scheduled 'all)
+                    (org-agenda-todo-ignore-scheduled (unless (liana-agenda--week-p) 'all))
                     (org-agenda-sorting-strategy '(user-defined-up))
                     (org-agenda-cmp-user-defined #'liana-agenda-compare)
                     (org-super-agenda-groups (liana-agenda-groups))))))))
@@ -11474,6 +11475,7 @@ Clocking in and straight out records that a task was worked on, a blocked task i
   :bind (:map org-agenda-mode-map
               ("G" . liana-agenda-group-by)
               ("V" . liana-agenda-sort)
+              ("L" . liana-agenda-limit)
               ("@" . liana-theme-set)
               ("t" . liana-todo)
               ("?" . casual-agenda-operations-tmenu)

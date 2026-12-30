@@ -276,6 +276,42 @@ LABEL is a shorter period such as \"Monday\" or \"W02\"; a task given a day is s
     (unless (bolp) (insert "\n"))
     (insert text "\n")))
 
+;;; What a plan says, in words
+
+(defun liana-longer-share (share)
+  "SHARE, a theme's wanted and recorded time, in words."
+  (pcase-let ((`(,tag ,wanted ,had ,minutes) share))
+    (format "%s %d%% wanted, %s" (or (cdr (assoc tag liana-theme--known)) tag) (round (* 100 wanted))
+            (if had (format "%d%% so far (%s)" (round (* 100 had)) (liana-longer--time minutes)) "nothing to compare yet"))))
+
+(defun liana-longer-misc (name)
+  "My remarks in the plan of the day or period NAME."
+  (let ((file (liana-period-file name)))
+    (if (not (file-exists-p file)) ""
+      (with-temp-buffer
+        (insert-file-contents file)
+        (if (re-search-forward "^\\* Misc *\n" nil t)
+            (string-trim (buffer-substring (point) (if (re-search-forward "^\\* " nil t) (pos-bol) (point-max))))
+          "")))))
+
+(defun liana-longer-summary (work)
+  "The plan for this week or month, given WORK, as Claude reads it, or an empty string."
+  (if-let* ((context (liana-part-remembering (liana-period-context work))))
+      (let ((title (lambda (entry) (if-let* ((note (liana-part-note (plist-get entry :id)))) (vulpea-note-title note) "?")))
+            (name (plist-get context :name)))
+        (string-join
+         (seq-remove
+          #'string-empty-p
+          (append
+           (list (mapconcat #'liana-longer-share (plist-get context :shares) "; "))
+           (mapcar (lambda (part)
+                     (let ((mine (seq-filter (lambda (entry) (member (car part) (plist-get entry :when))) (plist-get context :entries))))
+                       (if mine (format "%s: %s" (cdr part) (liana-longer--titles (mapcar title mine))) "")))
+                   (liana-period--parts name))
+           (list (liana-longer-misc name))))
+         "\n"))
+    ""))
+
 ;;; Opening one
 
 (defun liana-longer-visit (name)
