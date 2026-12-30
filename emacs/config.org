@@ -624,11 +624,13 @@ rebuild. Faces are set from semantic roles rather than named colours.
 
 #+end_src
 
-** Window outline
+** Selected window
 
-The selected window carries an outline in the focused frame, lit in NORMAL and quieter in INSERT, as
-the shell's bar and screen frame are. A frame with one window shows it as the internal border. In a
-split frame, four thin child frames cover the dividers around the selected window.
+The selected window of the focused frame is lit in NORMAL and quieter in INSERT, as the shell's bar
+and screen frame are. Its mode line takes the colour. A window without one, such as the minibuffer,
+gets an outline instead: four thin child frames over the dividers around it.
+Segments of the mode line keep no colour of their own, and errors in it are inverted, so all of it
+stays legible on both shades.
 
 #+begin_src emacs-lisp
 
@@ -636,7 +638,7 @@ split frame, four thin child frames cover the dividers around the selected windo
 (require 'color)
 
 (defconst wm-outline-width 3
-  "Pixels of outline around the selected window.")
+  "Pixels of outline around a window without a mode line.")
 
 (defconst wm-outline-insert-strength 0.55
   "Share of the active border colour kept in INSERT.")
@@ -654,12 +656,11 @@ split frame, four thin child frames cover the dividers around the selected windo
     (not (and (bound-and-true-p meow-mode)
               (memq (meow--current-state) '(normal motion keypad beacon))))))
 
-(defun wm-outline-colour (frame)
-  "Outline colour for the selected window of FRAME."
-  (cond ((not (frame-focus-state frame)) (wm-role "border-inactive"))
-        ((wm-outline-inserting-p (frame-selected-window frame))
-         (wm-blend (wm-role "border-active") (wm-role "bg") wm-outline-insert-strength))
-        (t (wm-role "border-active"))))
+(defun wm-outline-colour (window)
+  "Colour for WINDOW by its editing mode."
+  (if (wm-outline-inserting-p window)
+      (wm-blend (wm-role "border-active") (wm-role "bg") wm-outline-insert-strength)
+    (wm-role "border-active")))
 
 (defun wm-outline-make-bar (frame)
   "Create a hidden bar inside FRAME."
@@ -732,22 +733,65 @@ split frame, four thin child frames cover the dividers around the selected windo
   (unless (frame-visible-p bar)
     (make-frame-visible bar)))
 
+(defun wm-outline-modeless-p (window)
+  "Whether WINDOW has no mode line to carry the colour."
+  (zerop (window-mode-line-height window)))
+
+(defun wm-luminance (colour)
+  "Relative luminance of COLOUR, as WCAG defines it."
+  (apply #'+ (cl-mapcar (lambda (weight channel)
+                          (* weight (if (<= channel 0.03928)
+                                        (/ channel 12.92)
+                                      (expt (/ (+ channel 0.055) 1.055) 2.4))))
+                        '(0.2126 0.7152 0.0722)
+                        (color-name-to-rgb colour))))
+
+(defun wm-ink (colour)
+  "Black or white, whichever contrasts more with COLOUR."
+  (if (> (expt (+ (wm-luminance colour) 0.05) 2) (* 0.05 1.05)) "#000000" "#ffffff"))
+
+(defface wm-mode-line-alert '((t :inverse-video t :weight bold))
+  "Mode line text that reports an error, legible on any colour.")
+
+(apply #'custom-set-faces
+       (append
+        (mapcar (lambda (face) `(,face ((t :weight bold))))
+                '(eglot-mode-line envrc-mode-line-on-face envrc-mode-line-none-face
+                  org-mode-line-clock compilation-mode-line-run compilation-mode-line-exit))
+        (mapcar (lambda (face) `(,face ((t :inherit wm-mode-line-alert))))
+                '(envrc-mode-line-error-face envrc-mode-line-denied-face
+                  org-mode-line-clock-overrun compilation-mode-line-fail
+                  magit-mode-line-process-error))))
+
+(with-eval-after-load 'flymake
+  (setq flymake-suppress-zero-counters t)
+  (put 'flymake-error 'mode-line-face 'wm-mode-line-alert)
+  (put 'flymake-warning 'mode-line-face 'bold)
+  (put 'flymake-note 'mode-line-face 'mode-line-emphasis))
+
+(defun wm-outline-colour-mode-line (frame colour)
+  "Fill the active mode line of FRAME with COLOUR, or restore it when nil."
+  (set-face-attribute 'mode-line-active frame
+                      :background (or colour (wm-role "surface"))
+                      :foreground (if colour (wm-ink colour) (wm-role "fg"))))
+
 (defun wm-outline-refresh-frame (frame)
-  "Draw the outline of FRAME."
-  (let ((colour (wm-outline-colour frame))
-        (split (not (eq (frame-root-window frame) (frame-first-window frame)))))
-    (set-face-attribute 'internal-border frame
-                        :background (if split (wm-role "border-inactive") colour))
-    (if (and split (frame-focus-state frame))
+  "Colour the mode line or the outline of the selected window of FRAME."
+  (let* ((window (frame-selected-window frame))
+         (colour (and (frame-focus-state frame) (wm-outline-colour window)))
+         (outlined (and colour (wm-outline-modeless-p window))))
+    (set-face-attribute 'internal-border frame :background (wm-role "border-inactive"))
+    (wm-outline-colour-mode-line frame (and (not outlined) colour))
+    (if outlined
         (cl-mapc (lambda (bar rectangle) (wm-outline-place bar rectangle colour))
                  (wm-outline-bars frame)
-                 (wm-outline-rectangles (frame-selected-window frame)))
+                 (wm-outline-rectangles window))
       (dolist (bar (frame-parameter frame 'wm-outline-bars))
         (when (and (frame-live-p bar) (frame-visible-p bar))
           (make-frame-invisible bar t))))))
 
 (defun wm-outline-refresh (&rest _)
-  "Draw the outline of every frame."
+  "Mark the selected window of every frame."
   (when wm-theme-roles
     (dolist (frame (frame-list))
       (cond ((or (frame-parent frame) (not (display-graphic-p frame))))
