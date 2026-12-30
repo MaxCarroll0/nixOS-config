@@ -133,15 +133,37 @@
                            (and (<= 3 (length text)) (string-match-p "\\`[a-z]+\\'" text) (string-prefix-p text label)))))
                    parts))))
 
+(defconst liana-period--word "w\\(?:eek\\)? *[0-9]+\\_>\\|[0-9]\\{4\\}\\(?:-w?[0-9]\\{2\\}\\)*\\_>\\|[a-z]+")
+
 (defun liana-period--when (text parts)
-  "The PARTS that TEXT names, one or several, or nil when it says anything else."
-  (let ((found (mapcar (lambda (each) (liana-period--find-part each parts)) (split-string text "\\(?:,\\|/\\|&\\| and \\)" t "[ \t]+"))))
-    (and found (not (memq nil found)) found)))
+  "The PARTS that TEXT starts with, one, several or a range, or nil when it starts with anything else.
+Other words may follow, but not after a shortened name."
+  (with-temp-buffer
+    (insert (downcase text))
+    (goto-char (point-min))
+    (looking-at "[ \t]*\\(?:on +\\|early +\\|late +\\)?")
+    (goto-char (match-end 0))
+    (let ((names (mapcar #'car parts)) (go t) found through short)
+      (while (and go (looking-at liana-period--word))
+        (let* ((word (match-string 0)) (end (match-end 0)) (part (liana-period--find-part word parts)))
+          (if (null part) (setq go nil)
+            (setq found (if through (append (reverse (seq-take-while (lambda (name) (not (string< part name))) (cdr (member (car found) names)))) found)
+                          (cons part found))
+                  short (or short (and (string-match-p "\\`[a-z]+\\'" word) (not (equal word (downcase (cdr (assoc part parts))))))))
+            (goto-char end)
+            (if (looking-at "[ \t]*\\(?:,\\|/\\|&\\|\\_<and\\_>\\|\\(-\\|–\\|\\_<to\\_>\\)\\)[ \t]*")
+                (let ((next (match-end 0)) (range (match-beginning 1)))
+                  (if (save-excursion (goto-char next) (and (looking-at liana-period--word) (liana-period--find-part (match-string 0) parts)))
+                      (progn (goto-char next) (setq through range))
+                    (setq go nil)))
+              (setq go nil)))))
+      (skip-chars-forward " \t")
+      (unless (and short (not (eobp))) (nreverse found)))))
 
 ;;; Reading a plan note
 
 (defconst liana-period-line
-  "^[ \t]*[-+] \\(?:\\([^][:\n]+\\): \\)?\\(?:\\([A-Z]\\{4,\\}\\) \\)?\\(\\[\\[id:\\([^]\n]+\\)\\]\\[\\(.*?\\)\\]\\]\\)\\( (moved to [0-9-]+)\\)?"
+  "^[ \t]*[-+] \\(?:\\(\\(?:[0-9]:[0-9]\\|[^][:\n]\\)+\\): \\)?\\(?:\\([A-Z]\\{4,\\}\\) \\)?\\(\\[\\[id:\\([^]\n]+\\)\\]\\[\\(.*?\\)\\]\\]\\)\\( (moved to [0-9-]+)\\)?"
   "A line of a plan with a link: label, state, link, id, title and where the task has gone.")
 
 (defun liana-period--number (text)
@@ -159,7 +181,7 @@
 (defun liana-period--read-line (parts themes)
   "What the line at point says, as plists with :id, :when, :theme, :amount and :words."
   (let* ((line (buffer-substring-no-properties (pos-bol) (pos-eol)))
-         (label (and (string-match "\\`[ \t]*[-+] \\([^][:\n]+\\):\\(?: \\|\\'\\)" line) (match-string 1 line)))
+         (label (and (string-match "\\`[ \t]*[-+] \\(\\(?:[0-9]:[0-9]\\|[^][:\n]\\)+\\):\\(?: \\|\\'\\)" line) (match-string 1 line)))
          (after (and label (match-end 0)))
          (when (and label (liana-period--when label parts)))
          (rest (if when (substring line after) line)) (start 0) found)
