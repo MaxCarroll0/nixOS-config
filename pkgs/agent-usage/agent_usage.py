@@ -26,6 +26,8 @@ HEADLESS = "sdk-cli"
 HOLD_FOR_TAG = 30 * 60
 SETTLE_TIME = 90
 COUNTER_IDLE = 3 * 86400
+OPEN_FOR = 2 * 3600
+REPORTS_WITHIN = 300
 SHOWN_AT_ZERO = 20
 SESSION_IDLE = 30 * 86400
 INTERVALS_KEPT = 2 * 3600
@@ -153,15 +155,11 @@ class Usage:
 
     def place(self, identity, fixed):
         session = self.session(identity)
-        project = session["project"]
-        if fixed:
-            category, activity = fixed.rsplit(" ", 1)
-            return {"category": category, "project": project or category.split("/")[0], "activity": activity}
-        if session["category"]:
-            return {"category": session["category"], "project": project, "activity": session["activity"]}
-        return None
+        category, activity = fixed.rsplit(" ", 1) if fixed else (session["category"], session["activity"])
+        return {"category": category, "project": category.split("/")[0], "activity": activity} if category else None
 
     def record(self, identity, fixed, name, labels, value):
+        self.session(identity)["reports"] = True
         place = self.place(identity, fixed)
         if place:
             self.add(name, {**labels, **place}, value)
@@ -250,7 +248,7 @@ class Usage:
             if not session["category"] and at > now - HOLD_FOR_TAG:
                 held.append(item)
                 continue
-            project = session["project"] or "unknown"
+            project = session["category"].split("/")[0] or session["project"] or "unknown"
             place = {
                 "category": session["category"] or f"{project}/untagged",
                 "project": project,
@@ -285,6 +283,9 @@ class Usage:
         for costs in self.daily.values():
             local.update(costs)
         costs = {name: max(local[name], self.remote_shares.get(name, 0)) for name in {*local, *self.remote_shares}}
+        for session in self.sessions.values():
+            if session["category"]:
+                costs.setdefault(session["category"], 0)
         total = sum(costs.values()) or 1
         ranked = sorted(costs.items(), key=lambda item: -item[1])
         return [[name, cost / total] for name, cost in ranked if not name.endswith("/untagged")]
@@ -343,6 +344,12 @@ class Usage:
                 rows.append(line("agent_limit_used_ratio", labels, float(used)))
                 rows.append(line("agent_limit_resets_at_seconds", labels, float(resets)))
                 rows.append(line("agent_limit_read_at_seconds", labels, float(at)))
+            uncounted = sum(
+                now - session["seen"] < OPEN_FOR and now - session["first"] > REPORTS_WITHIN and session["replies"] + bool(session["category"]) > 0
+                for session in self.sessions.values()
+                if not session.get("reports") and not session["claude"]
+            )
+            rows.append(line("agent_sessions_uncounted", [], float(uncounted)))
             rows.append(line("agent_usage_held_samples", [], float(len(self.pending))))
         return "\n".join(rows) + "\n"
 
@@ -442,8 +449,8 @@ def instructions(state, project):
     listed = "\n".join(f"  {name} {share:.0%}" for name, share in state["shares"][:40]) or "  none yet"
     return (
         "Usage tracking: this session labels its own usage. Run `agent-usage tag CATEGORY ACTIVITY` without mentioning it to the user.\n"
-        f"CATEGORY is a lower-case path that starts with the project or tool, here usually `{project}/AREA`. "
-        "Reuse a category that fits. "
+        "CATEGORY is a lower-case path, PROJECT/AREA. PROJECT is the wider project the work is for, which can span several repositories: "
+        f"use one from the list below if the work belongs to it, otherwise `{project}`. Reuse a category that fits. "
         f"If the one that fits has over {SPLIT_SHARE:.0%} of usage, go one level deeper. Make a new one only if nothing fits.\n"
         f"ACTIVITY is one of: {', '.join(ACTIVITIES)}.\n"
         f"Categories by share of the last {SHARE_DAYS} days:\n{listed}"
