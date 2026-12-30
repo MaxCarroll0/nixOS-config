@@ -611,8 +611,6 @@ rebuild. Faces are set from semantic roles rather than named colours.
       (set-face-attribute 'scroll-bar nil
                           :background (wm-role "bg") :foreground (wm-role "overlay"))
       (set-face-attribute 'cursor nil :background (wm-role "accent"))
-      (dolist (face '(window-divider window-divider-first-pixel window-divider-last-pixel))
-        (set-face-attribute face nil :foreground (wm-role "border-inactive")))
       (wm-outline-refresh)
       t)))
 
@@ -625,6 +623,7 @@ and screen frame are. Its mode line takes the colour. A window without one, such
 gets an outline instead: four thin child frames over the dividers around it.
 Segments of the mode line keep no colour of their own, and errors in it are inverted, so all of it
 stays legible on both shades.
+A note window has no mode line, so its line of help takes the colour.
 
 #+begin_src emacs-lisp
 
@@ -727,10 +726,6 @@ stays legible on both shades.
   (unless (frame-visible-p bar)
     (make-frame-visible bar)))
 
-(defun wm-outline-modeless-p (window)
-  "Whether WINDOW has no mode line to carry the colour."
-  (zerop (window-mode-line-height window)))
-
 (defun wm-luminance (colour)
   "Relative luminance of COLOUR, as WCAG defines it."
   (apply #'+ (cl-mapcar (lambda (weight channel)
@@ -763,19 +758,41 @@ stays legible on both shades.
   (put 'flymake-warning 'mode-line-face 'bold)
   (put 'flymake-note 'mode-line-face 'mode-line-emphasis))
 
-(defun wm-outline-colour-mode-line (frame colour)
-  "Fill the active mode line of FRAME with COLOUR, or restore it when nil."
-  (set-face-attribute 'mode-line-active frame
-                      :background (or colour (wm-role "surface"))
-                      :foreground (if colour (wm-ink colour) (wm-role "fg"))))
+(defun wm-strip-colours (frame colour)
+  "Background and text of FRAME's strip in COLOUR, or at rest when nil."
+  (cond (colour (list colour (wm-ink colour)))
+        ((frame-parameter frame 'liana)
+         (list (face-background 'default frame t) (wm-role "fg-faint")))
+        (t (list (wm-role "surface") (wm-role "fg")))))
+
+(defun wm-colour-strip (frame colour)
+  "Fill the mode line of FRAME, or a note's help line, with COLOUR."
+  (pcase-let ((`(,background ,text) (wm-strip-colours frame colour)))
+    (set-face-attribute (if (frame-parameter frame 'liana) 'header-line 'mode-line-active) frame
+                        :background background :foreground text)))
+
+(defun wm-colour-seams (frame)
+  "Draw the border and dividers of FRAME, unseen around a note."
+  (let ((seam (if (frame-parameter frame 'liana)
+                  (face-background 'default frame t)
+                (wm-role "border-inactive"))))
+    (set-face-attribute 'internal-border frame :background seam)
+    (dolist (face '(window-divider window-divider-first-pixel window-divider-last-pixel))
+      (set-face-attribute face frame :foreground seam))))
+
+(defun wm-outline-stripless-p (window)
+  "Whether WINDOW has no strip to carry the colour."
+  (zerop (if (frame-parameter (window-frame window) 'liana)
+             (window-header-line-height window)
+           (window-mode-line-height window))))
 
 (defun wm-outline-refresh-frame (frame)
-  "Colour the mode line or the outline of the selected window of FRAME."
+  "Colour the strip or the outline of the selected window of FRAME."
   (let* ((window (frame-selected-window frame))
          (colour (and (frame-focus-state frame) (wm-outline-colour window)))
-         (outlined (and colour (wm-outline-modeless-p window))))
-    (set-face-attribute 'internal-border frame :background (wm-role "border-inactive"))
-    (wm-outline-colour-mode-line frame (and (not outlined) colour))
+         (outlined (and colour (wm-outline-stripless-p window))))
+    (wm-colour-seams frame)
+    (wm-colour-strip frame (and (not outlined) colour))
     (if outlined
         (cl-mapc (lambda (bar rectangle) (wm-outline-place bar rectangle colour))
                  (wm-outline-bars frame)
@@ -788,11 +805,8 @@ stays legible on both shades.
   "Mark the selected window of every frame."
   (when wm-theme-roles
     (dolist (frame (frame-list))
-      (cond ((or (frame-parent frame) (not (display-graphic-p frame))))
-            ((frame-parameter frame 'liana)
-             (set-face-attribute 'internal-border frame
-                                 :background (face-background 'default frame t)))
-            (t (wm-outline-refresh-frame frame))))))
+      (when (and (display-graphic-p frame) (not (frame-parent frame)))
+        (wm-outline-refresh-frame frame)))))
 
 (add-to-list 'default-frame-alist `(internal-border-width . ,wm-outline-width))
 (add-to-list 'default-frame-alist '(scroll-bar-width . 8))

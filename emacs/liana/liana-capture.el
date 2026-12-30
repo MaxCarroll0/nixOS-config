@@ -515,7 +515,7 @@ task, unless PLAIN."
           (propertize (if liana-scratch-mode
                           "Scratchpad for today.  C-c C-c saves and closes"
                         "C-c C-c saves, C-c C-k discards.  C-RET: write new embedded note")
-                      'face '(:inherit shadow :height 0.9)))))
+                      'face '(:height 0.9)))))
 
 (defun liana--dress-window ()
   (when (frame-parameter nil 'liana)
@@ -523,7 +523,7 @@ task, unless PLAIN."
     (liana-window-mode 1)
     (set-face-attribute 'header-line (selected-frame)
                         :background (face-background 'default nil t)
-                        :foreground (face-foreground 'default nil t) :box nil)))
+                        :foreground (face-foreground 'shadow nil t) :box nil)))
 
 (defun liana--close-frame (&rest _)
   "Close the selected frame when it was opened for one note."
