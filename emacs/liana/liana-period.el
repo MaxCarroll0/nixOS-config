@@ -160,8 +160,9 @@
   "What the line at point says, as plists with :id, :when, :theme, :amount and :words."
   (let* ((line (buffer-substring-no-properties (pos-bol) (pos-eol)))
          (label (and (string-match "\\`[ \t]*[-+] \\([^][:\n]+\\):\\(?: \\|\\'\\)" line) (match-string 1 line)))
+         (after (and label (match-end 0)))
          (when (and label (liana-period--when label parts)))
-         (rest (if when (substring line (match-end 0)) line)) (start 0) found)
+         (rest (if when (substring line after) line)) (start 0) found)
     (while (string-match "\\[\\[id:\\([^]\n]+\\)\\]\\[\\(.*?\\)\\]\\]" rest start)
       (push (list :id (match-string 1 rest) :when when :beg (match-beginning 0) :end (match-end 0)) found)
       (setq start (match-end 0)))

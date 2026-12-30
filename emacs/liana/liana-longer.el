@@ -5,6 +5,8 @@
 (require 'liana-goal)
 (require 'liana-period)
 (require 'liana-plan)
+(require 'liana-metadata)
+(require 'liana-skill)
 
 ;;; Which plans are due
 
@@ -312,6 +314,131 @@ LABEL is a shorter period such as \"Monday\" or \"W02\"; a task given a day is s
          "\n"))
     ""))
 
+(defun liana-longer--plain (text)
+  "TEXT of a plan without the ids in its links."
+  (replace-regexp-in-string "\\[\\[id:[^]]+\\]\\[\\(.*?\\)\\]\\]" "[\\1]" text))
+
+(defun liana-longer--text (name &optional heading)
+  "The plan for the period NAME, or only what is under HEADING, without what every note starts with."
+  (with-temp-buffer
+    (insert-file-contents (liana-period-file name))
+    (re-search-forward "^\\(?:#\\+.*\n\\)+" nil t)
+    (when heading
+      (if (re-search-forward (format "^\\* %s *\n" heading) nil t)
+          (narrow-to-region (point) (save-excursion (if (re-search-forward "^\\* " nil t) (pos-bol) (point-max))))
+        (goto-char (point-max))))
+    (string-trim (liana-longer--plain (buffer-substring-no-properties (point) (point-max))))))
+
+(defun liana-longer--describe (item)
+  "ITEM in a few words, for Claude."
+  (concat (plist-get item :title)
+          (let ((details (remove "" (list (if (string-empty-p (plist-get item :priority)) "" (concat "#" (plist-get item :priority)))
+                                          (plist-get item :effort) (plist-get item :due)
+                                          (if (string-empty-p (plist-get item :scheduled)) "" (concat "scheduled " (plist-get item :scheduled)))
+                                          (if (string-empty-p (plist-get item :blocker)) "" (concat "blocked by " (plist-get item :blocker)))
+                                          (if (seq-contains-p (plist-get item :tags) "milestone") "milestone" "")))))
+            (if details (format " (%s)" (string-join details ", ")) ""))))
+
+(defun liana-longer--work-left (items level)
+  "What is open in ITEMS by project, every task for a week and only how many for LEVELs above."
+  (let* ((open (seq-filter (lambda (item) (and (equal "TODO" (plist-get item :todo)) (not (eq t (plist-get item :done))) (not (eq t (plist-get item :loose))))) items))
+         (someday-p (lambda (item) (equal "someday" (plist-get item :kind)))))
+    (concat
+     (mapconcat (lambda (group)
+                  (let ((theme (plist-get (cadr group) :theme)))
+                    (format "%s%s: %s\n" (car group) (if (string-empty-p theme) "" (format " [%s]" theme))
+                            (if (eq 'week level) (mapconcat #'liana-longer--describe (cdr group) "; ")
+                              (string-join (cons (format "%d open" (length (cdr group)))
+                                                 (mapcar #'liana-longer--describe
+                                                         (seq-filter (lambda (item) (or (seq-contains-p (plist-get item :tags) "milestone") (not (string-empty-p (plist-get item :deadline)))))
+                                                                     (cdr group))))
+                                           "; ")))))
+                (seq-group-by (lambda (item) (plist-get item :category)) (seq-remove someday-p open)) "")
+     (when-let* ((someday (seq-filter someday-p open)))
+       (format "Someday: %s\n" (liana-longer--titles (mapcar (lambda (item) (plist-get item :category)) someday)))))))
+
+(defun liana-longer--above (name)
+  "The nearest longer period with NAME in it that has a plan."
+  (let ((above (liana-period-above name)))
+    (while (and above (not (file-exists-p (liana-period-file above)))) (setq above (liana-period-above above)))
+    above))
+
+(defun liana-longer--lower-progress (name)
+  "What the shorter plans say was done in the days that planning NAME looks back on."
+  (pcase-let ((`(,start . ,end) (liana-longer--reviewed name))
+              (level (pcase (liana-period-level name) ('month 'week) ('year 'month) ('five-year 'year))))
+    (if (null level) ""
+      (mapconcat (lambda (plan) (format "%s: %s\n" plan (string-replace "\n" " " (liana-longer--text plan "Progress"))))
+                 (reverse (seq-filter (lambda (plan) (and (not (string< (liana-period-end plan) start)) (not (string< end (liana-period-start plan)))))
+                                      (liana-period-plans level)))
+                 ""))))
+
+(defun liana-longer-brief (name)
+  "Everything about the plan for the period NAME that Claude needs to talk about it."
+  (liana-part-remembering
+    (let* ((items (liana-agenda-items t)) (work (liana-theme-work)) (goals (liana-goal-read items work (car (liana-longer--reviewed name))))
+           (level (liana-period-level name)) (above (liana-longer--above name)) (last (liana-longer--last name))
+           (date (lambda (day) (format-time-string "%A %-d %B %Y" (org-time-string-to-time day)))))
+      (liana-longer-create name)
+      (cl-flet ((section (title text) (if (string-blank-p text) "" (format "## %s\n%s\n\n" title (string-trim text)))))
+        (concat
+         (format "# %s, %s to %s. Today is %s.\n\n" name (funcall date (liana-period-start name)) (funcall date (liana-period-end name)) (funcall date (liana-day)))
+         (section "My plan note as it is now" (liana-longer--text name))
+         (if (null above) (section "Longer plans" "None yet.")
+           (section (format "The longer plan it belongs to, %s%s" above
+                            (if-let* ((part (seq-find (lambda (part) (let ((middle (liana-period-start name))) (not (or (string< middle (liana-period-start part)) (string< (liana-period-end part) middle)))))
+                                                      (mapcar #'car (liana-period--parts above)))))
+                                (format ", where this is in %s" (liana-period-label part)) ""))
+                    (replace-regexp-in-string "\\`\\* Progress\\(?:.\\|\n\\)*?\\(\n\\* \\|\\'\\)" "\\1" (liana-longer--text above))))
+         (section "Progress in the shorter plans" (liana-longer--lower-progress name))
+         (section "Goals" (mapconcat (lambda (goal)
+                                       (format "%s: %s%s\n" (vulpea-note-title (liana-goal-note goal)) (liana-goal-reason goal)
+                                               (if (zerop (liana-goal-minutes goal)) "" (format ", %s in this time" (liana-longer--time (liana-goal-minutes goal))))))
+                                     goals ""))
+         (section "Open work by project" (liana-longer--work-left items level))
+         (section "My remarks in the last plan" (if last (liana-longer-misc last) "")))))))
+
+(defun liana-longer--new-task (name text)
+  "Create the task that TEXT describes as \"[LABEL: ]TITLE[ | PROJECT]\" and put it in the plan for the period NAME."
+  (pcase-let* ((`(,label . ,text) (liana-longer--labelled name text)) (`(,title ,project) (split-string text " | "))
+               (milestone (string-suffix-p " :milestone:" title)))
+    (let* ((project (and project (liana-part-note (liana-longer--find project))))
+           (id (liana-add-heading (string-remove-suffix " :milestone:" title) "task")))
+      (when (or project milestone)
+        (with-current-buffer (liana-buffer (vulpea-note-path (vulpea-db-get-by-id id)))
+          (org-with-wide-buffer
+           (goto-char (org-find-property "ID" id))
+           (when milestone (org-set-tags (append (org-get-tags nil t) '("milestone"))))
+           (cond ((null project)) ((liana-part-goal-p project) (liana-metadata-put-goal project)) (t (liana-metadata-put-project project))))
+          (save-buffer)
+          (vulpea-db-update-file buffer-file-name)))
+      (liana-longer-add name id label))))
+
+(defun liana-longer--labelled (name text)
+  "TEXT as (LABEL . REST), LABEL being a part of the period NAME that it starts with, or nil."
+  (pcase-let ((`(,label ,rest) (and (string-match "\\`\\([^:]+\\): +\\(.*\\)\\'" text) (list (match-string 1 text) (match-string 2 text)))))
+    (if (and label (liana-period--find-part label (liana-period--parts name))) (cons label rest) (cons nil text))))
+
+(defun liana-longer--change (name change)
+  (unless (string-match "\\`\\([-+=>*]\\) +\\(.+\\)\\'" change) (user-error "Start with + - = > or *"))
+  (let ((text (match-string 2 change)) (kind (match-string 1 change)))
+    (pcase kind
+      ("+" (pcase-let ((`(,label . ,what) (liana-longer--labelled name text))) (liana-longer-add name what label)))
+      ("*" (liana-longer--new-task name text))
+      ("-" (liana-longer-drop name text))
+      (">" (liana-longer-remark name text))
+      ("=" (let ((theme (or (car (sort (seq-filter (lambda (theme) (string-prefix-p (concat theme " ") text t)) (mapcar #'cdr (liana-themes))) :key #'length :reverse t))
+                            (user-error "No theme starts this line"))))
+             (liana-longer-weigh name theme (substring text (1+ (length theme)))))))))
+
+(defun liana-longer-change (name changes)
+  "Make CHANGES, each a line, to the plan for the period NAME, and say how that went."
+  (let ((made 0) problems)
+    (dolist (change changes)
+      (condition-case problem (progn (liana-longer--change name change) (cl-incf made))
+        (error (push (format "Not done: %s (%s)" change (error-message-string problem)) problems))))
+    (string-join (cons (format "%d of %d changes made." made (length changes)) (nreverse problems)) "\n")))
+
 ;;; Opening one
 
 (defun liana-longer-visit (name)
@@ -323,6 +450,22 @@ LABEL is a shorter period such as \"Monday\" or \"W02\"; a task given a day is s
 (defun liana-plan-month () "Open the plan of the month." (interactive) (liana-longer-visit (liana-period-to-plan 'month)))
 (defun liana-plan-year () "Open the plan of the year." (interactive) (liana-longer-visit (liana-period-to-plan 'year)))
 (defun liana-plan-five-years () "Open the plan of the next five years." (interactive) (liana-longer-visit (liana-period-to-plan 'five-year)))
+
+(defconst liana-longer-skills '((week . "week-plan") (month . "month-plan") (year . "year-plan") (five-year . "five-year-plan"))
+  "The skill that each length of plan is made with.")
+
+(defun liana-longer-open (name)
+  "Make the plan for the period NAME with Claude beside its note, and return the note's buffer's name."
+  (select-frame-set-input-focus (liana-agenda--frame))
+  (liana-longer-visit name)
+  (liana-skill-open (format "%s %s" (alist-get (liana-period-level name) liana-longer-skills) name) (buffer-name))
+  (buffer-name))
+
+(defun liana-longer-chat ()
+  "Talk to Claude about the plan in this buffer, or the next one that is due."
+  (interactive)
+  (liana-longer-open (or (when-let* ((name (liana-period-of-file buffer-file-name))) (and (memq (liana-period-level name) liana-period-levels) name))
+                         (car (liana-longer-due)) (liana-period-to-plan 'week))))
 
 (defun liana-plan-put (name label)
   "Add the note or task at point to the plan for the period NAME, assigned to LABEL if any."

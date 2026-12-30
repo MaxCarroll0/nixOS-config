@@ -129,9 +129,9 @@ JSON object, and ON-DONE the finished run."
   (apply #'liana-window "chat" "--resume" (liana-run-session run)
          (and beside (list "--beside" beside))))
 
-(defun liana-skill-open (skill)
-  "Start SKILL as a Claude chat in a floating terminal."
-  (liana-window "chat" "--skill" skill))
+(defun liana-skill-open (skill &optional beside)
+  "Start SKILL as a Claude chat in a floating terminal, or next to the buffer BESIDE."
+  (apply #'liana-window "chat" "--skill" skill (and beside (list "--beside" beside))))
 
 (defun liana-evening-review ()
   "Go over today's tasks with Claude."

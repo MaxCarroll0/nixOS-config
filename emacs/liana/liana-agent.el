@@ -5,6 +5,7 @@
 (require 'liana-capture)
 (require 'liana-explore)
 (require 'liana-agenda)
+(require 'liana-longer)
 
 (defun liana-agent--line (note)
   (string-join (list (vulpea-note-id note) (or (liana-class-of note) "note")
@@ -69,6 +70,13 @@
     (liana-draft-edit id (or (plist-get request :old) "") (or (plist-get request :new) ""))
     (concat (liana-agent--line (vulpea-db-get-by-id id)) "\nEdited as a draft, for me to keep or undo in Emacs.")))
 
+(defun liana-agent--plan (request)
+  (let* ((name (plist-get request :period)) (level (car (memq (intern name) liana-period-levels)))
+         (name (if level (liana-period-to-plan level) name))
+         (changes (split-string (plist-get request :changes) "\n" t "[ \t]+")))
+    (unless (memq (liana-period-level name) liana-period-levels) (user-error "No such period: %s" name))
+    (if changes (liana-longer-change name changes) (liana-longer-brief name))))
+
 (defun liana-agent--answer (request)
   (let ((text (or (plist-get request :text) "")))
     (when (string-blank-p text) (user-error "Nothing to look for"))
@@ -89,6 +97,7 @@
       (pcase (plist-get request :do)
         ("add" (liana-agent--add request))
         ("edit" (liana-agent--edit request))
+        ("plan" (liana-agent--plan request))
         (_ (liana-agent--answer request)))
       'utf-8)
      t)))
