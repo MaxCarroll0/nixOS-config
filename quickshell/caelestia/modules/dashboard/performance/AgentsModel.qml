@@ -16,7 +16,6 @@ Item {
     property string group: "category"
     property int days: 7
     property string day: ""
-    property bool daily: false
     property var filters: ({})
     property string sortKey: "value"
     property bool sortDown: true
@@ -29,8 +28,9 @@ Item {
     property real updatedAt: 0
     property var samples: []
     property var previous: ({})
-    property var overview: ({})
     property var limits: []
+    property int uncounted: 0
+    property real since: 0
     property var calendar: ({})
     property var slots: ({})
     property real now: Date.now() / 1000
@@ -52,8 +52,8 @@ Item {
                 label: "Time"
             }
         })
-    readonly property var groups: [["category", "Category"], ["project", "Project"], ["activity", "Activity"], ["model", "Model"], ["skill", "Skill"], ["agent", "Agent"], ["mcp", "MCP server"], ["source", "Main or subagent"], ["effort", "Effort"], ["type", "Token type"], ["account", "Account"], ["instance", "Host"]]
-    readonly property var timeGroups: ["category", "project", "activity", "model", "instance"]
+    readonly property var groups: [["category", "Category"], ["activity", "Activity"], ["model", "Model"], ["skill", "Skill"], ["agent", "Agent"], ["mcp", "MCP server"], ["source", "Main or subagent"], ["effort", "Effort"], ["type", "Token type"], ["account", "Account"], ["instance", "Host"]]
+    readonly property var timeGroups: ["category", "activity", "model", "instance"]
     readonly property var absent: ({
             skill: "no skill",
             agent: "no agent",
@@ -69,11 +69,12 @@ Item {
             cacheCreation: "cache write"
         })
     readonly property var windowNames: ({
-            five_hour: "5 hours",
+            five_hour: "5h",
             seven_day: "Week"
         })
     readonly property var palette: Colours.light ? ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"] : ["#338ced", "#e76624", "#00a888", "#d28e05", "#e24d8b", "#0aac23", "#9887ef", "#eb6263"]
     readonly property string rest: "other"
+    readonly property int lines: 6
 
     readonly property var span: {
         if (day) {
@@ -89,7 +90,7 @@ Item {
         end.setHours(24, 0, 0, 0);
         return [start.getTime() / 1000, end.getTime() / 1000];
     }
-    readonly property bool hourly: !daily && span[1] - span[0] <= 8 * 86400
+    readonly property bool hourly: span[1] - span[0] <= 2 * 86400
     readonly property string live: piUp ? piLive : (standbys[0] ?? piLive)
 
     readonly property var buckets: {
@@ -137,12 +138,12 @@ Item {
         return Object.values(found).filter(row => row.total > 0).sort((a, b) => b.total - a.total);
     }
     readonly property real total: rows.reduce((sum, row) => sum + row.total, 0)
+    readonly property real before: Object.values(previous).reduce((sum, value) => sum + value, 0)
     readonly property var table: {
         const out = rows.map(row => ({
                     key: row.key,
                     value: row.total,
                     share: total > 0 ? row.total / total : 0,
-                    change: change(row.total, previous[row.key]),
                     deeper: canDrill(row.key)
                 }));
         const direction = sortDown ? -1 : 1;
@@ -170,18 +171,6 @@ Item {
             });
         return out;
     }
-    readonly property var legend: {
-        const out = rows.filter(row => slots[slotKey(row.key)] !== undefined).map(row => ({
-                    key: row.key,
-                    colour: colourOf(row.key)
-                }));
-        if (out.length < rows.length)
-            out.push({
-                key: rest,
-                colour: Colours.palette.m3outline
-            });
-        return out;
-    }
 
     FleetFacts {
         id: fleetFacts
@@ -197,10 +186,6 @@ Item {
                 high = middle - 1;
         }
         return low;
-    }
-
-    function change(value: real, before: var): real {
-        return before > 0 ? value / before - 1 : Infinity;
     }
 
     function keyOf(metric: var): string {
@@ -258,6 +243,10 @@ Item {
         });
     }
 
+    function lineOf(key: string): string {
+        return slots[slotKey(key)] === undefined ? rest : key;
+    }
+
     function toggleHidden(key: string): void {
         const next = Object.assign({}, hidden);
         if (next[key])
@@ -298,7 +287,7 @@ Item {
         for (const name of siblings) {
             if (next[name] !== undefined)
                 continue;
-            const free = palette.findIndex((_, i) => !used.includes(i));
+            const free = palette.findIndex((_, i) => i < lines && !used.includes(i));
             if (free < 0)
                 break;
             next[name] = free;
@@ -315,7 +304,7 @@ Item {
         if (kind === "cost" && value > 0 && value < 0.01)
             return "<$0.01";
         if (kind === "cost")
-            return value >= 1000 ? `$${(value / 1000).toFixed(1)}K` : value >= 100 ? `$${value.toFixed(0)}` : `$${value.toFixed(2)}`;
+            return value >= 999.5 ? `$${(value / 1000).toFixed(1)}K` : value >= 100 ? `$${value.toFixed(0)}` : `$${value.toFixed(2)}`;
         if (kind === "tokens") {
             for (const [size, unit] of [[1e9, "B"], [1e6, "M"], [1e3, "K"]])
                 if (value >= size)
@@ -326,14 +315,6 @@ Item {
         if (value > 0 && minutes < 1)
             return "<1m";
         return minutes < 60 ? `${minutes}m` : `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
-    }
-
-    function compact(value: real): string {
-        if (measure === "time")
-            return value >= 3600 ? `${Math.round(value / 3600)}h` : `${Math.max(1, Math.round(value / 60))}m`;
-        if (measure === "cost")
-            return value >= 1000 ? format(value) : `$${value.toFixed(value >= 9.95 ? 0 : 1)}`;
-        return format(value).replace(/^(\d\d+)\.\d/, "$1");
     }
 
     function countdown(seconds: real): string {
@@ -514,26 +495,11 @@ Item {
             root.previous = before;
             root.assignColours();
         });
-        fetchOverview();
+        fetchLimits();
         fetchCalendar();
     }
 
-    function fetchOverview(): void {
-        const today = midnight(now, 0);
-        const week = midnight(now, -6);
-        const month = midnight(now, -29);
-        const names = Object.keys(measures);
-        const totals = {};
-        let left = names.length;
-        for (const kind of names) {
-            const jobs = periods(kind, "", kind === "time" && !toolTime ? `{kind="claude"}` : "", piUp ? month : week, now, false);
-            gather(jobs, results => {
-                const sum = from => root.joined(results, false).reduce((all, row) => all + row.values.reduce((part, [at, value]) => at >= from ? part + value : part, 0), 0);
-                totals[kind] = root.failed(results) ? [NaN, NaN, NaN] : [sum(today), sum(week), root.piUp ? sum(month) : NaN];
-                if (--left === 0)
-                    root.overview = totals;
-            });
-        }
+    function fetchLimits(): void {
         const latest = name => [live, "query", {
                 query: `last_over_time(${name}[7d])`,
                 time: now
@@ -541,8 +507,19 @@ Item {
         gather({
             used: latest("agent_limit_used_ratio"),
             resets: latest("agent_limit_resets_at_seconds"),
-            read: latest("agent_limit_read_at_seconds")
+            read: latest("agent_limit_read_at_seconds"),
+            uncounted: [live, "query", {
+                    query: "sum(agent_sessions_uncounted)",
+                    time: now
+                }],
+            since: [history, "query", {
+                    query: "min(tfirst_over_time(agent:cost_usd:1h[90d]))",
+                    time: now
+                }]
         }, results => {
+            root.uncounted = parseInt(results.uncounted?.[0]?.value[1] ?? 0);
+            if (results.since)
+                root.since = parseFloat(results.since[0]?.value[1] ?? root.now) - 3600;
             if (!results.used)
                 return;
             const found = {};
@@ -608,7 +585,6 @@ Item {
     }
     onDaysChanged: reload.restart()
     onDayChanged: reload.restart()
-    onDailyChanged: reload.restart()
     onMonthChanged: fetchCalendar()
     onActiveChanged: if (active)
         refresh()
@@ -628,7 +604,7 @@ Item {
         onTriggered: root.refresh()
     }
 
-    readonly property var kept: ["measure", "toolTime", "group", "days", "daily", "filters", "sortKey", "sortDown", "samples", "previous", "overview", "limits", "calendar", "slots", "updatedAt", "piUp"]
+    readonly property var kept: ["measure", "toolTime", "group", "days", "filters", "sortKey", "sortDown", "samples", "previous", "limits", "uncounted", "since", "calendar", "slots", "updatedAt", "piUp"]
 
     Component.onCompleted: {
         const saved = AgentsSnapshot.model;

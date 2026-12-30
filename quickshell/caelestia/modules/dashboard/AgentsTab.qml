@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
+import Quickshell
 import Caelestia.Config
 import qs.components
 import qs.components.controls
@@ -11,9 +12,9 @@ import qs.modules.dashboard.performance
 Item {
     id: root
 
-    readonly property real paneWidth: 1160
-    readonly property real sideWidth: 380
-    readonly property real controlHeight: 34
+    readonly property real paneWidth: 940
+    readonly property real sideWidth: 290
+    readonly property real controlHeight: 30
     readonly property bool narrowed: Object.keys(agents.filters).length > 0 || agents.day !== ""
     property alias agents: agents
 
@@ -60,10 +61,6 @@ Item {
         color: Colours.palette.m3onSurfaceVariant
     }
 
-    component Heading: StyledText {
-        font: Tokens.font.body.builders.medium.weight(Font.Medium).build()
-    }
-
     ColumnLayout {
         id: layout
 
@@ -72,171 +69,109 @@ Item {
 
         RowLayout {
             Layout.fillWidth: true
-            spacing: Tokens.spacing.medium
+            spacing: Tokens.spacing.large * 2
 
-            StyledText {
-                text: "Agents"
-                font: Tokens.font.title.small
-                color: Colours.palette.m3primary
-            }
+            ColumnLayout {
+                Layout.alignment: Qt.AlignVCenter
+                spacing: 0
 
-            StyledText {
-                text: agents.error ? agents.error : !agents.piUp ? "pi not answering: the last 7 days, from a standby" : agents.updatedAt ? `updated ${new Date(agents.updatedAt * 1000).toLocaleTimeString(Qt.locale(), "HH:mm")}` : "loading"
-                font: Tokens.font.body.small
-                color: agents.error ? Colours.palette.m3error : Colours.palette.m3onSurfaceVariant
-            }
-        }
+                StyledText {
+                    text: agents.error && agents.rows.length === 0 ? "–" : agents.format(agents.total)
+                    font: Tokens.font.headline.medium
+                }
 
-        RowLayout {
-            Layout.fillWidth: true
-            spacing: Tokens.spacing.large
-
-            Repeater {
-                model: [["Today", 0], ["7 days", 1], ["30 days", 2]]
-
-                Card {
-                    id: tile
-
-                    required property var modelData
-                    readonly property var value: kind => agents.overview[kind]?.[modelData[1]]
-
-                    function show(kind: string): string {
-                        const amount = value(kind);
-                        return amount === undefined || isNaN(amount) ? "–" : agents.formatAs(kind, amount);
+                Caption {
+                    color: agents.error ? Colours.palette.m3error : Colours.palette.m3onSurfaceVariant
+                    text: {
+                        if (agents.error)
+                            return agents.error;
+                        if (!agents.piUp)
+                            return "pi is off: the last 7 days only";
+                        const period = agents.day ? "this day" : agents.days === 1 ? "last 24 hours" : `last ${agents.days} days`;
+                        if (agents.since > agents.span[0])
+                            return `since ${new Date(agents.since * 1000).toLocaleString(Qt.locale(), "ddd d MMM, HH:mm")}`;
+                        const change = agents.before > 0 ? Math.round((agents.total / agents.before - 1) * 100) : NaN;
+                        return isNaN(change) ? period : `${period}, ${change >= 0 ? "+" : "−"}${Math.abs(change)}%`;
                     }
+                }
+            }
 
-                    Layout.preferredWidth: 180
-                    Layout.fillHeight: true
-                    implicitHeight: figures.implicitHeight + Tokens.padding.medium * 2
+            Item {
+                Layout.fillWidth: true
+            }
 
-                    ColumnLayout {
-                        id: figures
+            ColumnLayout {
+                spacing: Tokens.spacing.small
 
-                        anchors.left: parent.left
-                        anchors.right: parent.right
-                        anchors.verticalCenter: parent.verticalCenter
-                        anchors.margins: Tokens.padding.medium
-                        spacing: 0
+                Repeater {
+                    model: [...new Set(agents.limits.map(entry => entry.account))]
+
+                    RowLayout {
+                        id: account
+
+                        required property string modelData
+
+                        spacing: Tokens.spacing.large
 
                         Caption {
-                            text: tile.modelData[0]
-                        }
-
-                        StyledText {
-                            text: tile.show(agents.measure)
-                            font: Tokens.font.title.medium
+                            text: `Account ${account.modelData}`
                         }
 
                         Repeater {
-                            model: ["cost", "tokens", "time"].filter(kind => kind !== agents.measure)
+                            model: agents.limits.filter(entry => entry.account === account.modelData)
 
-                            Caption {
-                                required property string modelData
+                            ColumnLayout {
+                                id: limit
 
-                                text: modelData === "tokens" ? `${tile.show(modelData)} tokens` : tile.show(modelData)
-                            }
-                        }
-                    }
-                }
-            }
+                                required property var modelData
+                                readonly property bool passed: modelData.resets > 0 && modelData.resets <= agents.now
+                                readonly property bool old: agents.now - modelData.read > 6 * 3600
+                                readonly property real used: passed ? 0 : modelData.used
 
-            Card {
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                implicitHeight: limitGrid.implicitHeight + Tokens.padding.medium * 2
+                                Layout.preferredWidth: 180
+                                opacity: old ? 0.5 : 1
+                                spacing: 3
 
-                GridLayout {
-                    id: limitGrid
-
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.verticalCenter: parent.verticalCenter
-                    anchors.margins: Tokens.padding.medium
-                    columns: 2
-                    columnSpacing: Tokens.spacing.large
-                    rowSpacing: Tokens.spacing.small
-
-                    Repeater {
-                        model: agents.limits
-
-                        ColumnLayout {
-                            id: limit
-
-                            required property var modelData
-                            readonly property bool passed: modelData.resets > 0 && modelData.resets <= agents.now
-                            readonly property real age: agents.now - modelData.read
-                            readonly property bool old: age > 6 * 3600
-                            readonly property real used: passed ? 0 : modelData.used
-
-                            Layout.fillWidth: true
-                            Layout.preferredWidth: 1
-                            opacity: old ? 0.6 : 1
-                            spacing: 2
-
-                            RowLayout {
-                                Layout.fillWidth: true
-
-                                StyledText {
-                                    text: `Account ${limit.modelData.account}, ${(agents.windowNames[limit.modelData.window] ?? limit.modelData.window).toLowerCase()}`
-                                    font: Tokens.font.body.small
-                                }
-
-                                Item {
+                                RowLayout {
                                     Layout.fillWidth: true
-                                }
 
-                                MaterialIcon {
-                                    visible: limit.used >= 0.9
-                                    text: "warning"
-                                    color: Colours.palette.m3error
-                                }
+                                    Caption {
+                                        Layout.fillWidth: true
+                                        text: `${agents.windowNames[limit.modelData.window] ?? limit.modelData.window} ${Math.round(limit.used * 100)}%`
+                                        color: limit.used >= 0.9 ? Colours.palette.m3error : Colours.palette.m3onSurface
+                                    }
 
-                                StyledText {
-                                    text: limit.passed ? "reset" : `${Math.round(limit.used * 100)}%`
-                                    font: Tokens.font.body.builders.small.weight(Font.Bold).build()
+                                    Caption {
+                                        text: limit.passed ? "reset" : limit.modelData.resets ? `resets ${agents.countdown(limit.modelData.resets - agents.now)}` : ""
+                                    }
                                 }
-                            }
-
-                            Rectangle {
-                                Layout.fillWidth: true
-                                implicitHeight: 6
-                                radius: 3
-                                color: Qt.alpha(fill.color, 0.25)
 
                                 Rectangle {
-                                    id: fill
+                                    Layout.fillWidth: true
+                                    implicitHeight: 3
+                                    radius: 2
+                                    color: Qt.alpha(fill.color, 0.25)
 
-                                    width: parent.width * Math.min(1, limit.used)
-                                    height: parent.height
-                                    radius: 3
-                                    color: limit.used >= 0.9 ? Colours.palette.m3error : Colours.palette.m3primary
-                                }
-                            }
+                                    Rectangle {
+                                        id: fill
 
-                            Caption {
-                                Layout.fillWidth: true
-                                Layout.preferredWidth: 1
-                                elide: Text.ElideRight
-                                text: {
-                                    const ago = seconds => `${agents.countdown(seconds).split(" ")[0]} ago`;
-                                    const seen = limit.old ? `, read ${ago(limit.age)}` : "";
-                                    if (limit.passed)
-                                        return `reset ${ago(agents.now - limit.modelData.resets)}${seen}`;
-                                    if (!limit.modelData.resets)
-                                        return `not started${seen}`;
-                                    const at = new Date(limit.modelData.resets * 1000);
-                                    return `resets in ${agents.countdown(limit.modelData.resets - agents.now)}, ${at.toLocaleString(Qt.locale(), "ddd HH:mm")}${seen}`;
+                                        width: parent.width * Math.min(1, limit.used)
+                                        height: parent.height
+                                        radius: 2
+                                        color: limit.used >= 0.9 ? Colours.palette.m3error : Colours.palette.m3primary
+                                    }
                                 }
                             }
                         }
                     }
-
-                    Caption {
-                        visible: agents.limits.length === 0
-                        text: agents.error ? "Usage limits could not be loaded." : agents.loading ? "Loading limits" : "Usage limits appear once a Claude session has been open."
-                    }
                 }
             }
+        }
+
+        Caption {
+            objectName: "uncounted"
+            visible: agents.uncounted > 0
+            text: `${agents.uncounted} open ${agents.uncounted === 1 ? "session is" : "sessions are"} not counted until restarted.`
         }
 
         RowLayout {
@@ -257,36 +192,50 @@ Item {
                 }
             }
 
-            RowLayout {
+            StyledSwitch {
+                objectName: "tool time"
                 visible: agents.measure === "time"
-                spacing: Tokens.spacing.small
+                checked: agents.toolTime
+                onToggled: agents.toolTime = checked
+            }
 
-                StyledSwitch {
-                    objectName: "tool time"
-                    checked: agents.toolTime
-                    onToggled: agents.toolTime = checked
-                }
-
-                Caption {
-                    text: "Include tool time"
-                }
+            Caption {
+                visible: agents.measure === "time"
+                text: "with tools"
             }
 
             Item {
                 Layout.fillWidth: true
             }
 
-            Repeater {
-                model: [["Hourly", false], ["Daily", true]]
+            Choice {
+                id: grouping
 
-                Choice {
-                    required property var modelData
+                objectName: "grouping"
+                text: `By ${agents.groups.find(entry => entry[0] === agents.group)[1].toLowerCase()} ▾`
+                onPicked: menu.expanded = !menu.expanded
 
-                    objectName: `step ${modelData[0]}`
-                    visible: agents.days <= 7 && !agents.day
-                    text: modelData[0]
-                    selected: agents.daily === modelData[1]
-                    onPicked: agents.daily = modelData[1]
+                Menu {
+                    id: menu
+
+                    objectName: "menu"
+                    attachTo: grouping
+                    items: choices.instances
+                    active: items.find(item => item.value === agents.group) ?? null
+                    onItemSelected: item => agents.group = item.value
+
+                    Variants {
+                        id: choices
+
+                        model: agents.groups.filter(entry => agents.applies(entry[0]))
+
+                        MenuItem {
+                            required property var modelData
+
+                            text: modelData[1]
+                            value: modelData[0]
+                        }
+                    }
                 }
             }
 
@@ -295,7 +244,7 @@ Item {
             }
 
             Repeater {
-                model: [["24 hours", 1], ["7 days", 7], ["30 days", 30], ["90 days", 90]]
+                model: [["24h", 1], ["7d", 7], ["30d", 30], ["90d", 90]]
 
                 Choice {
                     required property var modelData
@@ -313,37 +262,8 @@ Item {
 
         Flow {
             Layout.fillWidth: true
-            spacing: Tokens.spacing.medium
-
-            Caption {
-                text: "Group by"
-            }
-
-            Repeater {
-                model: agents.groups
-
-                Choice {
-                    required property var modelData
-
-                    objectName: `group ${modelData[0]}`
-                    text: modelData[1]
-                    selected: agents.group === modelData[0]
-                    available: agents.applies(modelData[0])
-                    onPicked: agents.group = modelData[0]
-                }
-            }
-        }
-
-        Flow {
-            Layout.fillWidth: true
+            visible: root.narrowed
             spacing: Tokens.spacing.small
-
-            Caption {
-                visible: !root.narrowed
-                height: root.controlHeight
-                verticalAlignment: Text.AlignVCenter
-                text: "Click a table row to filter by it, or a calendar day to see its hours."
-            }
 
             Repeater {
                 model: (agents.day ? [["day", agents.day]] : []).concat(Object.keys(agents.filters).map(name => [name, agents.filters[name]]))
@@ -428,57 +348,6 @@ Item {
             agents: agents
         }
 
-        Flow {
-            Layout.fillWidth: true
-            Layout.leftMargin: graph.axisWidth
-            spacing: Tokens.spacing.medium
-
-            Repeater {
-                model: agents.legend
-
-                Row {
-                    id: entry
-
-                    required property var modelData
-                    readonly property bool off: agents.hidden[modelData.key] === true
-
-                    objectName: `legend ${modelData.key}`
-                    spacing: 6
-                    opacity: off ? 0.45 : 1
-
-                    Rectangle {
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: 10
-                        height: 10
-                        radius: 2
-                        color: entry.off ? "transparent" : entry.modelData.colour
-                        border.width: 1
-                        border.color: entry.modelData.colour
-                    }
-
-                    StyledText {
-                        text: entry.modelData.key
-                        font: Tokens.font.body.small
-
-                        Rectangle {
-                            visible: entry.off
-                            anchors.verticalCenter: parent.verticalCenter
-                            width: parent.width
-                            height: 1
-                            color: parent.color
-                        }
-
-                        MouseArea {
-                            anchors.fill: parent
-                            anchors.leftMargin: -16
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: agents.toggleHidden(entry.modelData.key)
-                        }
-                    }
-                }
-            }
-        }
-
         RowLayout {
             Layout.fillWidth: true
             spacing: Tokens.spacing.large * 2
@@ -494,7 +363,7 @@ Item {
                     spacing: Tokens.spacing.small
 
                     Repeater {
-                        model: [["name", agents.groups.find(entry => entry[0] === agents.group)[1], 0], ["value", agents.measures[agents.measure].label, 90], ["share", "Share", 70], ["change", "Change", 90]]
+                        model: [["name", agents.groups.find(entry => entry[0] === agents.group)[1], 0], ["value", agents.measures[agents.measure].label, 90], ["share", "Share", 60]]
 
                         Choice {
                             id: header
@@ -529,6 +398,8 @@ Item {
                             id: row
 
                             required property var modelData
+                            readonly property string line: agents.lineOf(modelData.key)
+                            readonly property bool off: agents.hidden[line] === true
 
                             objectName: `row ${modelData.key}`
                             width: list.width
@@ -545,16 +416,20 @@ Item {
                                 spacing: Tokens.spacing.small
 
                                 Rectangle {
+                                    objectName: "dot"
                                     implicitWidth: 10
                                     implicitHeight: 10
-                                    radius: 2
-                                    color: agents.colourOf(row.modelData.key)
+                                    radius: 5
+                                    color: row.off ? "transparent" : agents.colourOf(row.modelData.key)
+                                    border.width: 2
+                                    border.color: agents.colourOf(row.modelData.key)
                                 }
 
                                 StyledText {
                                     Layout.fillWidth: true
                                     text: row.modelData.key
                                     elide: Text.ElideMiddle
+                                    opacity: row.off ? 0.5 : 1
                                     font: Tokens.font.body.small
                                 }
 
@@ -572,18 +447,10 @@ Item {
                                 }
 
                                 StyledText {
-                                    Layout.preferredWidth: 70
+                                    Layout.preferredWidth: 60
                                     horizontalAlignment: Text.AlignRight
                                     text: `${(row.modelData.share * 100).toFixed(row.modelData.share < 0.1 ? 1 : 0)}%`
                                     font: Tokens.font.mono.small
-                                }
-
-                                StyledText {
-                                    Layout.preferredWidth: 90
-                                    horizontalAlignment: Text.AlignRight
-                                    text: !agents.piUp ? "–" : row.modelData.change === Infinity ? "new" : `${row.modelData.change >= 0 ? "+" : "−"}${Math.abs(row.modelData.change * 100).toFixed(0)}%`
-                                    font: Tokens.font.mono.small
-                                    color: Colours.palette.m3onSurfaceVariant
                                 }
                             }
 
@@ -592,8 +459,8 @@ Item {
 
                                 anchors.fill: parent
                                 hoverEnabled: true
-                                cursorShape: row.modelData.deeper ? Qt.PointingHandCursor : Qt.ArrowCursor
-                                onClicked: agents.pick(row.modelData.key)
+                                cursorShape: row.modelData.deeper || mouseX < 24 ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                onClicked: event => event.x < 24 ? agents.toggleHidden(row.line) : agents.pick(row.modelData.key)
                             }
                         }
                     }
@@ -624,9 +491,9 @@ Item {
                     Layout.fillWidth: true
                     month: bar.month
                     today: agents.dateKey(agents.now)
-                    cellHeight: 50
-                    format: value => agents.compact(value)
-                    strength: value => peak > 0 ? 0.08 + 0.47 * value / peak : 0
+                    cellHeight: 28
+                    format: () => ""
+                    strength: value => peak > 0 ? 0.08 + 0.5 * value / peak : 0
                     describe: cell => ({
                                 total: agents.calendar[cell.key] ?? 0
                             })
