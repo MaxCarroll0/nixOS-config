@@ -212,6 +212,8 @@ in
               apheleia
               nix-ts-mode
               magit
+              minions
+              moody
               envrc
               auctex
               vertico
