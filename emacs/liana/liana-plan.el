@@ -108,6 +108,7 @@ PLAN is the context of the plan for this week or month, if there is one."
             ('pool (add 800 (format "in the plan for %s" (liana-period-title (plist-get plan :name)))))))
         (pcase-let ((`(,_ ,wanted ,had ,_) (assoc (plist-get item :theme) (plist-get plan :shares))))
           (when wanted
+            (when (zerop wanted) (add -1000 nil))
             (let ((behind (- wanted (or had 0))))
               (when (> behind 0.05)
                 (add (round (* 1500 behind))
