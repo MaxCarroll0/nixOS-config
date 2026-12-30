@@ -6,7 +6,7 @@ usage: liana-notes words TEXT       notes containing TEXT
        liana-notes links ID         notes linked to or from ID
        liana-notes add [--from SOURCE] fleeting|task TITLE [- < BODY]
        liana-notes plan PERIOD           my plan for week, month, year, five-year, 2027-W01, 2027-01 or 2027, and what bears on it
-       liana-notes plan PERIOD - < LINES change it: + [DAY: ]TITLE, * [DAY: ]NEW TASK [| PROJECT], - TITLE, = THEME WEIGHT, > REMARK
+       liana-notes plan PERIOD - < LINES change it: + [DAY: ]TITLE, * [DAY: ]NEW TASK [| PROJECT], # NEW PROJECT [| GOAL], - TITLE, = THEME WEIGHT, > REMARK
        liana-notes edit ID OLD < NEW     put NEW in place of OLD in a note, or at its end if OLD is ""
        liana-notes suggestions [DAYS]    what sessions suggested, and what I took of it
 Notes are listed as ID, class, title and file, separated by tabs.

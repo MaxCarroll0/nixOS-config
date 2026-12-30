@@ -160,7 +160,8 @@ A task newly given a day, which shows no state yet, is scheduled on it."
                        (seq-filter (lambda (item)
                                      (let ((due (plist-get item :deadline)))
                                        (and (liana-plan--open-p item) (not (string-empty-p (plist-get item :id)))
-                                            (not (string-empty-p due)) (not (string< end due)))))
+                                            (not (string-empty-p due)) (not (string< end due))
+                                            (or (string< due (liana-day)) (not (string< due (liana-period-start name)))))))
                                    items)))))))
 
 (defun liana-longer--themes (name)
@@ -419,12 +420,25 @@ LABEL is a shorter period such as \"Monday\" or \"W02\"; a task given a day is s
   (pcase-let ((`(,label ,rest) (and (string-match "\\`\\([^:]+\\): +\\(.*\\)\\'" text) (list (match-string 1 text) (match-string 2 text)))))
     (if (and label (liana-period--find-part label (liana-period--parts name))) (cons label rest) (cons nil text))))
 
+(defun liana-longer--new-project (name text)
+  "Create the project that TEXT describes as \"TITLE[ | GOAL]\", a fleeting note, and put it in the plan for the period NAME."
+  (pcase-let* ((`(,title ,goal) (split-string text " | ")) (goal (and goal (liana-part-note (liana-longer--find goal)))) (id (liana-add-heading title "fleeting")))
+    (with-current-buffer (liana-buffer (vulpea-note-path (vulpea-db-get-by-id id)))
+      (org-with-wide-buffer
+       (goto-char (org-find-property "ID" id))
+       (org-set-tags (append (org-get-tags nil t) '("project")))
+       (when goal (liana-metadata-put-goal goal)))
+      (save-buffer)
+      (vulpea-db-update-file buffer-file-name))
+    (liana-longer-add name id)))
+
 (defun liana-longer--change (name change)
-  (unless (string-match "\\`\\([-+=>*]\\) +\\(.+\\)\\'" change) (user-error "Start with + - = > or *"))
+  (unless (string-match "\\`\\([-+=>*#]\\) +\\(.+\\)\\'" change) (user-error "Start with + - * # = or >"))
   (let ((text (match-string 2 change)) (kind (match-string 1 change)))
     (pcase kind
       ("+" (pcase-let ((`(,label . ,what) (liana-longer--labelled name text))) (liana-longer-add name what label)))
       ("*" (liana-longer--new-task name text))
+      ("#" (liana-longer--new-project name text))
       ("-" (liana-longer-drop name text))
       (">" (liana-longer-remark name text))
       ("=" (let ((theme (or (car (sort (seq-filter (lambda (theme) (string-prefix-p (concat theme " ") text t)) (mapcar #'cdr (liana-themes))) :key #'length :reverse t))
