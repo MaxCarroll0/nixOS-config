@@ -617,7 +617,7 @@ Item {
                 colour: root.dim
             },
             {
-                text: !brief || task.depth > 0 ? "" : task.loose ? task.label : Agenda.grouping !== "project" && task.project ? task.category : "",
+                text: !brief || task.depth > 0 ? "" : task.loose ? task.label : Agenda.grouping !== "project" ? task.project?.title ?? "" : "",
                 colour: root.dim
             },
             {
