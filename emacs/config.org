@@ -597,9 +597,6 @@ through =wm-light-windows= while the window manager is in NORMAL.
 (defface wm-mode-line-ribbon '((t))
   "Text on a ribbon in the selected window's mode line.")
 
-(defface wm-mode-line-ribbon-dim '((t))
-  "Secondary text on a ribbon in the selected window's mode line.")
-
 (defface wm-mode-line-ribbon-resting '((t))
   "Ribbon in the mode line of a window that is not selected.")
 
@@ -814,8 +811,6 @@ stays legible on both shades.
 (defun wm-colour-ribbons (frame shade ink)
   "Give the ribbons of FRAME's active mode line the background SHADE and text in INK."
   (set-face-attribute 'wm-mode-line-ribbon frame :background shade :foreground ink)
-  (set-face-attribute 'wm-mode-line-ribbon-dim frame
-                      :foreground (wm-blend ink shade wm-mode-line-dim-strength))
   (set-face-attribute 'wm-mode-line-added frame
                       :foreground (wm-legible-hue (wm-role "ansi14") (wm-ink shade)))
   (set-face-attribute 'wm-mode-line-removed frame
@@ -914,14 +909,15 @@ stays legible on both shades.
 ** Mode line
 
 The project and the directory within it are on the far left, then the buffer on a moody tab with a mark
-for saved, edited or read only, its git state and its mode. Minor modes are centred; state and position are on the
-right. Moody's slants divide them, on the bar or on ribbons in a shade of it. Each segment has a rank: a
-narrow window drops the ribbons, shows minor modes by acronym (with their state, such as Flyspell's
-language), then keeps the highest that fit, and shortens the buffer name last. A click opens what the
-segment names: magit, the diff, the list of errors. On the project or the directory it finds a file
-there, and a control click opens dired; hovering over the directory shows all of it. The tab, the mode
-and =C-h M= open a transient menu with everything, and a right click, or =t= in that menu, lists the
-minor modes that minions knows, to toggle.
+for saved, edited or read only, its git state and its mode. Each part slants into the next, in alternate
+shades of the bar, and no part is empty: the spare width goes to the minor modes, which are centred, or
+else to the mode. State and position are on the right. Each segment has a rank: a narrow window drops
+the slants, shows minor modes by acronym (with their state, such as Flyspell's language), then keeps the
+highest that fit, and shortens the buffer name last. A click opens what the segment names: magit, the
+diff, the list of errors. On the project or the directory it finds a file there, and a control click
+opens dired; hovering over the directory shows all of it. The tab, the mode and =C-h M= open a transient
+menu with everything, and a right click, or =t= in that menu, lists the minor modes that minions knows,
+to toggle.
 
 #+begin_src emacs-lisp
 
@@ -967,23 +963,19 @@ minor modes that minions knows, to toggle.
   "Columns the directory may take.")
 
 (defvar wm-mode-line-groups
-  '((edge (path wm-mode-line-project wm-mode-line-directory))
-    (left (ribbon wm-mode-line-branch wm-mode-line-changes)
-          (bar wm-mode-line-mode))
-    (centre (ribbon wm-mode-line-minor-modes))
-    (right (bar wm-mode-line-misc wm-mode-line-words)
-           (ribbon wm-mode-line-environment wm-mode-line-server wm-mode-line-flags
-                   wm-mode-line-diagnostics)
-           (ribbon wm-mode-line-line wm-mode-line-column wm-mode-line-extent)))
-  "Groups of segments by part of the mode line, the buffer's tab coming after `edge'.
-A group says where it is drawn, then functions that each give nil, one segment (RANK . TEXT),
-or a list of them.")
+  '((path wm-mode-line-project wm-mode-line-directory)
+    (row wm-mode-line-branch wm-mode-line-changes)
+    (wide wm-mode-line-mode)
+    (stretch wm-mode-line-minor-modes)
+    (row wm-mode-line-misc wm-mode-line-words)
+    (row wm-mode-line-environment wm-mode-line-server wm-mode-line-flags wm-mode-line-diagnostics)
+    (row wm-mode-line-line wm-mode-line-column wm-mode-line-extent))
+  "Groups of segments from left to right, the buffer's tab coming after the first.
+A group says how it is laid out, then functions that each give nil, one segment (RANK . TEXT),
+or a list of them. The spare width goes to the group that says `stretch' or `tight', or else to the `wide' one.")
 
 (defvar wm-mode-line-short nil
   "Whether minor modes are being shown by acronym.")
-
-(defvar wm-mode-line-on-ribbon nil
-  "Whether the segments being made go on a ribbon.")
 
 (defun wm-mode-line-render (construct)
   "Text of mode line CONSTRUCT without surrounding space."
@@ -1425,9 +1417,7 @@ What the bar itself shows.
     (cons rank (wm-mode-line-clickable
                 (if dim
                     (propertize text 'face (and (mode-line-window-selected-p)
-                                                (if wm-mode-line-on-ribbon
-                                                    'wm-mode-line-ribbon-dim
-                                                  'wm-mode-line-dim)))
+                                                'wm-mode-line-dim))
                   text)))))
 
 (defun wm-mode-line-alert (text)
@@ -1523,7 +1513,7 @@ What the bar itself shows.
       ""
     (propertize (concat sign (if (< count 1000) (number-to-string count)
                                (format "%dk" (/ count 1000))))
-                'face (and wm-mode-line-on-ribbon face))))
+                'face (and (wm-mode-line-ribbons-p) face))))
 
 (defun wm-mode-line-changes ()
   "Lines changed since the last commit."
@@ -1674,30 +1664,22 @@ Fit to the width of the window.
   "Pixels of one slanted edge."
   (if (display-graphic-p) (/ (wm-mode-line-height) 2) 0))
 
-(defun wm-mode-line-ribbon-place-p (place)
-  "Whether segments at PLACE are drawn on a ribbon in this window."
-  (and (memq place '(ribbon tight-ribbon)) (wm-mode-line-ribbons-p)))
-
 (defun wm-mode-line-group (group)
   "GROUP with its functions replaced by the segments they give."
-  (let ((wm-mode-line-on-ribbon (wm-mode-line-ribbon-place-p (car group))))
-    (cons (car group)
-          (mapcan (lambda (function)
-                    (let ((made (funcall function)))
-                      (cond ((null made) nil)
-                            ((numberp (car made)) (list made))
-                            (t (copy-sequence made)))))
-                  (cdr group)))))
-
-(defun wm-mode-line-ribbon-cost ()
-  "Columns a ribbon takes beyond its segments."
-  (if (wm-mode-line-ribbons-p)
-      (+ 1 (ceiling (* 2 (wm-mode-line-slant-width)) (frame-char-width)))
-    0))
+  (cons (car group)
+        (mapcan (lambda (function)
+                  (let ((made (funcall function)))
+                    (cond ((null made) nil)
+                          ((numberp (car made)) (list made))
+                          (t (copy-sequence made)))))
+                (cdr group))))
 
 (defun wm-mode-line-fit (groups room)
   "GROUPS with those segments that fit in ROOM columns, chosen from the highest rank down."
-  (let (kept opened)
+  (let ((edge (if (wm-mode-line-ribbons-p)
+                  (ceiling (wm-mode-line-slant-width) (frame-char-width))
+                0))
+        kept opened)
     (pcase-dolist (`(,segment . ,group)
                    (seq-sort-by #'caar #'>
                                 (mapcan (lambda (group)
@@ -1705,10 +1687,9 @@ Fit to the width of the window.
                                                   (cdr group)))
                                         groups)))
       (let ((width (+ (string-width (cdr segment))
-                      (if (and (eq (car group) 'tight-ribbon) (memq group opened)) 1 2)
-                      (if (and (wm-mode-line-ribbon-place-p (car group)) (not (memq group opened)))
-                          (wm-mode-line-ribbon-cost)
-                        0))))
+                      (cond ((not (memq group opened)) (+ 2 edge))
+                            ((eq (car group) 'tight) 1)
+                            (t 2)))))
         (when (<= width room)
           (setq room (- room width))
           (push group opened)
@@ -1721,52 +1702,61 @@ Fit to the width of the window.
   "GROUP, made from SPEC, with its minor modes by acronym and closer together."
   (if (memq 'wm-mode-line-minor-modes spec)
       (let ((wm-mode-line-short t))
-        (cons 'tight-ribbon (cdr (wm-mode-line-group spec))))
+        (cons 'tight (cdr (wm-mode-line-group spec))))
     group))
 
+(defun wm-mode-line-drop-lone-icon (group)
+  "GROUP, emptied when only the icon of the minor modes is left."
+  (if (and (memq (car group) '(stretch tight)) (null (cddr group))) (list (car group)) group))
+
 (defun wm-mode-line-arrange (room)
-  "Groups that fit in ROOM columns, by part, with acronyms only when the full names do not fit."
-  (let* ((specs (mapcan (lambda (part) (copy-sequence (cdr part))) wm-mode-line-groups))
-         (groups (mapcar #'wm-mode-line-group specs))
+  "Groups that fit in ROOM columns, with acronyms only when the full names do not fit."
+  (let* ((groups (mapcar #'wm-mode-line-group wm-mode-line-groups))
          (fitted (wm-mode-line-fit groups room)))
     (unless (equal (mapcar #'length groups) (mapcar #'length fitted))
-      (setq fitted (wm-mode-line-fit (cl-mapcar #'wm-mode-line-shorten-group specs groups) room)))
-    (mapcar (lambda (part)
-              (cons (car part) (cl-loop repeat (length (cdr part)) collect (pop fitted))))
-            wm-mode-line-groups)))
+      (setq fitted (wm-mode-line-fit
+                    (cl-mapcar #'wm-mode-line-shorten-group wm-mode-line-groups groups) room)))
+    (mapcar #'wm-mode-line-drop-lone-icon fitted)))
 
-(defun wm-mode-line-ribbon (text)
-  "TEXT on a ribbon, after a gap."
-  (let* ((text (copy-sequence text))
-         (selected (mode-line-window-selected-p))
-         (moody-ribbon-background (list (if selected 'wm-mode-line-ribbon 'wm-mode-line-ribbon-resting)
-                                        :background)))
-    (add-face-text-property 0 (length text)
-                            (if selected 'wm-mode-line-ribbon 'wm-mode-line-ribbon-resting) t text)
-    (concat " " (string-join (moody-ribbon text nil 'up)))))
+(defun wm-mode-line-text (group)
+  "Text of the segments of GROUP, or nil when it has none."
+  (when (cdr group)
+    (mapconcat #'cdr (cdr group)
+               (cond ((eq (car group) 'tight) " ")
+                     ((not (eq (car group) 'path)) "  ")
+                     ((string-match-p "\\`[/~]" (cdar (last group))) " ")
+                     (t "/")))))
 
-(defun wm-mode-line-separator (place segments)
-  "What goes between SEGMENTS drawn at PLACE."
-  (cond ((eq place 'tight-ribbon) " ")
-        ((not (eq place 'path)) "  ")
-        ((string-match-p "\\`[/~]" (cdar (last segments))) " ")
-        (t "/")))
+(defun wm-mode-line-space (pixels)
+  "Blank of PIXELS."
+  (propertize " " 'display `(space :width (,(max 0 pixels)))))
 
-(defun wm-mode-line-draw (groups)
-  "Text of GROUPS and its width in pixels."
-  (let ((column (frame-char-width))
-        (pixels 0)
-        (text ""))
-    (pcase-dolist (`(,place . ,segments) groups)
-      (when segments
-        (let* ((ribbon (wm-mode-line-ribbon-place-p place))
-               (body (mapconcat #'cdr segments (wm-mode-line-separator place segments))))
-          (setq text (concat text (if ribbon (wm-mode-line-ribbon body) (concat "  " body)))
-                pixels (+ pixels (* column (string-width body))
-                          (if ribbon
-                              (+ (* 3 column) (* 2 (wm-mode-line-slant-width)))
-                            (* 2 column)))))))
-    (cons text pixels)))
+(defun wm-mode-line-edge (from to)
+  "Slanted edge between the colours FROM and TO."
+  (propertize "|" 'display (funcall moody-slant-function 'up to to from)))
+
+(defun wm-mode-line-chain (texts stretched spare lead from)
+  "TEXTS as segments that touch, in alternate shades, the first slanting out of the colour FROM.
+The one numbered STRETCHED is SPARE pixels wider, LEAD of them before its text."
+  (let* ((selected (mode-line-window-selected-p))
+         (ribbons (wm-mode-line-ribbons-p))
+         (bar (if selected 'mode-line-active 'mode-line-inactive))
+         (ribbon (if selected 'wm-mode-line-ribbon 'wm-mode-line-ribbon-resting)))
+    (string-join
+     (seq-map-indexed
+      (lambda (text index)
+        (let* ((shaded (and ribbons (cl-evenp index)))
+               (colour (face-attribute (if shaded ribbon bar) :background nil t))
+               (wide (eql index stretched))
+               (body (concat (if wide (wm-mode-line-space lead) "") " " text " "
+                             (if wide (wm-mode-line-space (- spare lead)) ""))))
+          (when shaded
+            (add-face-text-property 0 (length body) ribbon t body))
+          (prog1 (concat (if (and (display-graphic-p) (or ribbons (zerop index)))
+                             (wm-mode-line-edge from colour)
+                           "") body)
+            (setq from colour))))
+      texts))))
 
 (defun wm-mode-line-mark ()
   "Mark for whether this file is saved, edited or read only, or nothing for other buffers."
@@ -1785,57 +1775,46 @@ Fit to the width of the window.
           (slanted (moody-tab text))
           (t (cdr (moody-tab text))))))
 
-(defun wm-mode-line-join (tab ribbon)
-  "Parts of TAB, then the text of RIBBON, with one slanted edge between them."
-  (let ((edge (car (last tab)))
-        (shade (face-attribute (if (mode-line-window-selected-p) 'wm-mode-line-ribbon
-                                 'wm-mode-line-ribbon-resting)
-                               :background nil t)))
-    (concat (string-join (butlast tab))
-            (if (eq (car-safe (get-text-property 0 'display edge)) 'image)
-                (propertize edge 'display
-                            (funcall moody-slant-function 'up shade shade
-                                     (face-attribute 'default :background nil t)))
-              (substring ribbon 1 2))
-            (substring ribbon 2))))
-
-(defun wm-mode-line-space (pixels)
-  "Blank of PIXELS."
-  (propertize " " 'display `(space :width (,(max 0 pixels)))))
+(defun wm-mode-line-tab-colour (tab)
+  "Background that TAB ends in: the buffer's, or the bar's when the tab is closed."
+  (face-attribute (cond ((eq (car-safe (get-text-property 0 'display (car (last tab)))) 'image)
+                         'default)
+                        ((mode-line-window-selected-p) 'mode-line-active)
+                        (t 'mode-line-inactive))
+                  :background nil t))
 
 (defun wm-mode-line ()
   "The mode line of the window being drawn."
-  (pcase-let* ((column (frame-char-width))
-               (slant (wm-mode-line-slant-width))
-               (pixels (- (window-pixel-width) (window-right-divider-width)))
-               (name (car (wm-mode-line-name)))
-               (mark (wm-mode-line-mark))
-               (ribbons (wm-mode-line-ribbons-p))
-               (fixed (+ slant (if ribbons slant 0) (* column (+ 4 (length mark)))))
-               (parts (wm-mode-line-arrange
-                       (- (/ (- pixels fixed) column)
-                          (min (string-width name) wm-mode-line-name-room))))
-               (`(,edge . ,edge-pixels) (wm-mode-line-draw (alist-get 'edge parts)))
-               (`(,left . ,left-pixels) (wm-mode-line-draw (alist-get 'left parts)))
-               (joined (wm-mode-line-ribbon-place-p (car (seq-find #'cdr (alist-get 'left parts)))))
-               (`(,centre . ,centre-pixels) (wm-mode-line-draw (alist-get 'centre parts)))
-               (`(,right . ,right-pixels) (wm-mode-line-draw (alist-get 'right parts)))
-               (slanted (and ribbons (> edge-pixels 0)))
-               (joint (cond (slanted (+ slant column)) ((> edge-pixels 0) column) (t 0)))
-               (room (- pixels edge-pixels joint left-pixels centre-pixels right-pixels
-                        (if joined (- column) slant)
-                        (* column (+ 3 (length mark)))))
-               (title (wm-mode-line-shorten name (/ room column)))
-               (spare (max 0 (- room (* column (string-width title)))))
-               (used (- pixels spare centre-pixels right-pixels column))
-               (tab (wm-mode-line-tab mark title slanted))
-               (before (min spare (max 0 (- (/ (- pixels centre-pixels) 2) used)))))
+  (let* ((column (frame-char-width))
+         (slant (wm-mode-line-slant-width))
+         (ribbons (wm-mode-line-ribbons-p))
+         (pixels (- (window-pixel-width) (window-right-divider-width)))
+         (name (car (wm-mode-line-name)))
+         (mark (wm-mode-line-mark))
+         (fixed (+ slant (if ribbons slant 0) (* column (+ 2 (length mark)))))
+         (groups (wm-mode-line-arrange (- (/ (- pixels fixed) column)
+                                          (min (string-width name) wm-mode-line-name-room))))
+         (path (wm-mode-line-text (car groups)))
+         (slanted (and ribbons path))
+         (shown (seq-filter #'cdr (cdr groups)))
+         (texts (mapcar #'wm-mode-line-text shown))
+         (widths (mapcar (lambda (text) (* column (+ 2 (string-width text)))) texts))
+         (before (+ (if path (* column (+ 2 (string-width path))) 0) (if slanted slant 0)))
+         (gaps (if ribbons (* slant (max 0 (1- (length texts)))) 0))
+         (room (- pixels before slant gaps (apply #'+ widths) (* column (+ 2 (length mark)))))
+         (title (wm-mode-line-shorten name (/ room column)))
+         (spare (max 0 (- room (* column (string-width title)))))
+         (tab (wm-mode-line-tab mark title slanted))
+         (centred (cl-position-if (lambda (group) (memq (car group) '(stretch tight))) shown))
+         (stretched (or centred (cl-position 'wide shown :key #'car) 0))
+         (lead (if centred (/ spare 2) 0)))
     (replace-regexp-in-string
      "%" (lambda (sign) (concat sign sign))
-     (concat edge (if (> joint 0) " " "")
-             (if joined (wm-mode-line-join tab left) (concat (string-join tab) left))
-             (wm-mode-line-space before) centre
-             (wm-mode-line-space (- spare before)) right " ")
+     (concat (if path (concat " " path " ") "")
+             (if (and texts (display-graphic-p)) (string-join (butlast tab)) (string-join tab))
+             (if texts
+                 (wm-mode-line-chain texts stretched spare lead (wm-mode-line-tab-colour tab))
+               (wm-mode-line-space spare)))
      t t)))
 
 (setq use-dialog-box nil
