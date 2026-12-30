@@ -236,15 +236,16 @@ It has moved when it is scheduled after UNTIL, today by default."
 
 (defun liana-plan-update (&optional file)
   "Show the present state of each task in the plan note FILE."
-  (when (or (null file) (equal (expand-file-name file) (expand-file-name (liana-plan-file)))) (liana-plan--collect))
-  (liana-plan--edit (or file (liana-plan-file))
-    (while (re-search-forward liana-plan--line nil t)
-      (let ((beg (pos-bol)) (end (pos-eol)))
-        (when-let* ((state (save-match-data (liana-plan--state (match-string-no-properties 2)))))
-          (unless (equal (concat "- " state) (buffer-substring-no-properties beg end))
-            (delete-region beg end)
-            (goto-char beg)
-            (insert "- " state)))))))
+  (let ((day (if file (file-name-base file) (liana-day))))
+    (when (equal day (liana-day)) (liana-plan--collect))
+    (liana-plan--edit (liana-plan-file day)
+      (while (re-search-forward liana-plan--line nil t)
+        (let ((beg (pos-bol)) (end (pos-eol)))
+          (when-let* ((state (save-match-data (liana-plan--state (match-string-no-properties 2) day))))
+            (unless (equal (concat "- " state) (buffer-substring-no-properties beg end))
+              (delete-region beg end)
+              (goto-char beg)
+              (insert "- " state))))))))
 
 (defun liana-plan--opened ()
   "Update a day's plan note as it is opened."
