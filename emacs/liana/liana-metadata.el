@@ -9,7 +9,7 @@
 (declare-function meow-insert "meow-command")
 
 (defconst liana-metadata-special
-  '(("this is a project" . "project") ("this is a goal" . "goal") ("someday, not now" . "someday"))
+  '(("a project" . "project") ("a goal" . "goal") ("for someday" . "someday"))
   "Tags that mean something to Liana, as (CHOICE . TAG).")
 
 ;;; The note at point
@@ -75,43 +75,77 @@
 
 ;;; The prompt
 
+(cl-defstruct (liana-metadata-choice (:conc-name liana-metadata--choice-)) name group note set function argument)
+
 (defun liana-metadata--choices ()
-  "What the note at point can be given, as (CHOICE CHOSEN FUNCTION ARGUMENT)."
-  (let ((tags (liana-metadata-tags))
-        (links (save-excursion (liana-metadata--start) (liana-metadata--links)))
-        (known (append (mapcar #'cdr liana-metadata-special) (mapcar #'car (liana-themes)) liana-tagged-classes)))
-    (cl-flet ((tag (choice tag) (list choice (member tag tags) #'liana-metadata--toggle-tag tag)))
-      (append (mapcar (lambda (special) (tag (car special) (cdr special))) liana-metadata-special)
-              (mapcar (lambda (project)
-                        (list (concat "project: " (vulpea-note-title project))
-                              (seq-some (lambda (link) (liana-metadata--link-to-p link project)) links)
-                              #'liana-metadata-put-project project))
-                      (liana-part--projects))
-              (mapcar (lambda (theme) (tag (concat "theme: " (cdr theme)) (car theme))) (liana-themes))
-              (mapcar (lambda (tag) (tag (concat "tag: " tag) tag)) (seq-difference tags known))))))
+  "What the note at point can be given, by group."
+  (let* ((tags (liana-metadata-tags))
+         (links (save-excursion (liana-metadata--start) (liana-metadata--links)))
+         (themes (liana-themes))
+         (known (append (mapcar #'cdr liana-metadata-special) (mapcar #'car themes) liana-tagged-classes)))
+    (cl-flet ((tag (group name tag)
+                (make-liana-metadata-choice :name name :group group :note (format ":%s:" tag) :set (and (member tag tags) t)
+                                            :function #'liana-metadata--toggle-tag :argument tag)))
+      (liana-metadata--distinct
+       (append (mapcar (lambda (special) (tag "This note is" (car special) (cdr special))) liana-metadata-special)
+               (mapcar (lambda (project)
+                         (make-liana-metadata-choice
+                          :name (vulpea-note-title project) :group "Project" :note (liana-class-of project)
+                          :set (and (seq-some (lambda (link) (liana-metadata--link-to-p link project)) links) t)
+                          :function #'liana-metadata-put-project :argument project))
+                       (liana-part--projects))
+               (mapcar (lambda (theme) (tag "Theme" (cdr theme) (car theme))) themes)
+               (mapcar (lambda (tag) (tag "Tag" tag tag)) (seq-difference tags known)))))))
 
-(defun liana-metadata--read ()
-  (let* ((choices (liana-metadata--choices))
-         (completion-extra-properties
-          (list :display-sort-function #'identity
-                :annotation-function (lambda (choice) (if (nth 1 (assoc choice choices)) "  (set, choose to remove)" "")))))
-    (completing-read "project, theme or tag: " choices nil 'confirm)))
+(defun liana-metadata--distinct (choices)
+  "CHOICES with their group in the names that an earlier one has too."
+  (let (names)
+    (dolist (choice choices choices)
+      (let ((name (liana-metadata--choice-name choice)))
+        (when (member name names)
+          (setf (liana-metadata--choice-name choice)
+                (format "%s (%s)" name (downcase (liana-metadata--choice-group choice)))))
+        (push name names)))))
 
-(defun liana-metadata--new (choice)
-  "Add CHOICE, which was not offered, as a tag; projects and themes have to exist."
-  (pcase (car (split-string choice ":"))
-    ("project" (user-error "There is no such project: write its note first and choose \"this is a project\" there"))
-    ("theme" (user-error "There is no such theme: create it with `liana-new-theme'"))
-    (_ (let ((tag (replace-regexp-in-string "[^[:alnum:]_@]+" "_" (string-trim (string-remove-prefix "tag:" choice)))))
-         (when (string-empty-p tag) (user-error "Nothing chosen"))
-         (liana-metadata--toggle-tag tag)))))
+(defun liana-metadata--find (name choices)
+  (seq-find (lambda (choice) (equal name (liana-metadata--choice-name choice))) choices))
 
-(defun liana-metadata (choice)
-  "Give the note at point the project, theme or tag of CHOICE, or take it away, and go on writing its text."
-  (interactive (list (liana-metadata--read)))
-  (pcase (assoc choice (liana-metadata--choices))
-    (`(,_ ,_ ,function ,argument) (funcall function argument))
-    (_ (liana-metadata--new choice)))
+(defun liana-metadata--affixate (names choices)
+  "NAMES of CHOICES with a mark on what the note has, and aligned annotations."
+  (let ((width (apply #'max 0 (mapcar (lambda (choice) (string-width (liana-metadata--choice-name choice))) choices))))
+    (mapcar (lambda (name)
+              (let ((choice (liana-metadata--find name choices)))
+                (list name
+                      (if (liana-metadata--choice-set choice) (propertize "✓ " 'face 'success) "  ")
+                      (concat (make-string (+ 4 (- width (string-width name))) ?\s)
+                              (propertize (or (liana-metadata--choice-note choice) "") 'face 'completions-annotations)))))
+            names)))
+
+(defun liana-metadata--table (choices)
+  (let ((names (mapcar #'liana-metadata--choice-name choices)))
+    (lambda (string predicate action)
+      (if (eq action 'metadata)
+          `(metadata (category . liana-metadata)
+                     (display-sort-function . identity)
+                     (cycle-sort-function . identity)
+                     (group-function . ,(lambda (name transform)
+                                          (if transform name (liana-metadata--choice-group (liana-metadata--find name choices)))))
+                     (affixation-function . ,(lambda (names) (liana-metadata--affixate names choices))))
+        (complete-with-action action names string predicate)))))
+
+(defun liana-metadata--new-tag (name)
+  "Add NAME, which was not offered, as a tag if I say so."
+  (let ((tag (replace-regexp-in-string "[^[:alnum:]_@]+" "_" (string-trim name "[ \t:#]+" "[ \t:]+"))))
+    (when (string-empty-p tag) (user-error "Nothing chosen"))
+    (unless (y-or-n-p (format "No project, theme or tag \"%s\".  Add the new tag :%s:? " name tag)) (user-error "Nothing changed"))
+    (liana-metadata--toggle-tag tag)))
+
+(defun liana-metadata (name)
+  "Give the note at point the project, theme or tag NAME, or take it away, and go on writing its text."
+  (interactive (list (completing-read "Project, theme or tag: " (liana-metadata--table (liana-metadata--choices)))))
+  (if-let* ((choice (liana-metadata--find name (liana-metadata--choices))))
+      (funcall (liana-metadata--choice-function choice) (liana-metadata--choice-argument choice))
+    (liana-metadata--new-tag name))
   (liana-metadata-go-to-text))
 
 (defun liana-metadata-go-to-text ()

@@ -69,6 +69,8 @@ Backups and auto-saves go under the XDG state dir, where the disk ledger ages ea
 ** Session
 Desktop state restores buffers and frames in the systemd-managed Emacs daemon.
 
+The daemon always runs: systemd starts it again however it ended, quitting included. Only =systemctl --user stop emacs.service= keeps it stopped.
+
 Open a graphical frame with =emacsclient -c=, a terminal frame with =emacsclient -t=, or files with =emacsclient -c FILE...=.
 
 Restart with =systemctl --user restart emacs.service= or =M-x my/restart-emacs-from-profile=; inspect it with =systemctl --user status emacs.service= and =journalctl --user -u emacs.service -f=.
@@ -88,17 +90,9 @@ For a hard hang, run =systemctl --user kill --kill-whom=all --signal=KILL emacs.
   (desktop-save-mode 1))
 
 (defun my/restart-emacs-from-profile ()
-  "Save buffers and restart the systemd-managed Emacs daemon."
+  "Save buffers and quit, after which systemd starts the daemon again."
   (interactive)
   (save-some-buffers t)
-  (let* ((process-connection-type nil)
-         (unit (format "emacs-restart-%d" (emacs-pid)))
-         (process
-          (start-process
-           unit nil "systemd-run" "--user" "--collect"
-           (concat "--unit=" unit) "--on-active=1s"
-           "systemctl" "--user" "restart" "emacs.service")))
-    (set-process-query-on-exit-flag process nil))
   (kill-emacs))
 
 (defun my/reload-emacs-config ()

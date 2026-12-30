@@ -68,10 +68,6 @@ in
         printf -v remote_args ' %q' "$@"
         exec ${pkgs.tailscale}/bin/tailscale ssh desktopnew "$remote_command$remote_args"
       '')
-      (pkgs.writeShellScriptBin "emacs-restart-profile" ''
-        ${pkgs.coreutils}/bin/tail --pid="$1" -f /dev/null
-        exec /home/max/.nix-profile/bin/emacs
-      '')
     ]
     ++ lib.optional pkgs.stdenv.hostPlatform.isx86_64 (
       pkgs-unstable.callPackage ../pkgs/org-semantic { }
@@ -81,6 +77,7 @@ in
     # `systemctl --user restart emacs.service`, which needs this unit to exist.
     services.emacs.enable = true;
     services.emacs.startWithUserSession = "graphical";
+    systemd.user.services.emacs.Service.Restart = lib.mkForce "always";
 
     programs.emacs = {
       enable = true;
