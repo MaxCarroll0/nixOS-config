@@ -215,6 +215,7 @@ in
               minions
               moody
               nerd-icons
+              posframe
               envrc
               auctex
               vertico

@@ -600,6 +600,21 @@ through =wm-light-windows= while the window manager is in NORMAL.
 (defface wm-mode-line-ribbon-dim '((t))
   "Secondary text on a ribbon in the selected window's mode line.")
 
+(defface wm-mode-line-ribbon-resting '((t))
+  "Ribbon in the mode line of a window that is not selected.")
+
+(defface wm-mode-line-added '((t))
+  "Count of lines added since the last commit.")
+
+(defface wm-mode-line-removed '((t))
+  "Count of lines removed since the last commit.")
+
+(defface wm-mode-line-added-resting '((t))
+  "Count of lines added, in a window that is not selected.")
+
+(defface wm-mode-line-removed-resting '((t))
+  "Count of lines removed, in a window that is not selected.")
+
 (defface wm-mode-line-saved '((t))
   "Mark of a file with no unsaved edits.")
 
@@ -610,7 +625,7 @@ through =wm-light-windows= while the window manager is in NORMAL.
   "Mark of a file that is read only.")
 
 (defconst wm-popup-faces
-  '((tooltip "bg-alt" "fg") (corfu-default "bg-alt" "fg") (corfu-current "sel-bg" "sel-fg")
+  '((corfu-default "bg-alt" "fg") (corfu-current "sel-bg" "sel-fg")
     (corfu-border "border-inactive" nil) (vertico-current "sel-bg" nil)
     (transient-heading nil "accent-alt") (transient-value nil "fg")
     (transient-key nil "accent") (transient-key-stay nil "accent") (transient-key-exit nil "accent")
@@ -631,20 +646,28 @@ through =wm-light-windows= while the window manager is in NORMAL.
 (dolist (library '(corfu vertico transient which-key))
   (with-eval-after-load library (wm-theme-popups)))
 
-(setq use-system-tooltips nil
-      tooltip-delay 0.4
-      tooltip-frame-parameters '((name . "tooltip") (internal-border-width . 6) (border-width . 1)
-                                 (no-special-glyphs . t)))
-(set-face-attribute 'tooltip nil :family 'unspecified :inherit 'default)
-
 (defvar wm-lit nil
   "Whether the window manager is in NORMAL.")
+
+(defconst wm-resting-strength 0.13
+  "Share of the accent in the mode line of a window that is not selected.")
+
+(defconst wm-resting-ribbon-strength 0.28
+  "Share of the accent in the ribbons of a window that is not selected.")
+
+(defun wm-colour-resting (fill)
+  "Tint the mode lines of windows that are not selected from FILL towards the accent."
+  (set-face-attribute 'mode-line-inactive nil
+                      :background (wm-blend (wm-role "accent") fill wm-resting-strength))
+  (set-face-attribute 'wm-mode-line-ribbon-resting nil
+                      :background (wm-blend (wm-role "accent") fill wm-resting-ribbon-strength)))
 
 (defun wm-paint-fill ()
   "Fill every frame with the background for the window manager's mode."
   (let ((fill (wm-role (if wm-lit "surface" "bg"))))
     (dolist (face '(default fringe scroll-bar))
       (set-face-attribute face nil :background fill))
+    (wm-colour-resting fill)
     (dolist (frame (frame-list))
       (when (frame-parameter frame 'wm-outline)
         (set-frame-parameter frame 'wm-outline-state nil)))
@@ -673,12 +696,13 @@ through =wm-light-windows= while the window manager is in NORMAL.
       (set-face-attribute 'mode-line nil
                           :background (wm-role "surface") :foreground (wm-role "fg")
                           :box nil)
-      (set-face-attribute 'mode-line-inactive nil
-                          :background (wm-role "bg-alt") :foreground (wm-role "fg-faint")
-                          :box nil)
+      (set-face-attribute 'mode-line-inactive nil :foreground (wm-role "fg-dim") :box nil)
       (set-face-attribute 'wm-mode-line-tab nil :foreground (wm-role "fg"))
-      (set-face-attribute 'wm-mode-line-ribbon nil :foreground (wm-role "fg"))
-      (set-face-attribute 'wm-mode-line-ribbon-dim nil :foreground (wm-role "fg-dim"))
+      (set-face-attribute 'wm-mode-line-ribbon-resting nil :foreground (wm-role "fg"))
+      (set-face-attribute 'wm-mode-line-added-resting nil
+                          :foreground (wm-blend (wm-role "ansi14") (wm-role "fg") 0.6))
+      (set-face-attribute 'wm-mode-line-removed-resting nil
+                          :foreground (wm-blend (wm-role "error") (wm-role "fg") 0.8))
       (set-face-attribute 'wm-mode-line-saved nil :foreground (wm-role "fg-faint"))
       (set-face-attribute 'wm-mode-line-edited nil :foreground (wm-role "error"))
       (set-face-attribute 'wm-mode-line-locked nil :foreground (wm-role "info"))
@@ -835,17 +859,41 @@ stays legible on both shades.
 (defconst wm-mode-line-dim-strength 0.8
   "Share of the text colour kept in secondary text.")
 
+(defconst wm-mode-line-shade-strength 0.78
+  "Share of the mode line's colour kept in the shade of its ribbons.")
+
 (defface wm-mode-line-dim '((t))
   "Secondary text in the selected window's mode line.")
 
 (defun wm-outline-colour-mode-line (frame colour)
-  "Fill the active mode line of FRAME with COLOUR, or restore it when nil."
-  (let* ((background (or colour (wm-role "surface")))
-         (ink (if colour (wm-ink colour) (wm-role "fg"))))
+  "Fill the active mode line of FRAME with COLOUR, or rest it like the others when nil."
+  (let* ((background (or colour (face-background 'mode-line-inactive nil t)))
+         (ink (if colour (wm-ink colour) (wm-role "fg")))
+         (shade (if colour
+                    (wm-blend colour (wm-ink ink) wm-mode-line-shade-strength)
+                  (face-background 'wm-mode-line-ribbon-resting nil t))))
     (set-face-attribute 'mode-line-active frame
                         :background background :foreground ink)
     (set-face-attribute 'wm-mode-line-dim frame
-                        :foreground (wm-blend ink background wm-mode-line-dim-strength))))
+                        :foreground (wm-blend ink background wm-mode-line-dim-strength))
+    (wm-colour-ribbons frame shade ink)))
+
+(defun wm-legible-hue (colour ink)
+  "COLOUR as light as text in INK needs to be, vivid, with its hue kept."
+  (pcase-let ((`(,hue ,saturation ,_) (apply #'color-rgb-to-hsl (color-name-to-rgb colour))))
+    (apply #'color-rgb-to-hex
+           (append (color-hsl-to-rgb hue (max saturation 0.65) (if (equal ink "#ffffff") 0.76 0.24))
+                   '(2)))))
+
+(defun wm-colour-ribbons (frame shade ink)
+  "Give the ribbons of FRAME's active mode line the background SHADE and text in INK."
+  (set-face-attribute 'wm-mode-line-ribbon frame :background shade :foreground ink)
+  (set-face-attribute 'wm-mode-line-ribbon-dim frame
+                      :foreground (wm-blend ink shade wm-mode-line-dim-strength))
+  (set-face-attribute 'wm-mode-line-added frame
+                      :foreground (wm-legible-hue (wm-role "ansi14") (wm-ink shade)))
+  (set-face-attribute 'wm-mode-line-removed frame
+                      :foreground (wm-legible-hue (wm-role "error") (wm-ink shade))))
 
 (defun wm-colour-seams (frame)
   "Draw the border and dividers of FRAME, unseen around a note."
@@ -899,11 +947,15 @@ stays legible on both shades.
 
 ** Mode line
 
-The buffer is on a moody tab with a mark for saved, edited or read only. Then come groups divided by
-moody's slants, on the bar and on ribbons in turn: the mode, git, minor modes, state and position. Each
-segment has a rank, and a narrow window keeps the highest that fit; the buffer name is shortened only
-after that. Each segment explains itself when hovered. A click or =C-h M= opens a transient menu with
-everything, and a right click, or =t= in that menu, lists the minor modes that minions knows, to toggle.
+The project and the directory within it are on the far left, then the buffer on a moody tab with a mark
+for saved, edited or read only, its git state and its mode. Minor modes are centred; state and position are on the
+right. Moody's slants divide them, on the bar or on ribbons in a shade of it. Each segment has a rank: a
+narrow window drops the ribbons, shows minor modes by acronym (with their state, such as Flyspell's
+language), then keeps the highest that fit, and shortens the buffer name last. A click opens what the
+segment names: magit, the diff, the list of errors. On the project or the directory it finds a file
+there, and a control click opens dired; hovering over the directory shows all of it. The tab, the mode
+and =C-h M= open a transient menu with everything, and a right click, or =t= in that menu, lists the
+minor modes that minions knows, to toggle.
 
 #+begin_src emacs-lisp
 
@@ -945,18 +997,24 @@ everything, and a right click, or =t= in that menu, lists the minor modes that m
 (defconst wm-mode-line-branch-room 20
   "Columns the branch name may take.")
 
-(defvar wm-mode-line-left
-  '((bar wm-mode-line-directory wm-mode-line-mode)
-    (ribbon wm-mode-line-project wm-mode-line-branch wm-mode-line-changes))
-  "Groups beside the tab: where each is drawn, and functions giving its segments.")
+(defconst wm-mode-line-directory-room 30
+  "Columns the directory may take.")
 
-(defvar wm-mode-line-right
-  '((bar wm-mode-line-minor-modes wm-mode-line-misc wm-mode-line-words)
-    (ribbon wm-mode-line-environment wm-mode-line-server wm-mode-line-flags
-            wm-mode-line-diagnostics)
-    (bar wm-mode-line-line wm-mode-line-column wm-mode-line-percent))
-  "Groups at the right end, as in `wm-mode-line-left'.
-A function gives nil, one segment (RANK . TEXT), or a list of them.")
+(defvar wm-mode-line-groups
+  '((edge (path wm-mode-line-project wm-mode-line-directory))
+    (left (ribbon wm-mode-line-branch wm-mode-line-changes)
+          (bar wm-mode-line-mode))
+    (centre (ribbon wm-mode-line-minor-modes))
+    (right (bar wm-mode-line-misc wm-mode-line-words)
+           (ribbon wm-mode-line-environment wm-mode-line-server wm-mode-line-flags
+                   wm-mode-line-diagnostics)
+           (ribbon wm-mode-line-line wm-mode-line-column wm-mode-line-extent)))
+  "Groups of segments by part of the mode line, the buffer's tab coming after `edge'.
+A group says where it is drawn, then functions that each give nil, one segment (RANK . TEXT),
+or a list of them.")
+
+(defvar wm-mode-line-short nil
+  "Whether minor modes are being shown by acronym.")
 
 (defvar wm-mode-line-on-ribbon nil
   "Whether the segments being made go on a ribbon.")
@@ -966,8 +1024,8 @@ A function gives nil, one segment (RANK . TEXT), or a list of them.")
   (string-trim (format-mode-line construct)))
 
 (defconst wm-mode-line-icons
-  '((project . "\uf401") (branch . "\ue0a0") (changes . "\uf440") (error . "\uf057")
-    (warning . "\uf071") (server . "\uf233") (environment . "\uf1bb") (minor . "\uf085")
+  '((project . "\uf401") (branch . "\ue0a0") (error . "\uf057")
+    (warning . "\uf071") (clean . "\uf00c") (server . "\uf233") (environment . "\uf1bb") (minor . "\uf085")
     (words . "\uf031") (clock . "\uf017") (state . "\uf05a"))
   "Glyphs that tell the segments apart.")
 
@@ -1015,23 +1073,34 @@ Everything known about a buffer, each fact as text.
   "Whether this buffer can be edited."
   (if buffer-read-only "read only" "writable"))
 
-(defun wm-mode-line-fact-extent ()
-  "Whether all of this buffer shows."
-  (if (buffer-narrowed-p) "narrowed to a part" "all of it"))
-
 (defvar-local wm-mode-line-project nil
-  "Cons of a directory and the name of the project it is in.")
+  "List of a directory, then the name and root of the project it is in.")
+
+(defun wm-mode-line-find-project ()
+  "Name and root of the project this buffer is in, or nil."
+  (unless (or (file-remote-p default-directory)
+              (equal (car wm-mode-line-project) default-directory))
+    (setq wm-mode-line-project
+          (cons default-directory
+                (when-let* ((project (project-current)))
+                  (list (project-name project) (expand-file-name (project-root project)))))))
+  (cdr wm-mode-line-project))
 
 (defun wm-mode-line-fact-project ()
   "Project this buffer is in, or its host when remote."
   (or (file-remote-p default-directory 'host)
-      (progn
-        (unless (equal (car wm-mode-line-project) default-directory)
-          (setq wm-mode-line-project
-                (cons default-directory
-                      (when-let* ((project (project-current)))
-                        (project-name project)))))
-        (cdr wm-mode-line-project))))
+      (car (wm-mode-line-find-project))))
+
+(defun wm-mode-line-fact-directory ()
+  "Directory of this file within its project, or in full outside one, or nil at the project's root."
+  (when-let* ((file (wm-mode-line-file))
+              (directory (file-name-directory file)))
+    (let ((root (cadr (wm-mode-line-find-project))))
+      (cond ((file-remote-p directory) (file-remote-p directory 'localname))
+            ((and root (string-prefix-p root directory))
+             (let ((within (string-remove-prefix root directory)))
+               (unless (string-empty-p within) within)))
+            (t (abbreviate-file-name directory))))))
 
 (defun wm-mode-line-fact-branch ()
   "Version control branch, or nil."
@@ -1039,12 +1108,17 @@ Everything known about a buffer, each fact as text.
     (replace-regexp-in-string "\\` *Git[-:@!?]" "" (substring-no-properties vc-mode))))
 
 (defvar-local wm-mode-line-changes nil
-  "Lines added to and removed from this file since the last commit, as text.")
+  "Cons of the lines added to and removed from this file since the last commit.")
 
 (defun wm-mode-line-read-changes (output)
   "Changes in OUTPUT of git diff --numstat, or nil when there are none."
   (when (string-match "\\`\\([0-9]+\\)\t\\([0-9]+\\)\t" output)
-    (format "+%s -%s" (match-string 1 output) (match-string 2 output))))
+    (cons (string-to-number (match-string 1 output)) (string-to-number (match-string 2 output)))))
+
+(defun wm-mode-line-fact-changes ()
+  "Lines changed since the last commit, in words."
+  (pcase wm-mode-line-changes
+    (`(,added . ,removed) (format "%d added, %d removed" added removed))))
 
 (defun wm-mode-line-count-changes (&optional buffer)
   "Count the changed lines of the file in BUFFER in the background."
@@ -1116,22 +1190,35 @@ Everything known about a buffer, each fact as text.
                         (cons mode text)))))
                 minor-mode-alist)))
 
+(defun wm-mode-line-lighter-state (lighter)
+  "State at the end of LIGHTER, such as a language, a count or a bracketed value, or nothing."
+  (if (string-match "\\(?:\\(?1:[/:][^ ]+\\|[+-][0-9]+\\)\\|[[:alnum:]]\\(?1:\\[.+\\]\\)\\)\\'" lighter)
+      (match-string 1 lighter)
+    ""))
+
 (defun wm-mode-line-minor-modes-text ()
-  "The active minor modes as a paragraph."
-  (with-temp-buffer
-    (insert (mapconcat
-             (lambda (mode) (string-remove-suffix "-mode" (symbol-name (car mode))))
-             (with-current-buffer (wm-mode-line-details-buffer) (wm-mode-line-fact-minor-modes))
-             ", "))
-    (let ((fill-column (min 90 (- (frame-width) 4))))
-      (fill-region (point-min) (point-max)))
-    (concat " " (string-replace "\n" "\n " (string-trim (buffer-string))))))
+  "The active minor modes as a paragraph, each after its acronym."
+  (let* ((modes (with-current-buffer (wm-mode-line-details-buffer)
+                  (wm-mode-line-fact-minor-modes)))
+         (acronyms (wm-mode-line-acronyms (mapcar #'car modes))))
+    (with-temp-buffer
+      (insert (mapconcat (pcase-lambda (`(,mode . ,acronym))
+                           (concat (propertize acronym 'face 'bold) "\u00a0"
+                                   (propertize (concat (string-remove-suffix "-mode" (symbol-name mode))
+                                                       (if (memq mode wm-mode-line-minor-modes-shown-elsewhere)
+                                                           ""
+                                                         (wm-mode-line-lighter-state (alist-get mode modes))))
+                                               'face 'shadow)))
+                         acronyms ",  "))
+      (let ((fill-column (min 150 (- (frame-width) 4))))
+        (fill-region (point-min) (point-max)))
+      (concat " " (string-replace "\u00a0" " " (string-replace "\n" "\n " (string-trim (buffer-string))))))))
 
 #+end_src
 
 *** Details
 
-The menu and tooltip that show the facts, with an action beside each.
+The menu that shows the facts, with an action beside each.
 
 #+begin_src emacs-lisp
 
@@ -1142,12 +1229,41 @@ The menu and tooltip that show the facts, with an action beside each.
   "Buffer to describe: the menu's own, or the current one."
   (if (buffer-live-p wm-mode-line-details-buffer) wm-mode-line-details-buffer (current-buffer)))
 
-(defun wm-mode-line-describe (label fact)
-  "Function giving LABEL and the value of FACT for the details menu."
+(defun wm-mode-line-describe (label fact &optional capital)
+  "Function giving LABEL and the value of FACT for the details menu, after the key CAPITAL."
   (lambda ()
     (with-current-buffer (wm-mode-line-details-buffer)
-      (concat (propertize (string-pad label 13) 'face 'shadow)
+      (concat (if capital (concat "/" (propertize capital 'face 'transient-key) " ") "  ")
+              (propertize (string-pad label 13) 'face 'shadow)
               (propertize (or (funcall fact) "none") 'face 'transient-value)))))
+
+(defun wm-mode-line-open-directory ()
+  "Open the directory of the described buffer in dired, at its file."
+  (interactive)
+  (with-current-buffer (wm-mode-line-details-buffer)
+    (dired-jump nil (wm-mode-line-file))))
+
+(defun wm-mode-line-project-root ()
+  "Root of the described buffer's project, or else its directory."
+  (with-current-buffer (wm-mode-line-details-buffer)
+    (or (cadr (wm-mode-line-find-project)) default-directory)))
+
+(defun wm-mode-line-find-near ()
+  "Find a file, starting from the directory of the described buffer."
+  (interactive)
+  (with-current-buffer (wm-mode-line-details-buffer)
+    (call-interactively #'find-file)))
+
+(defun wm-mode-line-find-in-project ()
+  "Find a file anywhere in the project of the described buffer, with consult."
+  (interactive)
+  (let ((root (wm-mode-line-project-root)))
+    (if (executable-find "fd") (consult-fd root) (consult-find root))))
+
+(defun wm-mode-line-open-project ()
+  "Open the project of the described buffer in dired."
+  (interactive)
+  (dired (wm-mode-line-project-root)))
 
 (defun wm-mode-line-copy-path ()
   "Copy the path of this buffer."
@@ -1155,14 +1271,11 @@ The menu and tooltip that show the facts, with an action beside each.
   (kill-new (wm-mode-line-fact-path))
   (message "Copied %s" (wm-mode-line-fact-path)))
 
-(defun wm-mode-line-show-all ()
-  "Show the whole of the described buffer again."
+(defun wm-mode-line-widen ()
+  "Widen the described buffer."
   (interactive)
   (with-current-buffer (wm-mode-line-details-buffer)
-    (if (not (buffer-narrowed-p))
-        (message "All of %s shows already" (buffer-name))
-      (widen)
-      (message "All of %s shows" (buffer-name)))))
+    (widen)))
 
 (defun wm-mode-line-lock ()
   "Make the described buffer read only, or writable again, after asking."
@@ -1189,23 +1302,24 @@ The menu and tooltip that show the facts, with an action beside each.
   "Everything about this buffer that its mode line leaves out."
   :transient-non-suffix #'transient--do-exit
   [["Buffer"
-    ("w" wm-mode-line-copy-path
-     :description (lambda () (funcall (wm-mode-line-describe "path" #'wm-mode-line-fact-path))))
+    ("f" wm-mode-line-find-near :format " %k%d"
+     :description (lambda () (funcall (wm-mode-line-describe "path" #'wm-mode-line-fact-path "F"))))
     ("g" goto-line
      :description (lambda () (funcall (wm-mode-line-describe "line" #'wm-mode-line-fact-position))))
     ("c" set-buffer-file-coding-system
      :description (lambda () (funcall (wm-mode-line-describe "encoding" #'wm-mode-line-fact-coding))))
-    ("n" wm-mode-line-show-all
-     :description (lambda () (funcall (wm-mode-line-describe "showing" #'wm-mode-line-fact-extent))))
+    ("w" "  copy path" wm-mode-line-copy-path)
+    ("n" "  widen" wm-mode-line-widen
+     :inapt-if-not (lambda () (with-current-buffer (wm-mode-line-details-buffer) (buffer-narrowed-p))))
     ("R" wm-mode-line-lock
      :description (lambda () (funcall (wm-mode-line-describe "access" #'wm-mode-line-fact-access))))]
    ["Project"
-    ("p" project-find-file
-     :description (lambda () (funcall (wm-mode-line-describe "project" #'wm-mode-line-fact-project))))
+    ("p" wm-mode-line-find-in-project :format " %k%d"
+     :description (lambda () (funcall (wm-mode-line-describe "project" #'wm-mode-line-fact-project "P"))))
     ("b" magit-status
      :description (lambda () (funcall (wm-mode-line-describe "branch" #'wm-mode-line-fact-branch))))
     ("v" vc-diff
-     :description (lambda () (funcall (wm-mode-line-describe "changes" (lambda () wm-mode-line-changes)))))
+     :description (lambda () (funcall (wm-mode-line-describe "changes" #'wm-mode-line-fact-changes))))
     ("e" wm-mode-line-environment-act
      :description (lambda ()
                     (funcall (wm-mode-line-describe "environment" #'wm-mode-line-fact-environment))))
@@ -1214,57 +1328,79 @@ The menu and tooltip that show the facts, with an action beside each.
     ("d" flymake-show-buffer-diagnostics
      :description (lambda ()
                     (funcall (wm-mode-line-describe "diagnostics" #'wm-mode-line-fact-diagnostics))))]]
-  [:description
-   (lambda ()
-     (concat (propertize "Modes" 'face 'transient-heading) "\n"
-             (propertize (wm-mode-line-minor-modes-text) 'face 'transient-value)))
-   [("m" describe-mode
-     :description (lambda ()
-                    (funcall (wm-mode-line-describe "major mode" (lambda () (symbol-name major-mode))))))]
-   [("t" "toggle minor modes" wm-mode-line-toggle-minor-mode)]]
+  ["Modes"
+   ("m" describe-mode
+    :description (lambda ()
+                   (funcall (wm-mode-line-describe "major mode" (lambda () (symbol-name major-mode))))))
+   (:info #'wm-mode-line-minor-modes-text :format "%d")
+   ("t" "  toggle minor modes" wm-mode-line-toggle-minor-mode)]
+  [:hide (lambda () t)
+   ("F" "path in dired" wm-mode-line-open-directory)
+   ("P" "project in dired" wm-mode-line-open-project)]
   (interactive)
   (setq wm-mode-line-details-buffer (current-buffer))
   (transient-setup 'wm-mode-line-details))
-
-(defun wm-mode-line-details-clicked (event)
-  "Open the details of the window clicked in EVENT."
-  (interactive "e")
-  (select-window (posn-window (event-start event)))
-  (wm-mode-line-details))
 
 (defun wm-mode-line-minor-mode-on-p (mode)
   "Whether MODE, an entry of `minions--modes', is on here."
   (pcase-let ((`(,_ ,variable . ,_) mode))
     (and variable (boundp variable) (symbol-value variable))))
 
-(defun wm-mode-line-toggle-minor-mode ()
-  "Toggle a minor mode chosen from those minions knows, active ones first."
-  (interactive)
+(defun wm-mode-line-minor-mode-choices ()
+  "Lines for the minor modes minions knows, acronym first, each with its mode and state."
   (let* ((modes (seq-sort-by (lambda (mode) (if (wm-mode-line-minor-mode-on-p mode) 0 1)) #'<
                              (minions--modes)))
-         (group (lambda (name transform)
-                  (if transform
-                      name
-                    (pcase-let ((`(,_ ,_ ,global ,_) (assq (intern name) modes)))
-                      (concat (if (wm-mode-line-minor-mode-on-p (assq (intern name) modes))
-                                  "On" "Off")
-                              (if global " everywhere" " here"))))))
-         (names (mapcar (lambda (mode) (symbol-name (car mode))) modes)))
-    (call-interactively
-     (intern (completing-read
-              "Toggle minor mode: "
-              (lambda (string predicate action)
-                (if (eq action 'metadata)
-                    `(metadata (category . minor-mode) (group-function . ,group)
-                               (display-sort-function . identity) (cycle-sort-function . identity))
-                  (complete-with-action action names string predicate)))
-              nil t)))))
+         (shown (wm-mode-line-acronyms (mapcar #'car (wm-mode-line-fact-minor-modes)))))
+    (mapcar (lambda (mode)
+              (let ((acronym (or (alist-get (car mode) shown) (wm-mode-line-acronym (car mode)))))
+                (cons (concat (propertize (string-pad acronym 6) 'face 'bold)
+                              (symbol-name (car mode)))
+                      (list (car mode)
+                            (concat (if (wm-mode-line-minor-mode-on-p mode) "On" "Off")
+                                    (if (nth 2 mode) " everywhere" " here"))))))
+            modes)))
 
-(defun wm-mode-line-toggle-clicked (event)
-  "Toggle a minor mode of the window clicked in EVENT."
-  (interactive "e")
-  (select-window (posn-window (event-start event)))
-  (wm-mode-line-toggle-minor-mode))
+(defun wm-mode-line-sort-choices (lines)
+  "LINES with those whose acronym starts with what is typed first."
+  (let ((typed (if (minibufferp) (minibuffer-contents-no-properties) "")))
+    (if (string-empty-p typed)
+        lines
+      (seq-sort-by (lambda (line) (if (string-prefix-p typed line t) 0 1)) #'< lines))))
+
+(defun wm-mode-line-minor-mode-group (choices)
+  "Function that groups the lines of CHOICES by the state of their modes."
+  (lambda (line transform)
+    (if transform
+        line
+      (cadr (alist-get line choices nil nil #'equal)))))
+
+(defun wm-mode-line-minor-mode-summary (mode)
+  "First line of the documentation of MODE."
+  (car (split-string (or (ignore-errors (documentation mode)) "") "\n")))
+
+(defun wm-mode-line-toggle-minor-mode ()
+  "Toggle a minor mode, found by its acronym or its name, active ones first."
+  (interactive)
+  (let* ((choices (wm-mode-line-minor-mode-choices))
+         (metadata
+          `(metadata
+            (group-function . ,(wm-mode-line-minor-mode-group choices))
+            (annotation-function
+             . ,(lambda (line)
+                  (concat (propertize " " 'display '(space :align-to 44))
+                          (propertize (wm-mode-line-minor-mode-summary
+                                       (car (alist-get line choices nil nil #'equal)))
+                                      'face 'completions-annotations))))
+            (display-sort-function . ,#'wm-mode-line-sort-choices)
+            (cycle-sort-function . ,#'wm-mode-line-sort-choices)))
+         (line (completing-read
+                "Toggle minor mode: "
+                (lambda (string predicate action)
+                  (if (eq action 'metadata)
+                      metadata
+                    (complete-with-action action choices string predicate)))
+                nil t)))
+    (call-interactively (car (alist-get line choices nil nil #'equal)))))
 
 (keymap-global-set "C-h M" #'wm-mode-line-details)
 
@@ -1276,24 +1412,49 @@ What the bar itself shows.
 
 #+begin_src emacs-lisp
 
-(defvar wm-mode-line-map
-  (define-keymap
-    "<mode-line> <mouse-1>" #'wm-mode-line-details-clicked
-    "<mode-line> <mouse-3>" #'wm-mode-line-toggle-clicked)
+(defun wm-mode-line-on-click (command)
+  "Command that runs COMMAND in the window whose mode line is clicked."
+  (lambda (event)
+    (interactive "e")
+    (select-window (posn-window (event-start event)))
+    (setq wm-mode-line-details-buffer nil)
+    (call-interactively command)))
+
+(defun wm-mode-line-mouse-map (command &optional other)
+  "Mouse bindings: a click runs COMMAND, a control click OTHER, a right click lists minor modes."
+  (let ((map (make-sparse-keymap)))
+    (define-key map [mode-line mouse-1] (wm-mode-line-on-click command))
+    (define-key map [mode-line C-down-mouse-1] #'ignore)
+    (define-key map [mode-line C-mouse-1] (wm-mode-line-on-click (or other command)))
+    (define-key map [mode-line mouse-3] (wm-mode-line-on-click #'wm-mode-line-toggle-minor-mode))
+    map))
+
+(defvar wm-mode-line-map (wm-mode-line-mouse-map #'wm-mode-line-details)
   "Mouse bindings of every segment that has none of its own.")
 
-(defun wm-mode-line-clickable (text help)
-  "TEXT that opens the details and shows what HELP returns, unless it has a mouse map already."
+(defvar wm-mode-line-maps nil
+  "Alist of pairs of commands and the mouse bindings made for them.")
+
+(defun wm-mode-line-button (command text &optional other)
+  "TEXT that runs COMMAND when clicked, or OTHER with control."
+  (and text
+       (not (string-empty-p text))
+       (propertize text
+                   'mouse-face 'mode-line-highlight
+                   'local-map (with-memoization
+                                  (alist-get (cons command other) wm-mode-line-maps nil nil #'equal)
+                                (wm-mode-line-mouse-map command other)))))
+
+(defun wm-mode-line-clickable (text)
+  "TEXT that opens the details, unless it has a mouse map already."
   (if (or (get-text-property 0 'local-map text) (get-text-property 0 'keymap text))
       text
     (propertize text
                 'local-map wm-mode-line-map
-                'mouse-face 'mode-line-highlight
-                'help-echo (lambda (window &rest _)
-                             (with-current-buffer (window-buffer window) (funcall help))))))
+                'mouse-face 'mode-line-highlight)))
 
-(defun wm-mode-line-segment (rank text help &optional dim)
-  "Segment TEXT of RANK explained by HELP, quiet when DIM, or nil when TEXT is empty."
+(defun wm-mode-line-segment (rank text &optional dim)
+  "Segment TEXT of RANK, quiet when DIM, or nil when TEXT is empty."
   (unless (or (null text) (string-empty-p text))
     (cons rank (wm-mode-line-clickable
                 (if dim
@@ -1301,12 +1462,7 @@ What the bar itself shows.
                                                 (if wm-mode-line-on-ribbon
                                                     'wm-mode-line-ribbon-dim
                                                   'wm-mode-line-dim)))
-                  text)
-                help))))
-
-(defun wm-mode-line-summary (function)
-  "First line of FUNCTION's documentation."
-  (car (split-string (or (ignore-errors (documentation function)) "Undocumented") "\n")))
+                  text)))))
 
 (defun wm-mode-line-alert (text)
   "TEXT marked as an error."
@@ -1329,48 +1485,51 @@ What the bar itself shows.
             (list (and (> (recursion-depth) (minibuffer-depth)) "recursive")
                   (and defining-kbd-macro "macro")
                   (and (memq state '(keypad beacon)) (symbol-name state))
-                  (and (wm-mode-line-file) (buffer-narrowed-p) "narrow")
                   (and overwrite-mode "overwrite")
                   (and (bound-and-true-p compilation-in-progress) "compiling")
                   current-input-method-title
                   (wm-mode-line-foreign-coding)))
-      " "))
-     (lambda () (concat "Unusual state; encoding " (wm-mode-line-fact-coding) ", "
-                        (wm-mode-line-fact-access) ", showing " (wm-mode-line-fact-extent))))))
+      " ")))))
 
 (defun wm-mode-line-environment ()
   "The direnv environment, loud when it failed."
-  (let ((state (wm-mode-line-fact-environment))
-        (help (lambda () (concat "direnv environment: " (wm-mode-line-fact-environment)))))
+  (let ((state (wm-mode-line-fact-environment)))
     (pcase state
       ((or "error" "denied")
-       (wm-mode-line-segment 85 (wm-mode-line-alert (wm-mode-line-with-icon 'environment (concat "env " state))) help))
-      ((or "on" "loading") (wm-mode-line-segment 20 (wm-mode-line-with-icon 'environment "env") help t)))))
+       (wm-mode-line-segment
+        85 (wm-mode-line-button
+            #'wm-mode-line-environment-act
+            (wm-mode-line-alert (wm-mode-line-with-icon 'environment (concat "env " state))))))
+      ((or "on" "loading") (wm-mode-line-segment
+                            20 (wm-mode-line-button #'wm-mode-line-environment-act
+                                                    (wm-mode-line-with-icon 'environment "env"))
+                            t)))))
 
 (defun wm-mode-line-misc ()
   "Whatever else packages report, such as the running clock."
   (wm-mode-line-segment
    50 (wm-mode-line-render
        (seq-remove (lambda (item) (eq (car-safe item) 'eglot--managed-mode))
-                   mode-line-misc-info))
-   (lambda () "Reported by a package")))
+                   mode-line-misc-info))))
 
 (defun wm-mode-line-words ()
   "Word count of a Liana note."
   (when (bound-and-true-p liana-word-count-mode)
     (wm-mode-line-segment 45 (wm-mode-line-with-icon
                               'words (string-remove-prefix
-                                      "wc " (string-trim (or (bound-and-true-p liana--wc-modeline) ""))))
-                          (lambda () "Words in this note, of its limit"))))
+                                      "wc " (string-trim (or (bound-and-true-p liana--wc-modeline) "")))))))
 
 (defun wm-mode-line-server ()
   "The language server, with its error or progress."
   (when (bound-and-true-p eglot--managed-mode)
-    (let ((news (wm-mode-line-render '(eglot-mode-line-error " " eglot-mode-line-progress)))
-          (help (lambda () (concat "Language server for " (wm-mode-line-fact-server)))))
+    (let ((news (wm-mode-line-render '(eglot-mode-line-error " " eglot-mode-line-progress))))
       (if (string-empty-p news)
-          (wm-mode-line-segment 25 (wm-mode-line-with-icon 'server "lsp") help t)
-        (wm-mode-line-segment 60 (wm-mode-line-with-icon 'server (substring-no-properties news)) help)))))
+          (wm-mode-line-segment 25 (wm-mode-line-button #'wm-mode-line-server-act
+                                                        (wm-mode-line-with-icon 'server "lsp"))
+                                t)
+        (wm-mode-line-segment 60 (wm-mode-line-button
+                                  #'wm-mode-line-server-act
+                                  (wm-mode-line-with-icon 'server (substring-no-properties news))))))))
 
 (defun wm-mode-line-count (counter icon)
   "Flymake COUNTER after ICON in its face, or nil when it is zero."
@@ -1380,37 +1539,67 @@ What the bar itself shows.
                   'face (get-text-property 0 'face count)))))
 
 (defun wm-mode-line-diagnostics ()
-  "Errors and warnings in the buffer."
+  "Errors and warnings that Flymake found, or a tick when there are none."
   (when (bound-and-true-p flymake-mode)
-    (wm-mode-line-segment
-     80 (string-join (delq nil (list (wm-mode-line-count flymake-mode-line-error-counter 'error)
-                                     (wm-mode-line-count flymake-mode-line-warning-counter 'warning)))
-                     " ")
-     #'wm-mode-line-fact-diagnostics)))
+    (let ((counts (delq nil (list (wm-mode-line-count flymake-mode-line-error-counter 'error)
+                                  (wm-mode-line-count flymake-mode-line-warning-counter 'warning)))))
+      (wm-mode-line-segment
+       (if counts 80 22)
+       (wm-mode-line-button #'flymake-show-buffer-diagnostics
+                            (if counts
+                                (string-join counts " ")
+                              (alist-get 'clean wm-mode-line-icons)))
+       (null counts)))))
+
+(defun wm-mode-line-change-count (sign count face)
+  "COUNT after SIGN, in FACE on a ribbon, or nothing for zero."
+  (if (zerop count)
+      ""
+    (propertize (concat sign (if (< count 1000) (number-to-string count)
+                               (format "%dk" (/ count 1000))))
+                'face (and wm-mode-line-on-ribbon face))))
 
 (defun wm-mode-line-changes ()
   "Lines changed since the last commit."
-  (wm-mode-line-segment 38 (wm-mode-line-with-icon 'changes wm-mode-line-changes)
-                        (lambda () (concat wm-mode-line-changes " lines since the last commit")) t))
+  (pcase wm-mode-line-changes
+    (`(,added . ,removed)
+     (wm-mode-line-segment
+      38 (wm-mode-line-button
+          #'vc-diff
+          (if (mode-line-window-selected-p)
+              (concat (wm-mode-line-change-count "+" added 'wm-mode-line-added)
+                      (wm-mode-line-change-count "-" removed 'wm-mode-line-removed))
+            (concat (wm-mode-line-change-count "+" added 'wm-mode-line-added-resting)
+                    (wm-mode-line-change-count "-" removed 'wm-mode-line-removed-resting))))))))
 
 (defun wm-mode-line-branch ()
   "Version control branch of a file."
   (when-let* ((branch (wm-mode-line-fact-branch)))
-    (wm-mode-line-segment 36 (wm-mode-line-with-icon
-                              'branch (wm-mode-line-shorten branch wm-mode-line-branch-room))
-                          (lambda () (concat "Branch " (wm-mode-line-fact-branch))) t)))
+    (wm-mode-line-segment 36 (wm-mode-line-button
+                              #'magit-status
+                              (wm-mode-line-with-icon
+                               'branch (wm-mode-line-shorten branch wm-mode-line-branch-room)))
+                          t)))
 
 (defun wm-mode-line-directory ()
-  "Directory that tells this buffer from others of its name."
-  (wm-mode-line-segment 65 (cadr (wm-mode-line-name)) #'wm-mode-line-fact-path t))
+  "Directory of a file, sooner dropped when the file's name alone is unique."
+  (when-let* ((directory (wm-mode-line-fact-directory)))
+    (wm-mode-line-segment (if (cadr (wm-mode-line-name)) 65 14)
+                          (propertize
+                           (wm-mode-line-button
+                            #'wm-mode-line-find-near
+                            (wm-mode-line-shorten directory wm-mode-line-directory-room)
+                            #'wm-mode-line-open-directory)
+                           'help-echo (abbreviate-file-name (file-name-directory (wm-mode-line-file))))
+                          t)))
 
 (defun wm-mode-line-project ()
-  "Project of a file, unless its directory says the same."
+  "Project of a file."
   (when (wm-mode-line-file)
-    (let ((project (wm-mode-line-fact-project)))
-      (unless (equal project (cadr (wm-mode-line-name)))
-        (wm-mode-line-segment 34 (wm-mode-line-with-icon 'project project)
-                              (lambda () (concat "Project " (wm-mode-line-fact-project))) t)))))
+    (wm-mode-line-segment 37 (wm-mode-line-button
+                              #'wm-mode-line-find-in-project
+                              (wm-mode-line-with-icon 'project (wm-mode-line-fact-project))
+                              #'wm-mode-line-open-project))))
 
 (defun wm-mode-line-mode ()
   "Major mode and its process."
@@ -1418,8 +1607,7 @@ What the bar itself shows.
    75 (concat (substring-no-properties (nerd-icons-icon-for-mode major-mode)) " "
               (replace-regexp-in-string
                "/[ld]\\'" "" (downcase (substring-no-properties (wm-mode-line-render mode-name))))
-              (substring-no-properties (format-mode-line mode-line-process)))
-   (lambda () (format "%s: %s" major-mode (wm-mode-line-summary major-mode)))))
+              (substring-no-properties (format-mode-line mode-line-process)))))
 
 (defun wm-mode-line-line ()
   "Line of point, or the position a mode defines for itself."
@@ -1427,12 +1615,7 @@ What the bar itself shows.
     (wm-mode-line-segment
      70 (if (local-variable-p 'mode-line-position)
             (wm-mode-line-render mode-line-position)
-          (format-mode-line "L%l"))
-     #'wm-mode-line-position-help)))
-
-(defun wm-mode-line-position-help ()
-  "Position in full."
-  (concat "Line " (wm-mode-line-fact-position)))
+          (wm-mode-line-button #'goto-line (format-mode-line "L%l"))))))
 
 (defun wm-mode-line-placed-p ()
   "Whether column and percentage mean something here."
@@ -1441,38 +1624,59 @@ What the bar itself shows.
 (defun wm-mode-line-column ()
   "Column of point."
   (when (wm-mode-line-placed-p)
-    (wm-mode-line-segment 18 (string-pad (format-mode-line "C%c") 3)
-                          #'wm-mode-line-position-help t)))
+    (wm-mode-line-segment 18 (string-pad (format-mode-line "C%c") 3) t)))
 
-(defun wm-mode-line-percent ()
-  "How far through the buffer the window is."
-  (when (wm-mode-line-placed-p)
-    (wm-mode-line-segment 16 (string-pad (downcase (format-mode-line "%p")) 3 nil t)
-                          #'wm-mode-line-position-help t)))
+(defun wm-mode-line-extent ()
+  "How much of the buffer shows: narrow, all, or how far through it the window is."
+  (cond ((and (wm-mode-line-file) (buffer-narrowed-p))
+         (wm-mode-line-segment 88 (wm-mode-line-button #'wm-mode-line-widen "narrow")))
+        ((wm-mode-line-placed-p)
+         (wm-mode-line-segment 16 (string-pad (downcase (format-mode-line "%p")) 3) t))))
 
 (defconst wm-mode-line-minor-modes-shown-elsewhere
   '(flymake-mode liana-word-count-mode overwrite-mode defining-kbd-macro compilation-minor-mode
     meow-normal-mode meow-insert-mode meow-motion-mode meow-keypad-mode meow-beacon-mode)
   "Minor modes that the bar shows by a segment or its colour.")
 
-(defun wm-mode-line-minor-mode (mode lighter rank)
-  "Segment of RANK for minor MODE, showing LIGHTER and explaining MODE."
-  (wm-mode-line-segment
-   rank lighter
-   (lambda () (format "%s: %s" mode (wm-mode-line-summary
-                                     (or (get mode :minor-mode-function) mode))))
-   t))
+(defun wm-mode-line-acronym (mode &optional longer)
+  "Initials of the words in the name of MODE, or more of the first word when LONGER."
+  (let* ((name (replace-regexp-in-string "-\\(?:mode\\|function\\)\\'" "" (symbol-name mode)))
+         (words (split-string name "-" t))
+         (first (capitalize (car words)))
+         (rest (mapconcat (lambda (word) (upcase (substring word 0 1))) (cdr words))))
+    (concat (substring first 0 (min (length first) (if (or longer (null (cdr words))) 2 1)))
+            rest)))
+
+(defun wm-mode-line-acronyms (modes)
+  "Alist of MODES and an acronym for each, longer where two would be the same."
+  (let ((short (mapcar #'wm-mode-line-acronym modes)))
+    (cl-mapcar (lambda (mode acronym)
+                 (cons mode (if (> (seq-count (lambda (other) (equal other acronym)) short) 1)
+                                (wm-mode-line-acronym mode t)
+                              acronym)))
+               modes short)))
 
 (defun wm-mode-line-minor-modes ()
   "A segment for each active minor mode, the first to go when space is short."
-  (let ((rank 10))
-    (cons (wm-mode-line-segment 12 (alist-get 'minor wm-mode-line-icons)
-                                #'wm-mode-line-minor-modes-text t)
-          (mapcar (pcase-lambda (`(,mode . ,lighter))
-                    (wm-mode-line-minor-mode mode lighter (setq rank (- rank 0.1))))
-                  (seq-remove (lambda (mode)
-                                (memq (car mode) wm-mode-line-minor-modes-shown-elsewhere))
-                              (wm-mode-line-fact-minor-modes))))))
+  (let* ((modes (seq-remove (lambda (mode)
+                              (memq (car mode) wm-mode-line-minor-modes-shown-elsewhere))
+                            (wm-mode-line-fact-minor-modes)))
+         (acronyms (wm-mode-line-acronyms (mapcar #'car modes)))
+         (rank 10))
+    (when modes
+      (cons (wm-mode-line-segment 12 (wm-mode-line-button #'wm-mode-line-toggle-minor-mode
+                                                       (alist-get 'minor wm-mode-line-icons))
+                                  t)
+            (mapcar (pcase-lambda (`(,mode . ,lighter))
+                      (wm-mode-line-segment
+                       (setq rank (- rank 0.1))
+                       (wm-mode-line-button #'wm-mode-line-toggle-minor-mode
+                                            (if wm-mode-line-short
+                                                (concat (alist-get mode acronyms)
+                                                        (wm-mode-line-lighter-state lighter))
+                                              lighter))
+                       t))
+                    modes)))))
 
 #+end_src
 
@@ -1493,13 +1697,24 @@ Fit to the width of the window.
            (list (wm-mode-line-render mode-line-buffer-identification) nil))
           (t (list name nil)))))
 
+(defconst wm-mode-line-ribbon-room 50
+  "Columns a window needs before its groups are divided by ribbons.")
+
+(defun wm-mode-line-ribbons-p ()
+  "Whether the window being drawn has ribbons."
+  (and (display-graphic-p) (>= (window-total-width) wm-mode-line-ribbon-room)))
+
 (defun wm-mode-line-slant-width ()
   "Pixels of one slanted edge."
   (if (display-graphic-p) (/ (wm-mode-line-height) 2) 0))
 
+(defun wm-mode-line-ribbon-place-p (place)
+  "Whether segments at PLACE are drawn on a ribbon in this window."
+  (and (memq place '(ribbon tight-ribbon)) (wm-mode-line-ribbons-p)))
+
 (defun wm-mode-line-group (group)
   "GROUP with its functions replaced by the segments they give."
-  (let ((wm-mode-line-on-ribbon (and (display-graphic-p) (eq (car group) 'ribbon))))
+  (let ((wm-mode-line-on-ribbon (wm-mode-line-ribbon-place-p (car group))))
     (cons (car group)
           (mapcan (lambda (function)
                     (let ((made (funcall function)))
@@ -1510,7 +1725,7 @@ Fit to the width of the window.
 
 (defun wm-mode-line-ribbon-cost ()
   "Columns a ribbon takes beyond its segments."
-  (if (display-graphic-p)
+  (if (wm-mode-line-ribbons-p)
       (+ 1 (ceiling (* 2 (wm-mode-line-slant-width)) (frame-char-width)))
     0))
 
@@ -1523,8 +1738,9 @@ Fit to the width of the window.
                                           (mapcar (lambda (segment) (cons segment group))
                                                   (cdr group)))
                                         groups)))
-      (let ((width (+ 2 (string-width (cdr segment))
-                      (if (and (eq (car group) 'ribbon) (not (memq group opened)))
+      (let ((width (+ (string-width (cdr segment))
+                      (if (and (eq (car group) 'tight-ribbon) (memq group opened)) 1 2)
+                      (if (and (wm-mode-line-ribbon-place-p (car group)) (not (memq group opened)))
                           (wm-mode-line-ribbon-cost)
                         0))))
         (when (<= width room)
@@ -1535,12 +1751,40 @@ Fit to the width of the window.
               (cons (car group) (seq-filter (lambda (segment) (memq segment kept)) (cdr group))))
             groups)))
 
+(defun wm-mode-line-shorten-group (spec group)
+  "GROUP, made from SPEC, with its minor modes by acronym and closer together."
+  (if (memq 'wm-mode-line-minor-modes spec)
+      (let ((wm-mode-line-short t))
+        (cons 'tight-ribbon (cdr (wm-mode-line-group spec))))
+    group))
+
+(defun wm-mode-line-arrange (room)
+  "Groups that fit in ROOM columns, by part, with acronyms only when the full names do not fit."
+  (let* ((specs (mapcan (lambda (part) (copy-sequence (cdr part))) wm-mode-line-groups))
+         (groups (mapcar #'wm-mode-line-group specs))
+         (fitted (wm-mode-line-fit groups room)))
+    (unless (equal (mapcar #'length groups) (mapcar #'length fitted))
+      (setq fitted (wm-mode-line-fit (cl-mapcar #'wm-mode-line-shorten-group specs groups) room)))
+    (mapcar (lambda (part)
+              (cons (car part) (cl-loop repeat (length (cdr part)) collect (pop fitted))))
+            wm-mode-line-groups)))
+
 (defun wm-mode-line-ribbon (text)
   "TEXT on a ribbon, after a gap."
-  (let ((text (copy-sequence text)))
-    (when (mode-line-window-selected-p)
-      (add-face-text-property 0 (length text) 'wm-mode-line-ribbon t text))
+  (let* ((text (copy-sequence text))
+         (selected (mode-line-window-selected-p))
+         (moody-ribbon-background (list (if selected 'wm-mode-line-ribbon 'wm-mode-line-ribbon-resting)
+                                        :background)))
+    (add-face-text-property 0 (length text)
+                            (if selected 'wm-mode-line-ribbon 'wm-mode-line-ribbon-resting) t text)
     (concat " " (string-join (moody-ribbon text nil 'up)))))
+
+(defun wm-mode-line-separator (place segments)
+  "What goes between SEGMENTS drawn at PLACE."
+  (cond ((eq place 'tight-ribbon) " ")
+        ((not (eq place 'path)) "  ")
+        ((string-match-p "\\`[/~]" (cdar (last segments))) " ")
+        (t "/")))
 
 (defun wm-mode-line-draw (groups)
   "Text of GROUPS and its width in pixels."
@@ -1549,8 +1793,8 @@ Fit to the width of the window.
         (text ""))
     (pcase-dolist (`(,place . ,segments) groups)
       (when segments
-        (let* ((ribbon (and (eq place 'ribbon) (display-graphic-p)))
-               (body (mapconcat #'cdr segments "  ")))
+        (let* ((ribbon (wm-mode-line-ribbon-place-p place))
+               (body (mapconcat #'cdr segments (wm-mode-line-separator place segments))))
           (setq text (concat text (if ribbon (wm-mode-line-ribbon body) (concat "  " body)))
                 pixels (+ pixels (* column (string-width body))
                           (if ribbon
@@ -1565,50 +1809,140 @@ Fit to the width of the window.
         (buffer-read-only (propertize "\uf023 " 'face 'wm-mode-line-locked))
         (t (propertize "\uf10c " 'face 'wm-mode-line-saved))))
 
-(defun wm-mode-line-tab-help ()
-  "Path of this buffer and whether it is saved."
-  (concat (wm-mode-line-fact-path)
-          (cond ((not (wm-mode-line-file)) "")
-                ((buffer-modified-p) ", edited")
-                (t ", saved"))
-          (if buffer-read-only ", read only" "")))
+(defun wm-mode-line-tab (mark name slanted)
+  "Parts of a tab with MARK and NAME, whose left edge is slanted too when SLANTED."
+  (let* ((selected (mode-line-window-selected-p))
+         (text (wm-mode-line-clickable
+                (concat mark (propertize name 'face (if selected 'wm-mode-line-tab
+                                                      'mode-line-buffer-id))))))
+    (cond ((not (display-graphic-p)) (list " " text " "))
+          (slanted (moody-tab text))
+          (t (cdr (moody-tab text))))))
 
-(defun wm-mode-line-tab (mark name)
-  "MARK and NAME on a tab flush with the window's left edge."
-  (let ((text (wm-mode-line-clickable
-               (concat mark (propertize name 'face (if (mode-line-window-selected-p)
-                                                       'wm-mode-line-tab
-                                                     'mode-line-buffer-id)))
-               #'wm-mode-line-tab-help)))
-    (if (display-graphic-p)
-        (string-join (cdr (moody-tab text)))
-      (concat " " text " "))))
+(defun wm-mode-line-join (tab ribbon)
+  "Parts of TAB, then the text of RIBBON, with one slanted edge between them."
+  (let ((edge (car (last tab)))
+        (shade (face-attribute (if (mode-line-window-selected-p) 'wm-mode-line-ribbon
+                                 'wm-mode-line-ribbon-resting)
+                               :background nil t)))
+    (concat (string-join (butlast tab))
+            (if (eq (car-safe (get-text-property 0 'display edge)) 'image)
+                (propertize edge 'display
+                            (funcall moody-slant-function 'up shade shade
+                                     (face-attribute 'default :background nil t)))
+              (substring ribbon 1 2))
+            (substring ribbon 2))))
+
+(defun wm-mode-line-space (pixels)
+  "Blank of PIXELS."
+  (propertize " " 'display `(space :width (,(max 0 pixels)))))
 
 (defun wm-mode-line ()
   "The mode line of the window being drawn."
   (pcase-let* ((column (frame-char-width))
-               (pixels (- (window-pixel-width) (window-right-divider-width)
-                          (wm-mode-line-slant-width)))
+               (slant (wm-mode-line-slant-width))
+               (pixels (- (window-pixel-width) (window-right-divider-width)))
                (name (car (wm-mode-line-name)))
                (mark (wm-mode-line-mark))
-               (columns (- (/ pixels column) 3 (length mark)))
-               (groups (wm-mode-line-fit
-                        (mapcar #'wm-mode-line-group (append wm-mode-line-left wm-mode-line-right))
-                        (- columns (min (string-width name) wm-mode-line-name-room))))
-               (`(,left . ,left-pixels)
-                (wm-mode-line-draw (seq-take groups (length wm-mode-line-left))))
-               (`(,right . ,right-pixels)
-                (wm-mode-line-draw (seq-drop groups (length wm-mode-line-left))))
-               (room (- pixels left-pixels right-pixels (* column (+ 3 (length mark)))))
+               (ribbons (wm-mode-line-ribbons-p))
+               (fixed (+ slant (if ribbons slant 0) (* column (+ 4 (length mark)))))
+               (parts (wm-mode-line-arrange
+                       (- (/ (- pixels fixed) column)
+                          (min (string-width name) wm-mode-line-name-room))))
+               (`(,edge . ,edge-pixels) (wm-mode-line-draw (alist-get 'edge parts)))
+               (`(,left . ,left-pixels) (wm-mode-line-draw (alist-get 'left parts)))
+               (joined (wm-mode-line-ribbon-place-p (car (seq-find #'cdr (alist-get 'left parts)))))
+               (`(,centre . ,centre-pixels) (wm-mode-line-draw (alist-get 'centre parts)))
+               (`(,right . ,right-pixels) (wm-mode-line-draw (alist-get 'right parts)))
+               (slanted (and ribbons (> edge-pixels 0)))
+               (joint (cond (slanted (+ slant column)) ((> edge-pixels 0) column) (t 0)))
+               (room (- pixels edge-pixels joint left-pixels centre-pixels right-pixels
+                        (if joined (- column) slant)
+                        (* column (+ 3 (length mark)))))
                (title (wm-mode-line-shorten name (/ room column)))
-               (gap (- room (* column (string-width title)))))
-    (string-replace
-     "%" "%%"
-     (concat (wm-mode-line-tab mark title) left
-             (propertize " " 'display `(space :width (,(max 0 gap)))) right " "))))
+               (spare (max 0 (- room (* column (string-width title)))))
+               (used (- pixels spare centre-pixels right-pixels column))
+               (tab (wm-mode-line-tab mark title slanted))
+               (before (min spare (max 0 (- (/ (- pixels centre-pixels) 2) used)))))
+    (replace-regexp-in-string
+     "%" (lambda (sign) (concat sign sign))
+     (concat edge (if (> joint 0) " " "")
+             (if joined (wm-mode-line-join tab left) (concat (string-join tab) left))
+             (wm-mode-line-space before) centre
+             (wm-mode-line-space (- spare before)) right " ")
+     t t)))
 
-(setq envrc-add-to-mode-line-misc-info nil)
+(setq use-dialog-box nil
+      use-file-dialog nil
+      envrc-add-to-mode-line-misc-info nil
+      mode-line-default-help-echo nil)
 (setq-default mode-line-format '((:eval (wm-mode-line))))
+
+#+end_src
+
+** Hover text
+
+Text shown on hover is drawn by posframe inside the frame, in the colours and font of the completion
+popup. Over a mode line it sits just above the line; elsewhere it sits above the pointer.
+
+#+begin_src emacs-lisp
+
+(use-package posframe
+  :commands (posframe-show posframe-hide))
+
+(defconst wm-hover-buffer " *wm-hover*"
+  "Buffer of the hover text.")
+
+(defconst wm-hover-columns 90
+  "Widest the hover text gets, in columns.")
+
+(setq tooltip-delay 0.3
+      tooltip-short-delay 0.1)
+
+(defun wm-hover-floor (frame x y)
+  "Pixel row in FRAME that text about the thing at X and Y should end above."
+  (let* ((position (ignore-errors (posn-at-x-y x y frame)))
+         (window (and position (posn-window position))))
+    (if (and (windowp window) (eq (posn-area position) 'mode-line))
+        (- (nth 3 (window-pixel-edges window))
+           (window-bottom-divider-width window)
+           (window-mode-line-height window))
+      (- y (/ (frame-char-height frame) 2)))))
+
+(defun wm-hover-place (info)
+  "Position for the posframe described by INFO, above what the pointer is on."
+  (pcase-let* ((`(,frame ,x . ,y) (mouse-pixel-position))
+               (width (plist-get info :posframe-width))
+               (height (plist-get info :posframe-height))
+               (top (- (wm-hover-floor frame (or x 0) (or y 0)) height)))
+    (cons (max 0 (min (- (or x 0) (* 2 (frame-char-width frame)))
+                      (- (frame-pixel-width frame) width)))
+          (if (< top 0) (+ (or y 0) (frame-char-height frame)) top))))
+
+(defun wm-hover-show (original text &optional use-echo-area &rest faces)
+  "Show TEXT above the pointer, or by ORIGINAL outside a graphical frame."
+  (if (or use-echo-area (not (display-graphic-p)))
+      (apply original text use-echo-area faces)
+    (posframe-show wm-hover-buffer
+                   :string (with-temp-buffer
+                             (insert (string-trim text))
+                             (let ((fill-column wm-hover-columns))
+                               (when (> (string-width text) wm-hover-columns)
+                                 (fill-region (point-min) (point-max))))
+                             (buffer-string))
+                   :poshandler #'wm-hover-place
+                   :left-fringe 8 :right-fringe 8
+                   :border-width 1 :border-color (wm-role "border-inactive")
+                   :background-color (wm-role "bg-alt") :foreground-color (wm-role "fg"))
+    (redisplay t)))
+
+(defun wm-hover-hide (&rest _)
+  "Hide the hover text."
+  (when (get-buffer wm-hover-buffer)
+    (posframe-hide wm-hover-buffer)))
+
+(advice-add 'tooltip-show :around #'wm-hover-show)
+(advice-add 'tooltip-hide :after #'wm-hover-hide)
 
 #+end_src
 
