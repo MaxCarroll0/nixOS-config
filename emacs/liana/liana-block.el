@@ -9,7 +9,7 @@
 (declare-function liana-add-heading "liana-capture")
 (declare-function liana-agenda-items "liana-agenda")
 (declare-function liana-agenda-files "liana-agenda")
-(declare-function liana-agenda--goto "liana-agenda")
+(declare-function liana-agenda--find "liana-agenda")
 (declare-function org-agenda-todo "org-agenda")
 (declare-function org-agenda-redo "org-agenda")
 
@@ -51,18 +51,14 @@
     (delq nil (mapcar (lambda (item)
                         (unless (or (eq t (plist-get item :done)) (equal "" (plist-get item :todo))
                                     (and (equal file (plist-get item :file)) (equal title (plist-get item :title))))
-                          (cons (format "%s  (%s)" (plist-get item :title)
-                                        (if (eq t (plist-get item :loose)) (concat "loose, " (plist-get item :file_title))
-                                          (plist-get item :category)))
+                          (cons (format "%s  (%s%s)" (plist-get item :title)
+                                        (if (eq t (plist-get item :loose)) "loose, " "") (plist-get item :label))
                                 item)))
                       (liana-agenda-items)))))
 
 (defun liana-block--place (item)
   "Where the task ITEM is."
-  (save-current-buffer
-    (save-excursion
-      (liana-agenda--goto (plist-get item :id) (plist-get item :file) (plist-get item :title) (plist-get item :pos))
-      (point-marker))))
+  (liana-agenda--find (plist-get item :id) (plist-get item :file) (plist-get item :title) (plist-get item :pos)))
 
 (defun liana-block--read ()
   "Ask what to wait for and return where it is, making a task of a new name."

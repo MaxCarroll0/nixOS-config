@@ -47,9 +47,9 @@
 
 (defun liana-panel--about (item)
   "ITEM's title, with its project."
-  (let ((category (plist-get item :category)))
-    (if (member category (list liana-unassigned "" (plist-get item :title))) (plist-get item :title)
-      (format "%s: %s" category (plist-get item :title)))))
+  (let ((label (plist-get item :label)))
+    (if (member label (list liana-unassigned "")) (plist-get item :title)
+      (format "%s: %s" label (plist-get item :title)))))
 
 (defun liana-panel--offer-task (candidate)
   (pcase-let ((`(,item ,_ ,reason) candidate))
@@ -161,7 +161,7 @@
                          :reason (concat note ", " (if (string-empty-p (plist-get item :effort)) "no estimate"
                                                      (plist-get item :effort))
                                          (if (string-empty-p (plist-get item :deadline)) ""
-                                           (concat ", " (liana-plan--when (plist-get item :deadline)))))
+                                           (concat ", " (liana-due-text (plist-get item :deadline)))))
                          :acts '(("tomorrow" "tomorrow"))))))
     (liana-panel-open
      (make-liana-panel
@@ -221,7 +221,7 @@
          (tasks (append planned (mapcar #'car open)))
          (since (liana-plan-last-day))
          (rejected (seq-filter (lambda (decision) (equal "reject" (plist-get decision :choice))) (liana-decisions)))
-         (work (seq-filter (lambda (entry) (<= -14 (liana-plan--days-until (plist-get entry :day))))
+         (work (seq-filter (lambda (entry) (<= -14 (liana-days-until (plist-get entry :day))))
                            (liana-theme-work))))
     (setf (liana-panel-named panel)
           (seq-map-indexed (lambda (item index) (cons (format "T%d" (1+ index)) item)) tasks))

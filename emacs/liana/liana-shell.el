@@ -33,102 +33,15 @@
   "When today is over."
   (time-add (org-time-string-to-time (liana-day nil 1)) (* 3600 org-extend-today-until)))
 
-(defun liana-shell--rows (items)
-  "ITEMS as the shell lists them, each with its :group and its :depth in it."
-  (if (not (equal "project" liana-agenda-order))
-      (mapcar (lambda (item) (liana-shell--row item 0)) items)
-    (let ((groups (seq-group-by #'liana-agenda-group
-                               (sort (liana-shell--keep-finished items) :key #'liana-agenda--rank))))
-      (mapcan (lambda (group)
-                (if (member (car group) '("" "Blocked" "Someday" "Loose tasks"))
-                    (mapcar (lambda (item) (liana-shell--row item 0)) (cdr group))
-                  (liana-shell--tree (cdr group))))
-              (cons (or (assoc "" groups) '("")) (seq-remove (lambda (group) (equal "" (car group))) groups))))))
-
-(defun liana-shell--row (item depth &rest more)
-  (append (list :group (liana-agenda-group item) :depth depth) more item))
-
-(defun liana-shell--keep-finished (items)
-  "ITEMS with those finished today beside what is still open in their project."
-  (let ((kinds (mapcar (lambda (item) (cons (liana-shell--beside item) (plist-get item :kind)))
-                       (seq-filter (lambda (item) (member (plist-get item :kind) '("open" "active" "loose"))) items))))
-    (mapcar (lambda (item)
-              (if-let* ((_ (equal '("today" "closed") (list (plist-get item :kind) (plist-get item :type))))
-                        (_ (not (equal (liana-day) (plist-get item :scheduled))))
-                        (kind (cdr (assoc (liana-shell--beside item) kinds))))
-                  (plist-put (copy-sequence item) :kind kind)
-                item))
-            items)))
-
-(defun liana-shell--beside (item)
-  "What ITEM stays with once it is finished."
-  (if (eq t (plist-get item :loose)) 'loose (plist-get item :category)))
-
-(defun liana-shell--place (item)
-  (list (plist-get item :file) (plist-get item :pos)))
-
-(defun liana-shell--tree (items)
-  "The ITEMS listed under one note or project, each below the notes it is part of."
-  (let ((below (make-hash-table :test #'equal)) (known (make-hash-table :test #'equal)) (group (car items)) top)
-    (dolist (item items) (puthash (liana-shell--key item) item known))
-    (cl-flet ((under (whole item)
-                (cl-pushnew item (gethash whole below) :test #'equal :key #'liana-shell--key)))
-      (dolist (item items)
-        (let ((lower item) (above (append (plist-get item :above) nil)))
-          (while (and above (not (liana-shell--project-id-p (car above) item)))
-            (let* ((id (pop above))
-                   (whole (or (gethash id known) (puthash id (liana-shell--whole id group) known))))
-              (when whole
-                (under id lower)
-                (setq lower whole))))
-          (cl-pushnew lower top :test #'equal :key #'liana-shell--key))))
-    (cl-labels ((rows (items depth)
-                  (seq-mapcat
-                   (lambda (item)
-                     (let ((parts (gethash (plist-get item :id) below))
-                           (heading (liana-shell--head-p item)))
-                       (cons (liana-shell--row item depth :heading (if heading t :false))
-                             (rows parts (if heading depth (1+ depth))))))
-                   (sort items :key #'liana-shell--place))))
-      (rows top 0))))
-
-(defun liana-shell--key (item)
-  (if (string-empty-p (plist-get item :id)) (liana-shell--place item) (plist-get item :id)))
-
-(defun liana-shell--head-p (item)
-  "Whether ITEM is the note its group is called after."
-  (equal (plist-get item :id) (plist-get (plist-get item :project) :id)))
-
-(defun liana-shell--project-id-p (id item)
-  "Whether ID is the project that ITEM is listed under, whose name is the group's."
-  (and (equal id (plist-get (plist-get item :project) :id))
-       (liana-part--project-p (liana-part-note id))))
-
-(defun liana-shell--whole (id item)
-  "The note with ID as a row beside ITEM, though it is not on the agenda itself."
-  (save-current-buffer
-    (save-excursion
-      (org-with-wide-buffer
-       (when (liana-part-go id)
-         (if (not (org-before-first-heading-p))
-             (plist-put (liana-agenda--item
-                         (propertize (org-get-heading) 'type (if (org-get-todo-state) "todo" "note")
-                                     'org-hd-marker (point-marker)))
-                        :kind (plist-get item :kind))
-           (let ((parts (liana-part-count id)))
-             (append (list :parts (cdr parts) :finished (- (cdr parts) (car parts)) :todo "" :type "note"
-                           :priority "" :effort "" :worked "" :extra "" :blocker "" :time "" :tags [] :done :false
-                           :theme "" :scheduled "" :deadline "" :kind (plist-get item :kind)
-                           :project (plist-get item :project) :category (plist-get item :category))
-                     (liana-agenda--place (liana-part-note id))))))))))
-
 (defun liana-shell-data ()
   (list :time (truncate (float-time))
         :date (liana-day)
         :ends (truncate (float-time (liana-shell--day-end)))
         :sync (symbol-name (or liana-sync-status 'unknown))
-        :items (liana-part-remembering (vconcat (liana-shell--rows (liana-agenda-arrange (liana-agenda-items)))))
+        :items (vconcat (liana-agenda-rows))
         :buttons (liana-shell--labels liana-shell-buttons)
+        :groupings (liana-shell--labels liana-agenda-groupings)
+        :grouping liana-agenda-grouping
         :sorts (liana-shell--labels liana-agenda-orders)
         :order liana-agenda-order
         :panel (liana-panel-data)
@@ -187,6 +100,7 @@ another window has opened."
       ("visit" (concat "focus:" (liana-agenda-visit id file title pos)))
       ("button" (liana-shell--press id))
       ("skill" (liana-shell--press id t))
+      ("group" (prog1 (liana-agenda-group-by id) (liana-shell-refresh)))
       ("sort" (prog1 (liana-agenda-sort id) (liana-shell-refresh)))
       ("panel" (prog1 (liana-panel-act id (plist-get action :ref)) (liana-shell-refresh)))
       ("chat" (liana-panel-chat))

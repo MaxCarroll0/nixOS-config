@@ -10045,7 +10045,10 @@ Properties and context shrink to a =⋮= in the right margin, which shows them o
 
 ** Daily Agenda
 
-One agenda for the day and for the evening review: today, then the rest of those projects, then everything else, folded.
+One agenda for the day and for the evening review: today, then everything else, with projects not in use today folded.
+=G= groups it by project, theme or not at all, and =V= sorts it by deadline, priority or effort, both the tasks and the groups.
+A note stays together with its parts, and comes where its own value puts it, or else its first part.
+Today is what is scheduled: a deadline only shows on its task.
 A day lasts until 5am.
 Clocking in and straight out records that a task was worked on, a task with sub-tasks is hidden until they are done, a blocked one is listed apart with what it waits for, and refiling to a new =Tasks= heading creates it.
 
@@ -10063,21 +10066,21 @@ Clocking in and straight out records that a task was worked on, a task with sub-
   (org-agenda-skip-deadline-prewarning-if-scheduled t)
   (org-agenda-skip-scheduled-if-done t)
   (org-agenda-skip-deadline-if-done t)
-  (org-agenda-prefix-format '((agenda . " %i %-20:(liana-agenda-label)%?-12t% s") (todo . " %i %-20:(liana-agenda-label)")
+  (org-agenda-prefix-format '((agenda . " %i %-20:(liana-agenda-label)%?-12t% s%(liana-agenda-due)") (todo . " %i %-20:(liana-agenda-label)%(liana-agenda-due)")
                               (tags . " %i %-20:(liana-agenda-label)") (search . " %i %-20:c")))
   (org-extend-today-until 5)
   (org-use-effective-time t)
-  (org-agenda-sort-noeffort-is-high t)
   (org-agenda-hide-tags-regexp
    (rx bos (or "project" "someday" "goal" "task" "tasks" "fleeting" "daily" "private") eos))
   (org-agenda-custom-commands
    '(("d" "Daily"
       ((agenda "" ((org-agenda-span 'day)
+                   (org-agenda-entry-types '(:scheduled :timestamp :sexp))
                    (org-super-agenda-groups nil)))
        (alltodo "" ((org-agenda-overriding-header "")
                     (org-agenda-todo-ignore-scheduled 'all)
-                    (org-agenda-todo-ignore-deadlines 'near)
-                    (org-agenda-sorting-strategy (liana-agenda-sorting))
+                    (org-agenda-sorting-strategy '(user-defined-up))
+                    (org-agenda-cmp-user-defined #'liana-agenda-compare)
                     (org-super-agenda-groups (liana-agenda-groups))))))))
   :hook (org-agenda-finalize . liana-agenda-fold))
 
@@ -10120,6 +10123,7 @@ Clocking in and straight out records that a task was worked on, a task with sub-
   :ensure nil
   :after org-agenda
   :bind (:map org-agenda-mode-map
+              ("G" . liana-agenda-group-by)
               ("V" . liana-agenda-sort)
               ("@" . liana-theme-set)
               ("t" . liana-todo)

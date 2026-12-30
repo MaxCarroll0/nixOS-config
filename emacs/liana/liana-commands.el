@@ -21,7 +21,7 @@
      liana-index-add liana-insert-skill liana-word-count-mode
      liana-promote liana-note-here liana-route-to-task liana-mark-processed liana-discard
      liana-new-from-scratch liana-theme-set liana-break-down liana-todo liana-block)
-    (agenda liana-agenda-sort liana-theme-set liana-break-down liana-todo liana-block)
+    (agenda liana-agenda-group-by liana-agenda-sort liana-theme-set liana-break-down liana-todo liana-block)
     (suggestion liana-suggestion-keep liana-suggestion-undo liana-suggestion-chat)
     (conflict liana-sync-resolve))
   "Commands for me to run, by where they apply.")

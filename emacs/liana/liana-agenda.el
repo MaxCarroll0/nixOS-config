@@ -70,19 +70,48 @@
   (list :id (vulpea-note-id note) :title (vulpea-note-title note) :file (vulpea-note-path note)
         :pos (if (zerop (vulpea-note-level note)) 1 (vulpea-note-pos note))))
 
-(defun liana-agenda--whole ()
-  "What the task at point is listed under: its project, or else the note it is part of in the end."
-  (let ((above (liana-part-above)))
-    (when-let* ((note (or (liana-part-project above) (car (last above))
-                          (and (liana-part-ids (org-id-get)) (liana-part-note (org-id-get))))))
-      (liana-agenda--place note))))
+(defun liana-agenda--project-place ()
+  "The project of the task at point, or nil."
+  (when-let* ((project (liana-part-project (liana-part-above)))) (liana-agenda--place project)))
+
+(defun liana-agenda--project ()
+  "Name of the project the task at point is listed under."
+  (or (plist-get (liana-agenda--project-place) :title) liana-unassigned))
 
 (defun liana-agenda-label ()
-  "Name of what the task at point is listed under, or the file of a loose task."
-  (or (if (org-id-get) (plist-get (liana-agenda--whole) :title) (liana-agenda--file-title)) liana-unassigned))
+  "What to say the task at point is from: the note it is part of, its project, or a loose task's file."
+  (cond ((not (derived-mode-p 'org-mode)) "")
+        ((null (org-id-get)) (or (liana-agenda--file-title) ""))
+        ((car (last (seq-remove #'liana-part--project-p (liana-part-above))))
+         (vulpea-note-title (car (last (seq-remove #'liana-part--project-p (liana-part-above))))))
+        (t (liana-agenda--project))))
 
 (defun liana-agenda--file-title ()
   (cadar (org-collect-keywords '("TITLE"))))
+
+(defun liana-days-until (date)
+  "Days from today to DATE."
+  (- (org-time-string-to-absolute date) (org-today)))
+
+(defun liana-due-text (date)
+  "How DATE, a deadline, reads today."
+  (let ((days (liana-days-until date))
+        (time (org-time-string-to-time date)))
+    (cond ((< days 0) (format "overdue since %s" (string-trim (format-time-string "%e %b" time))))
+          ((= days 0) "due today")
+          ((= days 1) "due tomorrow")
+          ((< days 7) (format-time-string "due %A" time))
+          (t (format "due %s" (string-trim (format-time-string "%e %b" time)))))))
+
+(defun liana-agenda--due ()
+  "When the task at point is due, if it is still open."
+  (if-let* ((deadline (and (not (org-entry-is-done-p)) (liana-agenda--timestamp "DEADLINE"))))
+      (liana-due-text deadline)
+    ""))
+
+(defun liana-agenda-due ()
+  "When the task at point is due, for the front of its agenda line."
+  (let ((due (if (derived-mode-p 'org-mode) (liana-agenda--due) ""))) (if (string-empty-p due) "" (concat due ": "))))
 
 (defun liana-agenda--item (entry)
   (let ((time (get-text-property 0 'time-of-day entry))
@@ -93,7 +122,7 @@
       (let ((priority (nth 3 (org-heading-components)))
             (blocker (liana-waits-for))
             (tags (liana-part-tags))
-            (whole (liana-agenda--whole))
+            (project (liana-agenda--project-place))
             (parts (liana-part-count (org-id-get))))
         (list :id (or (org-entry-get (point) "ID") "")
               :pos (point)
@@ -102,7 +131,6 @@
               :todo (if (equal "repeated" type) "DONE" (or (org-get-todo-state) ""))
               :done (if (or (org-entry-is-done-p) (equal "repeated" type)) t :false)
               :loose (if (org-id-get) :false t)
-              :file_title (or (liana-agenda--file-title) "")
               :kind (cond ((not (string-prefix-p "todo" type)) "today")
                           ((not (org-id-get)) "loose")
                           (blocker "blocked")
@@ -112,8 +140,9 @@
               :worked (liana-agenda--worked-today)
               :theme (liana-theme-of tags)
               :type type
-              :category (or (plist-get whole :title) liana-unassigned)
-              :project whole
+              :category (or (plist-get project :title) liana-unassigned)
+              :label (liana-agenda-label)
+              :project project
               :above (vconcat (mapcar #'vulpea-note-id (liana-part-above)))
               :parts (cdr parts)
               :finished (- (cdr parts) (car parts))
@@ -132,60 +161,179 @@
               :priority (if priority (char-to-string priority) "")
               :effort (or (org-entry-get (point) org-effort-property) "")
               :scheduled (or (liana-agenda--timestamp "SCHEDULED") "")
-              :deadline (or (liana-agenda--timestamp "DEADLINE") ""))))))
+              :deadline (or (liana-agenda--timestamp "DEADLINE") "")
+              :due (liana-agenda--due))))))
+
+(defconst liana-agenda-groupings '(("project" "Project") ("theme" "Theme") ("flat" "Flat"))
+  "What tasks can be grouped by, as (NAME LABEL).")
 
 (defconst liana-agenda-orders
-  '(("project" "Project") ("theme" "Theme") ("effort" "Effort" effort-up priority-down)
-    ("priority" "Priority" priority-down effort-up) ("deadline" "Deadline" deadline-up priority-down))
-  "Orders of the agenda as (NAME LABEL SORTING...); those without SORTING are groups.")
+  '(("deadline" "Deadline" 0 1 2) ("priority" "Priority" 1 0 2) ("effort" "Effort" 2 0 1))
+  "Orders within and between groups, as (NAME LABEL FIELD...) with fields of `liana-agenda--values'.")
 
-(defvar liana-agenda-order "project"
+(defvar liana-agenda-grouping "project"
+  "Which of `liana-agenda-groupings' the agenda has, in Emacs and the dashboard.")
+
+(defvar liana-agenda-order "deadline"
   "Which of `liana-agenda-orders' the agenda is in, in Emacs and the dashboard.")
 
-(defun liana-agenda-sorting ()
-  "How Org sorts the open tasks of the daily agenda."
-  (append (cddr (assoc liana-agenda-order liana-agenda-orders)) '(urgency-down category-keep)))
+(defun liana-agenda--choose (prompt choices)
+  (car (seq-find (let ((label (completing-read prompt (mapcar #'cadr choices) nil t)))
+                   (lambda (choice) (equal label (cadr choice))))
+                 choices)))
 
-(defun liana-agenda-sorted-p ()
-  "Whether the agenda is one sorted list instead of groups."
-  (cddr (assoc liana-agenda-order liana-agenda-orders)))
-
-(defun liana-agenda-sort (order)
-  "Put the agenda in ORDER."
-  (interactive (list (car (rassoc (assoc (completing-read "order by: " (mapcar #'cadr liana-agenda-orders) nil t)
-                                         (mapcar #'cdr liana-agenda-orders))
-                                  liana-agenda-orders))))
-  (unless (assoc order liana-agenda-orders) (user-error "No such order: %s" order))
-  (setq liana-agenda-order order)
+(defun liana-agenda--rearrange (variable value choices)
+  (unless (assoc value choices) (user-error "No such choice: %s" value))
+  (set variable value)
   (when (derived-mode-p 'org-agenda-mode) (org-agenda-redo))
   "")
 
-(defun liana-agenda--sort-key (item)
-  "Where ITEM comes within its group, in the same order as Org's own sorting."
-  (let ((effort (if (string-empty-p (plist-get item :effort)) most-positive-fixnum
-                  (org-duration-to-minutes (plist-get item :effort))))
-        (priority (if (string-empty-p (plist-get item :priority)) org-priority-default
-                    (string-to-char (plist-get item :priority))))
-        (deadline (if (string-empty-p (plist-get item :deadline)) "9" (plist-get item :deadline))))
-    (pcase liana-agenda-order
-      ("effort" (list effort priority))
-      ("priority" (list priority effort))
-      ("deadline" (list deadline priority))
-      (_ nil))))
+(defun liana-agenda-group-by (grouping)
+  "Group the agenda by GROUPING."
+  (interactive (list (liana-agenda--choose "group by: " liana-agenda-groupings)))
+  (liana-agenda--rearrange 'liana-agenda-grouping grouping liana-agenda-groupings))
+
+(defun liana-agenda-sort (order)
+  "Put the agenda's groups, and the tasks in them, in ORDER."
+  (interactive (list (liana-agenda--choose "sort by: " liana-agenda-orders)))
+  (liana-agenda--rearrange 'liana-agenda-order order liana-agenda-orders))
+
+(defun liana-agenda--embedded-p (item)
+  "Whether ITEM is part of another note that is no project."
+  (seq-some (lambda (id) (not (liana-part--project-p (liana-part-note id)))) (plist-get item :above)))
 
 (defun liana-agenda-group (item)
-  "Heading ITEM is listed under, empty for today."
-  (pcase (plist-get item :kind)
-    ("today" "")
-    ("blocked" "Blocked")
-    ("loose" "Loose tasks")
-    ((and "someday" (guard (not (equal "project" liana-agenda-order)))) "Someday")
-    ((guard (liana-agenda-sorted-p)) (concat "By " liana-agenda-order))
-    ((guard (equal "theme" liana-agenda-order))
-     (let ((theme (plist-get item :theme))) (if (string-empty-p theme) "No theme" theme)))
-    ("someday" "Someday")
-    (_ (if (equal liana-unassigned (plist-get item :category)) "No project"
-         (plist-get item :category)))))
+  "Heading ITEM is listed under, empty for today and when nothing is grouped."
+  (let ((kind (plist-get item :kind)) (theme (plist-get item :theme)))
+    (cond ((or (equal "today" kind) (equal "flat" liana-agenda-grouping)) "")
+          ((equal "loose" kind) "Loose tasks")
+          ((equal "someday" kind) "Someday")
+          ((and (equal "blocked" kind) (not (liana-agenda--embedded-p item))) "Blocked")
+          ((equal "theme" liana-agenda-grouping) (if (string-empty-p theme) "No theme" theme))
+          ((equal liana-unassigned (plist-get item :category)) "No project")
+          (t (plist-get item :category)))))
+
+;;; The tree of tasks
+
+(cl-defstruct liana-agenda-node item context values parts)
+
+(defun liana-agenda--values (item)
+  "The deadline, priority and effort that ITEM itself has, nil where it has none."
+  (cl-flet ((given (key read) (let ((value (plist-get item key))) (unless (string-empty-p value) (funcall read value)))))
+    (list (given :deadline #'identity) (given :priority #'string-to-char) (given :effort #'org-duration-to-minutes))))
+
+(defun liana-agenda--first-values (nodes)
+  "The first deadline, priority and effort among the open ones of NODES."
+  (let ((values (mapcar #'liana-agenda-node-values (seq-remove #'liana-agenda--finished-p nodes))))
+    (mapcar (lambda (field) (car (sort (delq nil (mapcar (lambda (each) (nth field each)) values))))) '(0 1 2))))
+
+(defun liana-agenda--finished-p (node)
+  (and (eq t (plist-get (liana-agenda-node-item node) :done))
+       (seq-every-p #'liana-agenda--finished-p (liana-agenda-node-parts node))))
+
+(defun liana-agenda--key (node)
+  "Where NODE comes among others in the chosen order, those without a value last."
+  (mapcar (lambda (field) (or (nth field (liana-agenda-node-values node))
+                              (nth field (list "9" org-priority-default most-positive-fixnum))))
+          (cddr (assoc liana-agenda-order liana-agenda-orders))))
+
+(defun liana-agenda--sorted (nodes)
+  "NODES in the chosen order, those that cannot be done yet last."
+  (sort nodes :key (lambda (node)
+                     (let ((item (liana-agenda-node-item node)))
+                       (append (list (if (member (plist-get item :kind) '("blocked" "someday")) 1 0))
+                               (liana-agenda--key node)
+                               (list (plist-get item :file) (plist-get item :pos)))))))
+
+(defun liana-agenda--name (item)
+  (if (string-empty-p (plist-get item :id)) (list (plist-get item :file) (plist-get item :pos)) (plist-get item :id)))
+
+(defun liana-agenda--tree (items)
+  "ITEMS as sorted nodes, each below the note it is part of, listed in ITEMS or not.
+A note without a value of its own has the first one among its parts."
+  (let ((below (make-hash-table :test #'equal)) (known (make-hash-table :test #'equal)) listed top)
+    (dolist (item items)
+      (push (liana-agenda--name item) listed)
+      (puthash (liana-agenda--name item) item known))
+    (dolist (item items)
+      (let ((lower item) (above (append (plist-get item :above) nil)))
+        (while (and above (not (liana-part--project-p (liana-part-note (car above)))))
+          (let* ((id (pop above))
+                 (whole (or (gethash id known) (puthash id (liana-agenda--whole id) known))))
+            (when whole
+              (cl-pushnew lower (gethash id below) :test #'equal :key #'liana-agenda--name)
+              (setq lower whole))))
+        (cl-pushnew lower top :test #'equal :key #'liana-agenda--name)))
+    (cl-labels ((node (item)
+                  (let ((parts (mapcar #'node (gethash (plist-get item :id) below))))
+                    (make-liana-agenda-node
+                     :item item :context (not (member (liana-agenda--name item) listed))
+                     :values (cl-mapcar (lambda (own first) (or own first))
+                                        (liana-agenda--values item) (liana-agenda--first-values parts))
+                     :parts (liana-agenda--sorted parts)))))
+      (liana-agenda--sorted (mapcar #'node top)))))
+
+(defun liana-agenda--whole (id)
+  "The note with ID as an agenda item, though it is not listed itself."
+  (save-current-buffer
+    (save-excursion
+      (org-with-wide-buffer
+       (when (liana-part-go id)
+         (if (and (not (org-before-first-heading-p)) (org-get-todo-state))
+             (liana-agenda--item (propertize (org-get-heading) 'type "todo" 'org-hd-marker (point-marker)))
+           (let ((parts (liana-part-count id)))
+             (append (list :parts (cdr parts) :finished (- (cdr parts) (car parts)) :todo "" :type "note" :kind "note"
+                           :priority "" :effort "" :worked "" :extra "" :blocker "" :time "" :tags [] :done :false
+                           :theme "" :scheduled "" :deadline "" :due "" :category "" :label "")
+                     (liana-agenda--place (liana-part-note id))))))))))
+
+(defun liana-agenda--group-key (group)
+  "Where GROUP, a name and its nodes, comes: by the first task still open in it."
+  (list (seq-position '("Blocked" "Someday" "Loose tasks") (car group))
+        (or (car (sort (mapcar #'liana-agenda--key (seq-remove #'liana-agenda--finished-p (cdr group))))) (list "~"))
+        (car group)))
+
+(defun liana-agenda--group-before-p (a b)
+  (pcase-let ((`(,a-last ,a-key ,a-name) (liana-agenda--group-key a)) (`(,b-last ,b-key ,b-name) (liana-agenda--group-key b)))
+    (cond ((not (eql a-last b-last)) (< (or a-last -1) (or b-last -1)))
+          ((equal a-key b-key) (string< a-name b-name))
+          ((equal '("~") a-key) nil)
+          ((equal '("~") b-key) t)
+          (t (value< a-key b-key)))))
+
+(defun liana-agenda--keep-finished (items)
+  "ITEMS with those finished today beside what is still open in their group."
+  (let ((kinds (mapcar (lambda (item) (cons (liana-agenda-group item) (plist-get item :kind)))
+                       (seq-filter (lambda (item) (member (plist-get item :kind) '("open" "active" "loose"))) items))))
+    (mapcar (lambda (item)
+              (if-let* ((_ (equal '("today" "closed") (list (plist-get item :kind) (plist-get item :type))))
+                        (_ (not (equal (liana-day) (plist-get item :scheduled))))
+                        (open (plist-put (copy-sequence item) :kind (if (eq t (plist-get item :loose)) "loose" "open")))
+                        (kind (cdr (assoc (liana-agenda-group open) kinds))))
+                  (plist-put open :kind kind)
+                item))
+            items)))
+
+(defun liana-agenda-rows (&optional items)
+  "ITEMS, or the whole agenda, as listed: today, then each group, with :group, :depth and :context."
+  (liana-part-remembering
+    (let* ((items (liana-agenda--keep-finished (or items (liana-agenda-items))))
+           (today-p (lambda (item) (equal "today" (plist-get item :kind))))
+           (rest (seq-group-by #'liana-agenda-group (seq-remove today-p items))))
+      (cl-labels ((row (item group depth context)
+                    (append (list :group group :depth depth :context (if context t :false)) item))
+                  (rows (nodes group depth)
+                    (seq-mapcat (lambda (node)
+                                  (cons (row (liana-agenda-node-item node) group depth (liana-agenda-node-context node))
+                                        (rows (liana-agenda-node-parts node) group (1+ depth))))
+                                nodes)))
+        (append (mapcar (lambda (node) (row (liana-agenda-node-item node) "" 0 nil))
+                        (liana-agenda--sorted
+                         (mapcar (lambda (item) (make-liana-agenda-node :item item :values (liana-agenda--values item)))
+                                 (seq-filter today-p items))))
+                (seq-mapcat (lambda (group) (rows (cdr group) (car group) 0))
+                            (sort (mapcar (lambda (group) (cons (car group) (liana-agenda--tree (cdr group)))) rest)
+                                  #'liana-agenda--group-before-p)))))))
 
 (defun liana-agenda--rank (item)
   "Where ITEM comes: today, active projects, other projects, loose, blocked, someday."
@@ -197,18 +345,6 @@
     ("blocked" (list 6 ""))
     ("loose" (list 8 ""))
     (_ (list 7 ""))))
-
-(defun liana-agenda-arrange (items)
-  "ITEMS in the chosen order, today's first."
-  (if (equal "project" liana-agenda-order) items
-    (sort items :key (lambda (item)
-                       (if (equal "today" (plist-get item :kind))
-                           (append (list 0 0 "") (liana-agenda--sort-key item))
-                         (append (list 1 (pcase (plist-get item :kind) ("blocked" 1) ("someday" 2) ("loose" 3) (_ 0))
-                                       (if (liana-agenda-sorted-p) ""
-                                             (let ((theme (plist-get item :theme)))
-                                               (if (string-empty-p theme) "~" theme))))
-                                 (liana-agenda--sort-key item)))))))
 
 (defun liana-agenda--mark-active (items)
   "Mark the open ITEMS of projects that have something for today."
@@ -254,7 +390,7 @@
         (org-agenda-prepare-buffers files)
         (dolist (file files)
           (dolist (entry (org-agenda-get-day-entries
-                          file today :deadline :scheduled :timestamp :sexp :closed :todo))
+                          file today :scheduled :timestamp :sexp :closed :todo))
             (push (liana-agenda--item entry) items))
           (dolist (entry (with-current-buffer (liana-buffer file)
                            (liana-agenda--repeated-today)))
@@ -273,20 +409,19 @@
          (and (org-at-heading-p)
               (equal title (org-link-display-format (org-get-heading t t t t)))))))
 
-(defun liana-agenda--goto (id file title &optional pos)
-  "Move to the task with ID, or the one called TITLE in FILE, at POS if it is still there."
-  (if-let* ((place (and (not (string-empty-p id)) (org-id-find id)))
-            (marker (progn (liana-buffer (car place)) (org-id-find id 'marker))))
-      (progn (set-buffer (marker-buffer marker))
-             (goto-char marker)
-             (set-marker marker nil))
+(defun liana-agenda--find (id file title &optional pos)
+  "Where the task with ID is, or the one called TITLE in FILE, at POS if it is still there.
+What part of the file is on screen makes no difference."
+  (if-let* ((found (and (not (string-empty-p id)) (org-id-find id))))
+      (progn (liana-buffer (car found)) (org-id-find id 'marker))
     (unless (liana-note-file-p file) (error "Not a note: %s" file))
-    (set-buffer (liana-buffer file))
-    (widen)
-    (goto-char (cond ((liana-agenda--task-at-p pos title) pos)
-                     ((org-find-exact-headline-in-buffer title nil t))
-                     (t (error "No task called %s" title)))))
-  (org-back-to-heading t))
+    (with-current-buffer (liana-buffer file)
+      (org-with-wide-buffer
+       (goto-char (cond ((liana-agenda--task-at-p pos title) pos)
+                        ((org-find-exact-headline-in-buffer title nil t))
+                        (t (error "No task called %s" title))))
+       (org-back-to-heading t)
+       (point-marker)))))
 
 (defun liana-agenda--finish-log ()
   "Write the log line that Org would leave until after my next command."
@@ -297,15 +432,17 @@
 
 (defmacro liana-agenda--edit (place &rest body)
   "Run BODY on the task at PLACE, saving its note unless it already had unsaved edits.
-PLACE holds the arguments of `liana-agenda--goto'."
+PLACE holds the arguments of `liana-agenda--find'."
   (declare (indent 1))
   `(save-current-buffer
      (save-window-excursion
-       (apply #'liana-agenda--goto ,place)
-       (let ((unsaved (buffer-modified-p)))
-         (prog1 (save-excursion (org-with-wide-buffer ,@body))
-           (liana-agenda--finish-log)
-           (unless unsaved (save-buffer)))))))
+       (let ((marker (apply #'liana-agenda--find ,place)))
+         (set-buffer (marker-buffer marker))
+         (let ((unsaved (buffer-modified-p)))
+           (prog1 (save-excursion (org-with-wide-buffer (goto-char marker) ,@body))
+             (set-marker marker nil)
+             (liana-agenda--finish-log)
+             (unless unsaved (save-buffer))))))))
 
 (defun liana-agenda--done-today-p ()
   "Whether the repeating task at point was already done today."
@@ -383,28 +520,23 @@ PLACE holds the arguments of `liana-agenda--goto'."
       (make-frame-on-display (liana--display))))
 
 (defun liana-agenda--note-start (file)
-  "Move to the start of the note FILE."
+  "Where the note FILE starts."
   (unless (liana-note-file-p file) (error "Not a note: %s" file))
-  (set-buffer (liana-buffer file))
-  (widen)
-  (goto-char (point-min)))
+  (with-current-buffer (liana-buffer file) (copy-marker 1)))
 
 (defun liana-agenda-visit (id file title &optional pos)
-  "Show a task in Emacs, or the whole note FILE when POS is its start, and return its buffer's name."
-  (let ((place (save-current-buffer
-                 (save-excursion
-                   (if (eql 1 pos) (liana-agenda--note-start file)
-                     (liana-agenda--goto id file title pos))
-                   (point-marker)))))
+  "Show only a task in Emacs, or all of the note FILE when POS is its start, and return its buffer's name."
+  (let ((place (if (eql 1 pos) (liana-agenda--note-start file) (liana-agenda--find id file title pos))))
     (select-frame-set-input-focus (liana-agenda--frame))
     (switch-to-buffer (marker-buffer place))
-    (unless (<= (point-min) place (point-max)) (widen))
+    (widen)
     (goto-char place)
     (set-marker place nil)
+    (unless (or (org-before-first-heading-p) (liana-lasting-note-p))
+      (org-narrow-to-subtree))
     (unless (org-before-first-heading-p)
-      (org-fold-show-set-visibility 'lineage)
-      (org-fold-show-entry)
-      (org-fold-show-children))
+      (org-fold-show-subtree)
+      (org-fold-hide-drawer-all))
     (recenter 2)
     (buffer-name)))
 
@@ -449,9 +581,6 @@ PLACE holds the arguments of `liana-agenda--goto'."
       (put-text-property 0 (length entry) 'liana-blocker blocker entry)
       entry)))
 
-(defun liana-agenda--waiting-p (entry)
-  (get-text-property 0 'liana-blocker entry))
-
 (defun liana-agenda--show-blockers ()
   "Say on each blocked task what it waits for."
   (save-excursion
@@ -466,55 +595,42 @@ PLACE holds the arguments of `liana-agenda--goto'."
 (defvar liana-agenda--active nil
   "Projects with something for today in the agenda being built.")
 
+(defvar liana-agenda--places nil
+  "Where each task comes in the agenda being built, as (INDEX KIND GROUP) by its file and position.")
+
+(defun liana-agenda--place-of (entry)
+  "Where ENTRY of the agenda comes."
+  (let ((marker (get-text-property 0 'org-hd-marker entry)))
+    (gethash (list (buffer-file-name (marker-buffer marker)) (marker-position marker)) liana-agenda--places)))
+
+(defun liana-agenda-compare (a b)
+  "Whether the agenda entry A comes before B, -1, or after it, 1."
+  (let ((a (or (car (liana-agenda--place-of a)) most-positive-fixnum)) (b (or (car (liana-agenda--place-of b)) most-positive-fixnum)))
+    (cond ((< a b) -1) ((< b a) 1))))
+
+(defun liana-agenda--among (field value)
+  "A named predicate, as `org-super-agenda' wants, for entries whose place has VALUE as its FIELD."
+  (let ((name (make-symbol value)))
+    (fset name (lambda (entry) (equal value (nth field (liana-agenda--place-of entry)))))
+    name))
+
 (defun liana-agenda-groups ()
-  "How `org-super-agenda' groups open tasks, once today's part of the agenda is written."
-  (pcase liana-agenda-order
-    ("project" (liana-agenda--project-groups))
-    ("theme" `((:name "Blocked" :pred liana-agenda--waiting-p :order 8)
-               (:name "Loose tasks" :pred liana-agenda--loose-p :order 10)
-               (:name "Someday" :pred liana-agenda--someday-p :order 9)
-               (:auto-map liana-agenda--theme-group)))
-    (_ `((:name "Blocked" :pred liana-agenda--waiting-p :order 8)
-         (:name "Loose tasks" :pred liana-agenda--loose-p :order 10)
-         (:name "Someday" :pred liana-agenda--someday-p :order 9)
-         (:name ,(concat "By " liana-agenda-order) :anything t)))))
-
-(defun liana-agenda--theme-group (_item)
-  (let ((theme (liana-theme-of (liana-part-tags)))) (if (string-empty-p theme) "No theme" theme)))
-
-(defun liana-agenda--project-groups ()
-  (let (today)
-    (save-excursion
-      (goto-char (point-min))
-      (while (not (eobp))
-        (when-let* ((marker (get-text-property (point) 'org-hd-marker)))
-          (unless (liana-agenda--loose-p (buffer-substring (point) (1+ (point))))
-            (push (org-with-point-at marker (liana-agenda-label)) today)))
-        (forward-line 1)))
-    (setq liana-agenda--active (liana-agenda--projects today)))
-  `((:name "Blocked" :pred liana-agenda--waiting-p :order 5)
-    (:name "Someday" :pred liana-agenda--someday-p :order 6)
-    (:name "Loose tasks" :pred liana-agenda--loose-p :order 7)
-    (:name "No project" :pred liana-agenda--unassigned-p :order 4)
-    (:auto-map liana-agenda--active-project :order 2)
-    (:auto-map liana-agenda--project :order 3)))
-
-(defun liana-agenda--someday-p (entry)
-  (org-with-point-at (get-text-property 0 'org-hd-marker entry)
-    (member liana-agenda-someday-tag (liana-part-tags))))
-
-(defun liana-agenda--loose-p (entry)
-  "Whether ENTRY is a loose task: a TODO that is no note."
-  (null (org-id-get (get-text-property 0 'org-hd-marker entry))))
-
-(defun liana-agenda--unassigned-p (entry)
-  (org-with-point-at (get-text-property 0 'org-hd-marker entry) (equal liana-unassigned (liana-agenda-label))))
-
-(defun liana-agenda--project (_item)
-  (liana-agenda-label))
-
-(defun liana-agenda--active-project (_item)
-  (car (member (liana-agenda-label) liana-agenda--active)))
+  "How `org-super-agenda' groups open tasks, in the same order as the dashboard."
+  (let ((rows (seq-filter (lambda (row) (eq :false (plist-get row :context))) (liana-agenda-rows))))
+    (setq liana-agenda--places (make-hash-table :test #'equal)
+          liana-agenda--active (mapcar (lambda (row) (plist-get row :group))
+                                       (seq-filter (lambda (row) (equal "active" (plist-get row :kind))) rows)))
+    (seq-do-indexed (lambda (row index)
+                      (puthash (list (plist-get row :file) (plist-get row :pos))
+                               (list index (plist-get row :kind) (plist-get row :group)) liana-agenda--places))
+                    rows)
+    (unless (equal "flat" liana-agenda-grouping)
+      (cons (list :discard (list :pred (liana-agenda--among 1 "today")))
+            (seq-map-indexed
+             (lambda (name index)
+               (list :name name :order index :pred (liana-agenda--among 2 name)))
+             (seq-uniq (mapcar (lambda (row) (plist-get row :group))
+                               (seq-remove (lambda (row) (equal "today" (plist-get row :kind))) rows))))))))
 
 (defun liana-agenda-fold ()
   "Let the groups of the daily agenda fold, and fold those not being worked on."
@@ -527,7 +643,7 @@ PLACE holds the arguments of `liana-agenda--goto'."
       (while (liana-agenda--search-group)
         (goto-char (pos-bol))
         (when (let ((name (string-trim (buffer-substring-no-properties (point) (pos-eol)))))
-                (if (equal "project" liana-agenda-order)
+                (if (equal "project" liana-agenda-grouping)
                     (not (member name liana-agenda--active))
                   (member name '("Blocked" "Someday" "Loose tasks"))))
           (outline-hide-subtree))
@@ -546,7 +662,7 @@ PLACE holds the arguments of `liana-agenda--goto'."
   "Open today's agenda."
   (interactive)
   (liana-sync)
-  (org-agenda nil "d"))
+  (liana-part-remembering (org-agenda nil "d")))
 
 (declare-function liana-sync "liana-sync")
 (declare-function liana-theme-of "liana-theme")

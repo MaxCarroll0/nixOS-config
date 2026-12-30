@@ -60,29 +60,14 @@
 
 ;;; Suggestions
 
-(defun liana-plan--days-until (date)
-  (- (org-time-string-to-absolute date) (org-today)))
-
-(defun liana-plan--when (date)
-  (let ((days (liana-plan--days-until date))
-        (time (org-time-string-to-time date)))
-    (cond ((< days 0) (format "overdue since %s" (string-trim (format-time-string "%e %b" time))))
-          ((= days 0) "due today")
-          ((= days 1) "due tomorrow")
-          ((< days 7) (format-time-string "due %A" time))
-          (t (format "due %s" (string-trim (format-time-string "%e %b" time)))))))
-
 (defun liana-plan--open-p (item)
   (and (not (eq t (plist-get item :done))) (equal "TODO" (plist-get item :todo))
        (string-empty-p (or (plist-get item :blocker) ""))))
 
 (defun liana-plan--planned-p (item)
   "Whether ITEM is already meant for today."
-  (let ((today (liana-day)))
-    (seq-some (lambda (key)
-                (let ((date (plist-get item key)))
-                  (not (or (string-empty-p date) (string< today date)))))
-              '(:scheduled :deadline))))
+  (let ((date (plist-get item :scheduled)))
+    (not (or (string-empty-p date) (string< (liana-day) date)))))
 
 (defun liana-plan--idle-days (work)
   "Days since each theme was last worked on in WORK, 30 when longer ago."
@@ -94,7 +79,7 @@
                                             (plist-get entry :day) last))
                                       work "")))
                 (cons (car theme)
-                      (if (string-empty-p last) 30 (min 30 (- (liana-plan--days-until last)))))))
+                      (if (string-empty-p last) 30 (min 30 (- (liana-days-until last)))))))
             liana-theme--known)))
 
 (defun liana-plan--score (item decisions work idle)
@@ -106,12 +91,12 @@
     (unless (eq t disfavour)
       (cl-flet ((add (points reason) (cl-incf score points) (when reason (push reason reasons))))
         (unless (string-empty-p (plist-get item :deadline))
-          (let ((days (liana-plan--days-until (plist-get item :deadline))))
-            (when (< days 30) (add (* 100 (- 30 days)) (liana-plan--when (plist-get item :deadline))))))
+          (let ((days (liana-days-until (plist-get item :deadline))))
+            (when (< days 30) (add (* 100 (- 30 days)) (liana-due-text (plist-get item :deadline))))))
         (when (equal "A" (plist-get item :priority)) (add 0 "priority A"))
         (when (equal "active" (plist-get item :kind)) (add 200 nil))
         (when (seq-some (lambda (entry) (and (equal (plist-get item :title) (plist-get entry :title))
-                                             (<= -3 (liana-plan--days-until (plist-get entry :day)))))
+                                             (<= -3 (liana-days-until (plist-get entry :day)))))
                         work)
           (add 600 "started this week"))
         (let ((days (alist-get (plist-get item :theme) idle 0 nil #'equal))
@@ -126,7 +111,7 @@
   "Open tasks not yet planned for today as (ITEM SCORE REASON), best first."
   (let* ((decisions (liana-decisions))
          (items (or items (liana-agenda-items)))
-         (work (seq-filter (lambda (entry) (< (- (liana-plan--days-until (plist-get entry :day))) 30))
+         (work (seq-filter (lambda (entry) (< (- (liana-days-until (plist-get entry :day))) 30))
                            (liana-theme-work)))
          (idle (liana-plan--idle-days work)))
     (sort (delq nil
@@ -225,8 +210,16 @@
        (cond ((equal before (buffer-string)) (unless unsaved (set-buffer-modified-p nil)))
              ((not unsaved) (save-buffer))))))
 
+(defun liana-plan--collect ()
+  "List the tasks I put on today myself in today's plan note."
+  (dolist (item (liana-agenda-items))
+    (when (and (not (eq t (plist-get item :loose))) (not (string-empty-p (plist-get item :todo)))
+               (liana-plan--planned-p item))
+      (liana-plan-add (plist-get item :id)))))
+
 (defun liana-plan-update (&optional file)
   "Show the present state of each task in the plan note FILE."
+  (when (or (null file) (equal (expand-file-name file) (expand-file-name (liana-plan-file)))) (liana-plan--collect))
   (liana-plan--edit (or file (liana-plan-file))
     (while (re-search-forward liana-plan--line nil t)
       (let ((beg (pos-bol)) (end (pos-eol)))
