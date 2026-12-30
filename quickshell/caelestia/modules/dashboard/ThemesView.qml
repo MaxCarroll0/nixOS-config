@@ -27,6 +27,14 @@ MonthRecord {
         return themes.find(t => t.tag === tag)?.title ?? "No theme";
     }
 
+    function against(tag: string): string {
+        const share = (record?.shares ?? []).find(s => s.tag === tag);
+        if (!share)
+            return "";
+        const wanted = `${Math.round(share.wanted * 100)}%`;
+        return `${share.level} ${share.had === null ? "" : `${Math.round(share.had * 100)}% of `}${wanted}`;
+    }
+
     function colour(tag: string): color {
         const light = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"];
         const dark = ["#338ced", "#e76624", "#00a888", "#d28e05", "#e24d8b", "#0aac23", "#9887ef", "#eb6263"];
@@ -42,6 +50,7 @@ MonthRecord {
         return [...parts].sort((a, b) => place(a.tag) - place(b.tag));
     }
 
+    noteWidth: 200
     today: record?.today ?? ""
     describe: cell => {
         const day = root.days[cell.key];
@@ -82,7 +91,8 @@ MonthRecord {
     totals: [...themes.map(t => t.tag), ""].filter(tag => tag !== "" || sums[""]).map(tag => ({
                 label: title(tag),
                 colour: colour(tag),
-                seconds: (sums[tag] ?? 0) * 60
+                seconds: (sums[tag] ?? 0) * 60,
+                note: against(tag)
             }))
 
     Repeater {

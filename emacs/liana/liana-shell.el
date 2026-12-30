@@ -3,6 +3,7 @@
 (require 'liana-note)
 (require 'liana-agenda)
 (require 'liana-part)
+(require 'liana-longer)
 (require 'liana-panel)
 (require 'liana-shape)
 (require 'liana-skill)
@@ -16,7 +17,9 @@
     ("related" "Related" liana-related)
     ("replan" "Replan the day" liana-replan liana-replan-chat)
     ("breakdown" "Break down" liana-shape-break-down)
-    ("cluster" "Cluster" liana-shape-cluster))
+    ("cluster" "Cluster" liana-shape-cluster)
+    ("goals" "Goals" liana-goals)
+    ("week" "Week plan" liana-longer-show liana-longer-chat-week))
   "Agenda buttons as (ID LABEL COMMAND OPENS-CLAUDE).")
 
 (defvar liana-shell--greeted 0
@@ -40,7 +43,11 @@
         :ends (truncate (float-time (liana-shell--day-end)))
         :sync (symbol-name (or liana-sync-status 'unknown))
         :items (vconcat (liana-agenda-rows))
-        :buttons (liana-shell--labels liana-shell-buttons)
+        :buttons (vconcat (mapcar (lambda (button) (append (list :claude (if (equal "goals" (car button)) :false t)) (aref (liana-shell--labels (list button)) 0)))
+                                  liana-shell-buttons))
+        :plans (vconcat (mapcar (lambda (name) (list :id name :label (concat "plan " (liana-period-title name)))) (liana-longer-due)))
+        :scopes (if (liana-period-plan-on) (liana-shell--labels liana-agenda-scopes) [])
+        :scope (if (liana-agenda--week-p) "week" "all")
         :groupings (liana-shell--labels liana-agenda-groupings)
         :grouping liana-agenda-grouping
         :sorts (liana-shell--labels liana-agenda-orders)
@@ -48,9 +55,16 @@
         :panel (liana-panel-data)
         :greeted liana-shell--greeted))
 
+(defun liana-shell--shares ()
+  "How the plan for this week or month compares with my time so far."
+  (vconcat (when-let* ((context (liana-part-remembering (liana-period-context (liana-theme-work)))))
+             (mapcar (pcase-lambda (`(,tag ,wanted ,had ,_))
+                       (list :tag tag :wanted wanted :had (or had :null) :level (symbol-name (liana-period-level (plist-get context :name)))))
+                     (plist-get context :shares)))))
+
 (defun liana-shell-themes ()
   "The theme calendar's data as base64 JSON."
-  (base64-encode-string (encode-coding-string (json-serialize (liana-theme-data)) 'utf-8) t))
+  (base64-encode-string (encode-coding-string (json-serialize (append (list :shares (liana-shell--shares)) (liana-theme-data))) 'utf-8) t))
 
 (defun liana-shell-refresh ()
   "Write what the shell shows."
@@ -103,6 +117,9 @@ another window has opened."
       ("skill" (liana-shell--press id t))
       ("group" (prog1 (liana-agenda-group-by id) (liana-shell-refresh)))
       ("sort" (prog1 (liana-agenda-sort id) (liana-shell-refresh)))
+      ("show" (prog1 (liana-agenda-limit id) (liana-shell-refresh)))
+      ("longer" (liana-longer-open id) (liana-shell-refresh) "focus:")
+      ("skip" (liana-longer-skip id) (liana-shell-refresh) "")
       ("panel" (prog1 (liana-panel-act id (plist-get action :ref)) (liana-shell-refresh)))
       ("chat" (liana-panel-chat))
       (other (error "Unknown action: %s" other)))))
@@ -111,7 +128,7 @@ another window has opened."
   "Press the button ID, or the CLAUDE symbol beside it."
   (pcase-let ((`(,_ ,_ ,command ,chat) (assoc id liana-shell-buttons)))
     (cond ((and chat (or claude (eq chat command))) (funcall chat) "focus:")
-          ((eq command #'liana-agenda-show) (concat "focus:" (funcall command)))
+          ((memq command '(liana-agenda-show liana-longer-show)) (concat "focus:" (funcall command)))
           (t (prog1 (liana-shell--said command)
                (when (and claude liana-panel-shown (liana-panel-skill liana-panel-shown)) (liana-panel-ask))
                (liana-shell-refresh))))))

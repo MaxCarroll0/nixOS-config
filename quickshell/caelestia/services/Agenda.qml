@@ -57,6 +57,9 @@ Singleton {
     readonly property string order: data?.order ?? ""
     readonly property var groupings: data?.groupings ?? []
     readonly property string grouping: data?.grouping ?? ""
+    readonly property var scopes: data?.scopes ?? []
+    readonly property string scope: data?.scope ?? "all"
+    readonly property var plans: data?.plans ?? []
     readonly property var panel: data?.panel ?? null
     readonly property bool old: data !== null && (!reachable || Date.now() / 1000 > data.ends)
     readonly property date day: data?.date ? new Date(data.date + "T12:00") : new Date()

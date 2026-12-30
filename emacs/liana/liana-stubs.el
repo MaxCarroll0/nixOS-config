@@ -21,10 +21,6 @@
                      (add-to-list 'liana-stubs '(,name ,stage ,description) t))))
                stubs)))
 
-(liana-define-stubs 4
-  (liana-pool "the pool of work")
-  (liana-theme-weights "theme weights"))
-
 (liana-define-stubs 5
   (liana-explore-ranked "combined ranking")
   (liana-unusual-links "finding unusual links")

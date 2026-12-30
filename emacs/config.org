@@ -11597,6 +11597,14 @@ Citations run on the built-in =org-cite= with =citar= for completion; =citar-vul
     ("q" "fit in the time left"  liana-fit-day)
     ("#" "tasks of a theme"      liana-theme-tasks)
     ("r" "evening review, Claude" liana-evening-review)]
+   ["Plan ahead"
+    ("=w" "week"                 liana-plan-week)
+    ("=m" "month"                liana-plan-month)
+    ("=y" "year"                 liana-plan-year)
+    ("=5" "five years"           liana-plan-five-years)
+    ("=c" "plan with Claude"     liana-longer-chat)
+    ("=a" "add this to a plan"   liana-plan-put)
+    ("=g" "goals"                liana-my-goals)]
    ["Look after"
     ("x" "inbox"                 liana-inbox)
     ("R" "review notes"          liana-review)

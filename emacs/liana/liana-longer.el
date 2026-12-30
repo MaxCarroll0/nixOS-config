@@ -467,6 +467,14 @@ LABEL is a shorter period such as \"Monday\" or \"W02\"; a task given a day is s
   (liana-longer-open (or (when-let* ((name (liana-period-of-file buffer-file-name))) (and (memq (liana-period-level name) liana-period-levels) name))
                          (car (liana-longer-due)) (liana-period-to-plan 'week))))
 
+(defun liana-longer-show ()
+  "Show the week's plan in the window I last worked in and return its buffer's name."
+  (select-frame-set-input-focus (liana-agenda--frame))
+  (liana-plan-week)
+  (buffer-name))
+
+(defun liana-longer-chat-week () "Talk to Claude about the week's plan." (interactive) (liana-longer-open (liana-period-to-plan 'week)))
+
 (defun liana-plan-put (name label)
   "Add the note or task at point to the plan for the period NAME, assigned to LABEL if any."
   (interactive

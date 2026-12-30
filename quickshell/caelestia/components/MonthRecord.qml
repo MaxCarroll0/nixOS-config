@@ -21,6 +21,7 @@ RowLayout {
     property string totalsTitle
     property var totals: []
     property string totalsEmpty
+    property real noteWidth: 156
     default property alias entries: day.data
 
     readonly property var shown: parts.filter(p => p.seconds > 0)
@@ -209,7 +210,7 @@ RowLayout {
                 }
 
                 StyledText {
-                    Layout.preferredWidth: total.modelData.note ? 156 : 64
+                    Layout.preferredWidth: total.modelData.note ? root.noteWidth : 64
                     horizontalAlignment: Text.AlignRight
                     text: [total.modelData.seconds > 0 ? Practice.hours(total.modelData.seconds) : "none", total.modelData.note].filter(t => t).join(" · ")
                     color: total.modelData.seconds > 0 ? Colours.palette.m3onSurface : Colours.palette.m3outline

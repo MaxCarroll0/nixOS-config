@@ -122,6 +122,17 @@ Item {
             }
 
             Choices {
+                name: "show"
+                options: Agenda.scopes
+                chosen: Agenda.scope
+            }
+
+            Item {
+                visible: Agenda.scopes.length > 0
+                implicitWidth: root.ch * 2
+            }
+
+            Choices {
                 name: "group"
                 options: Agenda.groupings
                 chosen: Agenda.grouping
@@ -155,6 +166,47 @@ Item {
             visible: Agenda.old
             text: `Emacs is not answering. As of ${Agenda.updated}.`
             color: Colours.palette.m3error
+        }
+
+        Flow {
+            Layout.fillWidth: true
+            visible: Agenda.plans.length > 0 && !Agenda.old
+            spacing: root.ch * 3
+
+            Repeater {
+                model: Agenda.plans
+
+                Row {
+                    id: due
+
+                    required property var modelData
+
+                    spacing: root.ch
+
+                    Link {
+                        text: due.modelData.label
+                        color: hovered ? Colours.palette.m3primary : Colours.palette.m3onSurface
+                        onClicked: Agenda.act({
+                            do: "longer",
+                            id: due.modelData.id
+                        })
+                    }
+
+                    Mono {
+                        text: "·"
+                        color: root.dim
+                    }
+
+                    Link {
+                        text: "skip"
+                        color: hovered ? Colours.palette.m3primary : root.dim
+                        onClicked: Agenda.act({
+                            do: "skip",
+                            id: due.modelData.id
+                        })
+                    }
+                }
+            }
         }
 
         Flickable {
@@ -304,6 +356,7 @@ Item {
                     }
 
                     Link {
+                        visible: action.modelData.claude
                         text: "✦"
                         color: hovered ? Colours.palette.m3primary : root.dim
                         onClicked: Agenda.act({
@@ -641,6 +694,10 @@ Item {
             {
                 text: task.effort,
                 colour: root.dim
+            },
+            {
+                text: task.later ?? "",
+                colour: Colours.palette.m3secondary
             },
             {
                 text: Agenda.shownDone(task) ? "" : task.due ?? "",
