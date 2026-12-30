@@ -326,12 +326,15 @@ LABEL is a shorter period such as \"Monday\" or \"W02\"; a task given a day is s
   "The plan for this week or month, given WORK, as Claude reads it, or an empty string."
   (if-let* ((context (liana-part-remembering (liana-period-context work))))
       (let ((title (lambda (entry) (if-let* ((note (liana-part-note (plist-get entry :id)))) (vulpea-note-title note) "?")))
-            (name (plist-get context :name)))
+            (name (plist-get context :name))
+            (wanted (seq-remove (lambda (share) (zerop (nth 1 share))) (plist-get context :shares)))
+            (unwanted (seq-filter (lambda (share) (zerop (nth 1 share))) (plist-get context :shares))))
         (string-join
          (seq-remove
           #'string-empty-p
           (append
-           (list (mapconcat #'liana-longer-share (plist-get context :shares) "; "))
+           (list (mapconcat #'liana-longer-share wanted "; ")
+                 (if unwanted (format "I want none of: %s" (mapconcat (lambda (share) (cdr (assoc (car share) liana-theme--known))) unwanted ", ")) ""))
            (mapcar (lambda (part)
                      (let ((mine (seq-filter (lambda (entry) (member (car part) (plist-get entry :when))) (plist-get context :entries))))
                        (if mine (format "%s: %s" (cdr part) (liana-longer--titles (mapcar title mine))) "")))
@@ -462,9 +465,9 @@ LABEL is a shorter period such as \"Monday\" or \"W02\"; a task given a day is s
     (if (and label (liana-period--find-part label (liana-period--parts name))) (cons label rest) (cons nil text))))
 
 (defun liana-longer--new-project (name text)
-  "Create the project that TEXT describes as \"TITLE[ | GOAL]\", a fleeting note, and put it in the plan for the period NAME."
-  (pcase-let* ((`(,title ,home) (liana-longer--titled text)) (id (liana-add-heading title "fleeting")))
-    (liana-longer--place id home "project")
+  "Create the project or goal that TEXT describes as \"TITLE[ :goal:][ | GOAL]\", a fleeting note, and put it in the plan for the period NAME."
+  (pcase-let* ((`(,title ,home) (liana-longer--titled text)) (id (liana-add-heading (string-remove-suffix " :goal:" title) "fleeting")))
+    (liana-longer--place id home (if (string-suffix-p " :goal:" title) "goal" "project"))
     (liana-longer-add name id)))
 
 (defun liana-longer--change (name change)
