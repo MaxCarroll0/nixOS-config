@@ -87,6 +87,13 @@
       (liana-metadata--put-links
        (if (length= others (length links)) (append links (list (liana-link-string "id" goal))) others)))))
 
+(defun liana-metadata-serves-p (note)
+  "Whether the note at point is linked as part of the project, or as serving the goal, NOTE."
+  (save-excursion
+    (liana-metadata--start)
+    (seq-some (lambda (link) (if (liana-part-goal-p note) (liana-metadata--goal-link-p link note) (liana-metadata--link-to-p link note)))
+              (liana-metadata--links))))
+
 ;;; The prompt
 
 (cl-defstruct (liana-metadata-choice (:conc-name liana-metadata--choice-)) name group note set function argument)

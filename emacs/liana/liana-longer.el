@@ -90,6 +90,21 @@ A task newly given a day, which shows no state yet, is scheduled on it."
                                        (_ (file-exists-p (liana-period-file name))))
                              (liana-longer-update name)))))))
 
+(defvar liana-longer--timer nil)
+
+(defun liana-longer-follow ()
+  "Bring the plans on screen up to date, except one I am editing."
+  (setq liana-longer--timer nil)
+  (dolist (buffer (seq-uniq (mapcar #'window-buffer (seq-mapcat #'window-list (frame-list)))))
+    (when-let* ((file (buffer-file-name buffer)) (_ (not (buffer-modified-p buffer))) (_ (file-exists-p file))
+                (_ (with-current-buffer buffer (liana-note-file-p))) (name (liana-period-of-file file)))
+      (if (eq 'day (liana-period-level name)) (liana-plan-update file) (liana-longer-update name)))))
+
+(defun liana-longer-follow-soon (&rest _)
+  "Follow what changed once nothing has been typed for a second."
+  (unless (timerp liana-longer--timer)
+    (setq liana-longer--timer (run-with-idle-timer (time-add (or (current-idle-time) 0) 1) nil #'liana-longer-follow))))
+
 ;;; Filling in a new plan
 
 (defun liana-longer--last (name)
@@ -409,21 +424,37 @@ LABEL is a shorter period such as \"Monday\" or \"W02\"; a task given a day is s
          (section "Open work by project" (liana-longer--work-left items level))
          (section "My remarks in the last plan" (if last (liana-longer-misc last) "")))))))
 
+(defun liana-longer--place (id home &rest tags)
+  "Add TAGS to the note ID, and put it in the project or goal HOME, a note, unless it is there."
+  (when (or home tags)
+    (with-current-buffer (liana-buffer (vulpea-note-path (vulpea-db-get-by-id id)))
+      (org-with-wide-buffer
+       (goto-char (org-find-property "ID" id))
+       (when tags (org-set-tags (append (org-get-tags nil t) tags)))
+       (cond ((or (null home) (liana-metadata-serves-p home)))
+             ((liana-part-goal-p home) (liana-metadata-put-goal home))
+             (t (liana-metadata-put-project home))))
+      (save-buffer)
+      (vulpea-db-update-file buffer-file-name))))
+
+(defun liana-longer--titled (text)
+  "TEXT, \"TITLE[ | HOME]\", as (TITLE HOME), HOME being the note of a project or goal."
+  (pcase-let ((`(,title ,home) (split-string text " | ")))
+    (list title (and home (liana-part-note (liana-longer--find home))))))
+
 (defun liana-longer--new-task (name text)
   "Create the task that TEXT describes as \"[LABEL: ]TITLE[ | PROJECT]\" and put it in the plan for the period NAME."
-  (pcase-let* ((`(,label . ,text) (liana-longer--labelled name text)) (`(,title ,project) (split-string text " | "))
-               (milestone (string-suffix-p " :milestone:" title)))
-    (let* ((project (and project (liana-part-note (liana-longer--find project))))
-           (id (liana-add-heading (string-remove-suffix " :milestone:" title) "task")))
-      (when (or project milestone)
-        (with-current-buffer (liana-buffer (vulpea-note-path (vulpea-db-get-by-id id)))
-          (org-with-wide-buffer
-           (goto-char (org-find-property "ID" id))
-           (when milestone (org-set-tags (append (org-get-tags nil t) '("milestone"))))
-           (cond ((null project)) ((liana-part-goal-p project) (liana-metadata-put-goal project)) (t (liana-metadata-put-project project))))
-          (save-buffer)
-          (vulpea-db-update-file buffer-file-name)))
-      (liana-longer-add name id label))))
+  (pcase-let* ((`(,label . ,text) (liana-longer--labelled name text)) (`(,title ,home) (liana-longer--titled text))
+               (id (liana-add-heading (string-remove-suffix " :milestone:" title) "task")))
+    (apply #'liana-longer--place id home (and (string-suffix-p " :milestone:" title) '("milestone")))
+    (liana-longer-add name id label)))
+
+(defun liana-longer--old-note (name text)
+  "Put the note that TEXT describes as \"[LABEL: ]TITLE[ | PROJECT]\" in the plan for the period NAME."
+  (pcase-let* ((`(,label . ,text) (liana-longer--labelled name text)) (`(,title ,home) (liana-longer--titled text))
+               (id (liana-longer--find title)))
+    (liana-longer--place id home)
+    (liana-longer-add name id label)))
 
 (defun liana-longer--labelled (name text)
   "TEXT as (LABEL . REST), LABEL being a part of the period NAME that it starts with, or nil."
@@ -432,21 +463,15 @@ LABEL is a shorter period such as \"Monday\" or \"W02\"; a task given a day is s
 
 (defun liana-longer--new-project (name text)
   "Create the project that TEXT describes as \"TITLE[ | GOAL]\", a fleeting note, and put it in the plan for the period NAME."
-  (pcase-let* ((`(,title ,goal) (split-string text " | ")) (goal (and goal (liana-part-note (liana-longer--find goal)))) (id (liana-add-heading title "fleeting")))
-    (with-current-buffer (liana-buffer (vulpea-note-path (vulpea-db-get-by-id id)))
-      (org-with-wide-buffer
-       (goto-char (org-find-property "ID" id))
-       (org-set-tags (append (org-get-tags nil t) '("project")))
-       (when goal (liana-metadata-put-goal goal)))
-      (save-buffer)
-      (vulpea-db-update-file buffer-file-name))
+  (pcase-let* ((`(,title ,home) (liana-longer--titled text)) (id (liana-add-heading title "fleeting")))
+    (liana-longer--place id home "project")
     (liana-longer-add name id)))
 
 (defun liana-longer--change (name change)
   (unless (string-match "\\`\\([-+=>*#]\\) +\\(.+\\)\\'" change) (user-error "Start with + - * # = or >"))
   (let ((text (match-string 2 change)) (kind (match-string 1 change)))
     (pcase kind
-      ("+" (pcase-let ((`(,label . ,what) (liana-longer--labelled name text))) (liana-longer-add name what label)))
+      ("+" (liana-longer--old-note name text))
       ("*" (liana-longer--new-task name text))
       ("#" (liana-longer--new-project name text))
       ("-" (liana-longer-drop name text))
@@ -513,7 +538,9 @@ LABEL is a shorter period such as \"Monday\" or \"W02\"; a task given a day is s
                     label)
   (message "Added to the plan for %s." (liana-period-title name)))
 
-(defun liana-longer-setup () (add-hook 'find-file-hook #'liana-longer--opened))
+(defun liana-longer-setup ()
+  (add-hook 'find-file-hook #'liana-longer--opened)
+  (add-hook 'vulpea-db-updated-functions #'liana-longer-follow-soon))
 
 (provide 'liana-longer)
 ;;; liana-longer.el ends here
