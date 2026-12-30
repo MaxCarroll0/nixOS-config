@@ -505,17 +505,16 @@ task, unless PLAIN."
         (background-mode . ,(intern (plist-get scheme :mode)))))))
 
 (define-minor-mode liana-window-mode
-  "Show only the note and one line of help."
+  "Show the note under one line of help."
   :lighter nil
   (when liana-window-mode
     (display-line-numbers-mode -1)
     (visual-line-mode 1)
-    (setq mode-line-format nil
-          header-line-format
+    (setq header-line-format
           (propertize (if liana-scratch-mode
                           "Scratchpad for today.  C-c C-c saves and closes"
                         "C-c C-c saves, C-c C-k discards.  C-RET: write new embedded note")
-                      'face '(:height 0.9)))))
+                      'face '(:inherit shadow :height 0.9)))))
 
 (defun liana--dress-window ()
   (when (frame-parameter nil 'liana)
@@ -523,7 +522,7 @@ task, unless PLAIN."
     (liana-window-mode 1)
     (set-face-attribute 'header-line (selected-frame)
                         :background (face-background 'default nil t)
-                        :foreground (face-foreground 'shadow nil t) :box nil)))
+                        :foreground (face-foreground 'default nil t) :box nil)))
 
 (defun liana--close-frame (&rest _)
   "Close the selected frame when it was opened for one note."

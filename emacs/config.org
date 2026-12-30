@@ -623,7 +623,6 @@ and screen frame are. Its mode line takes the colour. A window without one, such
 gets an outline instead: four thin child frames over the dividers around it.
 Segments of the mode line keep no colour of their own, and errors in it are inverted, so all of it
 stays legible on both shades.
-A note window has no mode line, so its line of help takes the colour.
 
 #+begin_src emacs-lisp
 
@@ -758,18 +757,11 @@ A note window has no mode line, so its line of help takes the colour.
   (put 'flymake-warning 'mode-line-face 'bold)
   (put 'flymake-note 'mode-line-face 'mode-line-emphasis))
 
-(defun wm-strip-colours (frame colour)
-  "Background and text of FRAME's strip in COLOUR, or at rest when nil."
-  (cond (colour (list colour (wm-ink colour)))
-        ((frame-parameter frame 'liana)
-         (list (face-background 'default frame t) (wm-role "fg-faint")))
-        (t (list (wm-role "surface") (wm-role "fg")))))
-
-(defun wm-colour-strip (frame colour)
-  "Fill the mode line of FRAME, or a note's help line, with COLOUR."
-  (pcase-let ((`(,background ,text) (wm-strip-colours frame colour)))
-    (set-face-attribute (if (frame-parameter frame 'liana) 'header-line 'mode-line-active) frame
-                        :background background :foreground text)))
+(defun wm-outline-colour-mode-line (frame colour)
+  "Fill the active mode line of FRAME with COLOUR, or restore it when nil."
+  (set-face-attribute 'mode-line-active frame
+                      :background (or colour (wm-role "surface"))
+                      :foreground (if colour (wm-ink colour) (wm-role "fg"))))
 
 (defun wm-colour-seams (frame)
   "Draw the border and dividers of FRAME, unseen around a note."
@@ -780,19 +772,17 @@ A note window has no mode line, so its line of help takes the colour.
     (dolist (face '(window-divider window-divider-first-pixel window-divider-last-pixel))
       (set-face-attribute face frame :foreground seam))))
 
-(defun wm-outline-stripless-p (window)
-  "Whether WINDOW has no strip to carry the colour."
-  (zerop (if (frame-parameter (window-frame window) 'liana)
-             (window-header-line-height window)
-           (window-mode-line-height window))))
+(defun wm-outline-modeless-p (window)
+  "Whether WINDOW has no mode line to carry the colour."
+  (zerop (window-mode-line-height window)))
 
 (defun wm-outline-refresh-frame (frame)
-  "Colour the strip or the outline of the selected window of FRAME."
+  "Colour the mode line or the outline of the selected window of FRAME."
   (let* ((window (frame-selected-window frame))
          (colour (and (frame-focus-state frame) (wm-outline-colour window)))
-         (outlined (and colour (wm-outline-stripless-p window))))
+         (outlined (and colour (wm-outline-modeless-p window))))
     (wm-colour-seams frame)
-    (wm-colour-strip frame (and (not outlined) colour))
+    (wm-outline-colour-mode-line frame (and (not outlined) colour))
     (if outlined
         (cl-mapc (lambda (bar rectangle) (wm-outline-place bar rectangle colour))
                  (wm-outline-bars frame)
