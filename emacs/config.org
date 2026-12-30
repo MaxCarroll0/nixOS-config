@@ -668,10 +668,7 @@ through =wm-light-windows= while the window manager is in NORMAL.
     (dolist (face '(default fringe scroll-bar))
       (set-face-attribute face nil :background fill))
     (wm-colour-resting fill)
-    (dolist (frame (frame-list))
-      (when (frame-parameter frame 'wm-outline)
-        (set-frame-parameter frame 'wm-outline-state nil)))
-    (wm-outline-refresh)
+    (wm-mark-refresh)
     (force-mode-line-update t)))
 
 (defun wm-light-windows (lit)
@@ -717,8 +714,8 @@ through =wm-light-windows= while the window manager is in NORMAL.
 ** Selected window
 
 The selected window of the focused frame is lit in NORMAL and quieter in INSERT, as the shell's bar
-and screen frame are. Its mode line takes the colour. A window without one, such as the minibuffer,
-gets an outline instead: four thin child frames over the dividers around it.
+and screen frame are. Its mode line takes the colour. The minibuffer has none, so the bar above stays
+lit with its tab closed, and the minibuffer fills with a tint of the same colour.
 Segments of the mode line keep no colour of their own, and errors in it are inverted, so all of it
 stays legible on both shades.
 
@@ -727,10 +724,10 @@ stays legible on both shades.
 (require 'cl-lib)
 (require 'color)
 
-(defconst wm-outline-width 3
-  "Pixels of outline around a window without a mode line.")
+(defconst wm-seam-width 3
+  "Pixels between windows and around a frame.")
 
-(defconst wm-outline-insert-strength 0.55
+(defconst wm-mark-insert-strength 0.55
   "Share of the active border colour kept in INSERT.")
 
 (defun wm-blend (colour base share)
@@ -740,88 +737,17 @@ stays legible on both shades.
                             (color-name-to-rgb colour) (color-name-to-rgb base))
                  '(2))))
 
-(defun wm-outline-inserting-p (window)
+(defun wm-mark-inserting-p (window)
   "Whether typing in WINDOW inserts text."
   (with-current-buffer (window-buffer window)
     (not (and (bound-and-true-p meow-mode)
               (memq (meow--current-state) '(normal motion keypad beacon))))))
 
-(defun wm-outline-colour (window)
+(defun wm-mark-colour (window)
   "Colour for WINDOW by its editing mode."
-  (if (wm-outline-inserting-p window)
-      (wm-blend (wm-role "border-active") (wm-role "bg") wm-outline-insert-strength)
+  (if (wm-mark-inserting-p window)
+      (wm-blend (wm-role "border-active") (wm-role "bg") wm-mark-insert-strength)
     (wm-role "border-active")))
-
-(defun wm-outline-make-bar (frame)
-  "Create a hidden bar inside FRAME."
-  (let* ((after-make-frame-functions nil)
-         (bar (make-frame `((parent-frame . ,frame)
-                            (wm-outline . t)
-                            (desktop-dont-save . t)
-                            (minibuffer . ,(minibuffer-window frame))
-                            (visibility . nil)
-                            (no-accept-focus . t)
-                            (no-focus-on-map . t)
-                            (no-other-frame . t)
-                            (unsplittable . t)
-                            (undecorated . t)
-                            (font . "monospace:pixelsize=1")
-                            (cursor-type . nil)
-                            (min-width . 0)
-                            (min-height . 0)
-                            (internal-border-width . 0)
-                            (child-frame-border-width . 0)
-                            (left-fringe . 0)
-                            (right-fringe . 0)
-                            (right-divider-width . 0)
-                            (bottom-divider-width . 0)
-                            (vertical-scroll-bars . nil)
-                            (menu-bar-lines . 0)
-                            (tool-bar-lines . 0)
-                            (tab-bar-lines . 0))))
-         (window (frame-root-window bar)))
-    (with-current-buffer (get-buffer-create " *wm-outline*")
-      (setq mode-line-format nil
-            header-line-format nil
-            cursor-type nil)
-      (set-window-buffer window (current-buffer)))
-    (set-window-dedicated-p window t)
-    bar))
-
-(defun wm-outline-bars (frame)
-  "The four bars of FRAME, created on first use."
-  (let ((bars (frame-parameter frame 'wm-outline-bars)))
-    (if (and bars (seq-every-p #'frame-live-p bars))
-        bars
-      (mapc #'delete-frame (seq-filter #'frame-live-p bars))
-      (setq bars (cl-loop repeat 4 collect (wm-outline-make-bar frame)))
-      (set-frame-parameter frame 'wm-outline-bars bars)
-      bars)))
-
-(defun wm-outline-rectangles (window)
-  "Rectangles (X Y WIDTH HEIGHT) that surround WINDOW."
-  (pcase-let* ((width wm-outline-width)
-               (`(,left ,top ,outer-right ,outer-bottom) (window-pixel-edges window))
-               (right (- outer-right (window-right-divider-width window)))
-               (bottom (- outer-bottom (window-bottom-divider-width window)))
-               (across (+ (- right left) (* 2 width))))
-    `((,(- left width) ,(- top width) ,across ,width)
-      (,(- left width) ,bottom ,across ,width)
-      (,(- left width) ,top ,width ,(- bottom top))
-      (,right ,top ,width ,(- bottom top)))))
-
-(defun wm-outline-place (bar rectangle colour)
-  "Show BAR at RECTANGLE in COLOUR."
-  (let ((state (cons colour rectangle))
-        (frame-resize-pixelwise t))
-    (unless (equal state (frame-parameter bar 'wm-outline-state))
-      (pcase-let ((`(,x ,y ,width ,height) rectangle))
-        (set-frame-parameter bar 'background-color colour)
-        (set-frame-size bar width height t)
-        (set-frame-position bar x y))
-      (set-frame-parameter bar 'wm-outline-state state)))
-  (unless (frame-visible-p bar)
-    (make-frame-visible bar)))
 
 (defun wm-luminance (colour)
   "Relative luminance of COLOUR, as WCAG defines it."
@@ -865,7 +791,7 @@ stays legible on both shades.
 (defface wm-mode-line-dim '((t))
   "Secondary text in the selected window's mode line.")
 
-(defun wm-outline-colour-mode-line (frame colour)
+(defun wm-mark-colour-mode-line (frame colour)
   "Fill the active mode line of FRAME with COLOUR, or rest it like the others when nil."
   (let* ((background (or colour (face-background 'mode-line-inactive nil t)))
          (ink (if colour (wm-ink colour) (wm-role "fg")))
@@ -906,41 +832,81 @@ stays legible on both shades.
     (dolist (face '(window-divider window-divider-first-pixel window-divider-last-pixel))
       (set-face-attribute face frame :foreground seam))))
 
-(defun wm-outline-modeless-p (window)
+(defun wm-mark-modeless-p (window)
   "Whether WINDOW has no mode line to carry the colour."
   (zerop (window-mode-line-height window)))
 
-(defun wm-outline-refresh-frame (frame)
-  "Colour the mode line or the outline of the selected window of FRAME."
-  (let* ((window (frame-selected-window frame))
-         (colour (and (frame-focus-state frame) (wm-outline-colour window)))
-         (outlined (and colour (wm-outline-modeless-p window))))
-    (wm-colour-seams frame)
-    (wm-outline-colour-mode-line frame (and (not outlined) colour))
-    (if outlined
-        (cl-mapc (lambda (bar rectangle) (wm-outline-place bar rectangle colour))
-                 (wm-outline-bars frame)
-                 (wm-outline-rectangles window))
-      (dolist (bar (frame-parameter frame 'wm-outline-bars))
-        (when (and (frame-live-p bar) (frame-visible-p bar))
-          (make-frame-invisible bar t))))))
+(defconst wm-tint-strength 0.22
+  "Share of the mode colour in the background of a window without a mode line.")
 
-(defun wm-outline-refresh (&rest _)
+(defface wm-tint '((t))
+  "Background of the selected window when no mode line of its own is lit.")
+
+(setq-default face-remapping-alist
+              '((default (:filtered (:window wm-tinted t) wm-tint) default)
+                (fringe (:filtered (:window wm-tinted t) wm-tint) fringe)))
+
+(defun wm-tint-window (window colour)
+  "Fill WINDOW alone in its frame with a tint of COLOUR, or nothing when it is nil."
+  (let ((frame (window-frame window)))
+    (when colour
+      (set-face-attribute 'wm-tint frame :background
+                          (wm-blend colour (wm-role "bg") wm-tint-strength)))
+    (dolist (other (window-list frame t))
+      (let ((tinted (and colour (eq other window))))
+        (unless (eq tinted (window-parameter other 'wm-tinted))
+          (set-window-parameter other 'wm-tinted tinted)
+          (force-window-update other)
+          (force-mode-line-update t))))))
+
+(defun wm-clear-minibuffer-scroll-bar (frame)
+  "Leave the minibuffer of FRAME without a scroll bar, so that it fills evenly."
+  (let ((window (minibuffer-window frame)))
+    (when (nth 2 (window-scroll-bars window))
+      (set-window-scroll-bars window nil nil nil nil t))))
+
+(defun wm-tab-closed-p ()
+  "Whether the window being drawn has handed the keyboard to the minibuffer."
+  (window-parameter (minibuffer-window (window-frame (selected-window))) 'wm-tinted))
+
+(defun wm-close-tab (tab string &rest arguments)
+  "Draw STRING flat on the bar when its tab is closed, else as TAB does with ARGUMENTS."
+  (let ((parts (apply tab string arguments)))
+    (if (and (mode-line-window-selected-p) (wm-tab-closed-p))
+        (let ((edge (propertize " " 'display
+                                `(space :width (,(car (image-size (get-text-property
+                                                                   0 'display (car parts))
+                                                                  t)))))))
+          (list edge (propertize (concat " " string " ") 'face 'mode-line-buffer-id) edge))
+      parts)))
+
+(with-eval-after-load 'moody
+  (advice-add 'moody-tab :around #'wm-close-tab))
+
+(defun wm-mark-refresh-frame (frame)
+  "Colour the mode line of the selected window of FRAME, and tint one without."
+  (let* ((window (frame-selected-window frame))
+         (colour (and (frame-focus-state frame) (wm-mark-colour window))))
+    (wm-colour-seams frame)
+    (wm-clear-minibuffer-scroll-bar frame)
+    (wm-mark-colour-mode-line frame colour)
+    (wm-tint-window window (and (wm-mark-modeless-p window) colour))))
+
+(defun wm-mark-refresh (&rest _)
   "Mark the selected window of every frame."
   (when wm-theme-roles
     (dolist (frame (frame-list))
       (when (and (display-graphic-p frame) (not (frame-parent frame)))
-        (wm-outline-refresh-frame frame)))))
+        (wm-mark-refresh-frame frame)))))
 
-(add-to-list 'default-frame-alist `(internal-border-width . ,wm-outline-width))
+(add-to-list 'default-frame-alist `(internal-border-width . ,wm-seam-width))
 (add-to-list 'default-frame-alist '(scroll-bar-width . 8))
-(setq window-divider-default-places t
-      window-divider-default-right-width wm-outline-width
-      window-divider-default-bottom-width wm-outline-width)
+(setq window-divider-default-places 'right-only
+      window-divider-default-right-width wm-seam-width)
 (window-divider-mode 1)
-(add-function :after after-focus-change-function #'wm-outline-refresh)
-(add-hook 'window-state-change-hook #'wm-outline-refresh)
-(add-hook 'meow-switch-state-hook #'wm-outline-refresh)
+(add-function :after after-focus-change-function #'wm-mark-refresh)
+(add-hook 'window-state-change-hook #'wm-mark-refresh)
+(add-hook 'meow-switch-state-hook #'wm-mark-refresh)
 (wm-theme-reload)
 
 #+end_src
