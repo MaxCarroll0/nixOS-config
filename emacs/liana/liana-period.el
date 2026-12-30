@@ -191,12 +191,14 @@
   (let ((file (liana-period-file name)))
     (when (file-exists-p file)
       (let ((parts (liana-period--parts name)) (themes (liana-period--theme-notes)) entries)
-        (with-current-buffer (liana-buffer file)
-          (org-with-wide-buffer
-           (goto-char (point-min))
-           (while (re-search-forward "^[ \t]*[-+] " nil t)
-             (setq entries (append (nreverse (liana-period--read-line parts themes)) entries))
-             (forward-line 1))))
+        (with-temp-buffer
+          (if-let* ((buffer (find-buffer-visiting file)) (_ (buffer-modified-p buffer)))
+              (insert (with-current-buffer buffer (save-restriction (widen) (buffer-substring-no-properties (point-min) (point-max)))))
+            (insert-file-contents file))
+          (goto-char (point-min))
+          (while (re-search-forward "^[ \t]*[-+] " nil t)
+            (setq entries (append (nreverse (liana-period--read-line parts themes)) entries))
+            (forward-line 1)))
         (nreverse entries)))))
 
 (defun liana-period-plan-on (&optional date)

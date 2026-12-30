@@ -78,7 +78,17 @@ A task newly given a day, which shows no state yet, is scheduled on it."
   (when-let* ((_ (liana-note-file-p)) (name (liana-period-of-file buffer-file-name))
               (_ (not (eq 'day (liana-period-level name)))))
     (add-hook 'before-save-hook #'liana-longer--settle-buffer nil t)
+    (add-hook 'window-buffer-change-functions #'liana-longer--shown nil t)
     (liana-longer-update name)))
+
+(defun liana-longer--shown (window)
+  "Bring the plan that WINDOW has just come to show up to date."
+  (when (window-live-p window)
+    (let ((buffer (window-buffer window)))
+      (run-at-time 0 nil (lambda ()
+                           (when-let* ((_ (buffer-live-p buffer)) (name (liana-period-of-file (buffer-file-name buffer)))
+                                       (_ (file-exists-p (liana-period-file name))))
+                             (liana-longer-update name)))))))
 
 ;;; Filling in a new plan
 

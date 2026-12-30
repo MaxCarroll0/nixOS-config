@@ -127,26 +127,14 @@ Item {
                 chosen: Agenda.scope
             }
 
-            Item {
-                visible: Agenda.scopes.length > 0
-                implicitWidth: root.ch * 2
+            Arrangement {
+                visible: Agenda.scopes.length === 0
             }
+        }
 
-            Choices {
-                name: "group"
-                options: Agenda.groupings
-                chosen: Agenda.grouping
-            }
-
-            Item {
-                implicitWidth: root.ch * 2
-            }
-
-            Choices {
-                name: "sort"
-                options: Agenda.sorts
-                chosen: Agenda.order
-            }
+        Arrangement {
+            Layout.alignment: Qt.AlignRight
+            visible: Agenda.scopes.length > 0 && !root.showThemes
         }
     }
 
@@ -509,6 +497,22 @@ Item {
             Layout.bottomMargin: Tokens.spacing.small
             implicitHeight: 1
             color: Colours.palette.m3outlineVariant
+        }
+    }
+
+    component Arrangement: RowLayout {
+        spacing: root.ch * 3
+
+        Choices {
+            name: "group"
+            options: Agenda.groupings
+            chosen: Agenda.grouping
+        }
+
+        Choices {
+            name: "sort"
+            options: Agenda.sorts
+            chosen: Agenda.order
         }
     }
 

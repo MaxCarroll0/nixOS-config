@@ -29,10 +29,10 @@ MonthRecord {
 
     function against(tag: string): string {
         const share = (record?.shares ?? []).find(s => s.tag === tag);
-        if (!share)
+        if (!share || !(share.wanted || share.had))
             return "";
         const wanted = `${Math.round(share.wanted * 100)}%`;
-        return `${share.level} ${share.had === null ? "" : `${Math.round(share.had * 100)}% of `}${wanted}`;
+        return share.had === null ? `wants ${wanted}` : `${Math.round(share.had * 100)}% of ${wanted}`;
     }
 
     function colour(tag: string): color {
@@ -87,7 +87,7 @@ MonthRecord {
                 colour: colour(part.tag),
                 seconds: part.minutes * 60
             }))
-    totalsTitle: "This month by theme"
+    totalsTitle: `This month by theme${record?.shares?.length ? `, this ${record.shares[0].level}'s share` : ""}`
     totals: [...themes.map(t => t.tag), ""].filter(tag => tag !== "" || sums[""]).map(tag => ({
                 label: title(tag),
                 colour: colour(tag),
