@@ -925,7 +925,7 @@ versions, which reach other applications, come later with the bridge.
 
 ** Caps Lock leader
 
-Hyprland forwards Caps Lock to a focused Emacs as =s-<f12>=. One press is Emacs's escape: an =<escape>= binding (insert state, corfu), then an active selection, else nothing: a minibuffer stays open, and =C-g= quits it. A second press in a row enters the window manager's NORMAL state. Hyprland enters NORMAL itself if no answer comes within 150ms.
+Hyprland forwards Caps Lock to a focused Emacs as =s-<f12>=. The first press goes to meow's NORMAL state: an =<escape>= binding (insert state, corfu), then an active selection, else nothing: a minibuffer stays open, and =C-g= quits it. A second press in a row, once in meow NORMAL, enters the window manager's NORMAL state. If Emacs has not answered the first press, Hyprland takes the second itself.
 
 #+begin_src emacs-lisp
 
@@ -942,13 +942,15 @@ Hyprland forwards Caps Lock to a focused Emacs as =s-<f12>=. One press is Emacs'
      ((region-active-p) (if (bound-and-true-p meow-mode) #'meow-cancel-selection #'deactivate-mark)))))
 
 (defun wm-leader ()
-  "Escape inside Emacs; a second Caps Lock in a row enters the window manager's NORMAL state."
+  "Go to meow NORMAL; a second Caps Lock in a row enters the window manager's NORMAL state."
   (interactive)
-  (let* ((again (eq last-command 'wm-leader))
+  (let* ((again (and (eq last-command 'wm-leader)
+                     (not (bound-and-true-p meow-insert-mode))
+                     (not (bound-and-true-p meow-motion-mode))))
          (escape (and (not again) (wm-leader-escape))))
     (wm-leader-ack again)
     (when escape (call-interactively escape))
-    (setq this-command 'wm-leader)))
+    (setq this-command (if again 'wm-leader-handoff 'wm-leader))))
 
 (keymap-global-set "s-<f12>" #'wm-leader)
 

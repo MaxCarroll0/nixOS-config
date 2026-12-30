@@ -275,10 +275,10 @@ let
 
   leaderLua = ''
     local wm_scheme = require("scheme.current")
-    wm_leader_pending = false
+    local unanswered_press = nil
 
     function wm_leader_ack(enter_normal)
-      wm_leader_pending = false
+      unanswered_press = nil
       if enter_normal then
         return hl.dsp.submap("normal")
       end
@@ -287,16 +287,17 @@ let
 
     function wm_leader()
       local window = hl.get_active_window()
-      if window and window.class == "emacs" then
-        wm_leader_pending = true
+      if window and window.class == "emacs" and not unanswered_press then
+        local press = {}
+        unanswered_press = press
         hl.dispatch(hl.dsp.send_shortcut({ mods = "SUPER", key = "F12" }))
         hl.timer(function()
-          if wm_leader_pending then
-            wm_leader_pending = false
-            hl.dispatch(hl.dsp.submap("normal"))
+          if unanswered_press == press then
+            unanswered_press = nil
           end
-        end, { timeout = 150, type = "oneshot" })
+        end, { timeout = 2000, type = "oneshot" })
       else
+        unanswered_press = nil
         hl.dispatch(hl.dsp.submap("normal"))
       end
     end
