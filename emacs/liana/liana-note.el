@@ -288,6 +288,11 @@ Machine-written notes form their own group, last."
   (liana-write (liana-create (concat title " (index)") "index"
                              :body "Start here to explore:\n")))
 
+(defun liana-new-project (title)
+  "Start a project: a note that tasks and other notes are part of."
+  (interactive "sProject title: ")
+  (liana-write (liana-create title "index" :tags '("project"))))
+
 (defun liana-buffer (file)
   "The buffer visiting FILE as it is on disk, or as I left it if it has unsaved edits."
   (let ((buffer (find-file-noselect file t)))

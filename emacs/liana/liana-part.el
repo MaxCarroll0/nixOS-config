@@ -125,8 +125,15 @@
 ;;; Projects
 
 (defun liana-part--project-p (note)
-  (and (zerop (vulpea-note-level note))
-       (or (member "project" (vulpea-note-tags note)) (equal "index" (liana-class-of note)))))
+  "Whether NOTE is a project: an index, or a note with the tag itself, not from what it is written in."
+  (or (equal "index" (liana-class-of note))
+      (and (member "project" (vulpea-note-tags note))
+           (or (zerop (vulpea-note-level note))
+               (liana-part--once (list 'project (vulpea-note-id note))
+                 (save-current-buffer
+                   (save-excursion
+                     (org-with-wide-buffer
+                      (and (liana-part-go (vulpea-note-id note)) (member "project" (org-get-tags nil t)) t)))))))))
 
 (defun liana-part--projects ()
   "Project notes, those tagged so before other indexes."

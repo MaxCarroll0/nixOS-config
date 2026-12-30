@@ -11,7 +11,7 @@
      liana-menu
      liana-capture liana-scratch liana-daily liana-inbox liana-review
      liana-find liana-search-words liana-search-meaning liana-explore liana-graph liana-old-notes
-     liana-new-note liana-new-reference liana-new-literature-note liana-new-index
+     liana-new-note liana-new-reference liana-new-literature-note liana-new-index liana-new-project
      liana-new-tag liana-new-relation liana-new-theme
      liana-agenda liana-plan-day liana-suggest-task liana-fit-day liana-theme-tasks
      liana-evening-review liana-brainstorm
@@ -19,7 +19,7 @@
     (note
      liana-new-embedded liana-link liana-embed liana-toggle-embeds liana-draft-keep liana-draft-undo liana-backlinks liana-related-notes
      liana-index-add liana-insert-skill liana-word-count-mode
-     liana-promote liana-note-here liana-route-to-task liana-mark-processed liana-discard
+     liana-promote liana-note-here liana-metadata liana-route-to-task liana-mark-processed liana-discard
      liana-new-from-scratch liana-theme-set liana-break-down liana-todo liana-block)
     (agenda liana-agenda-group-by liana-agenda-sort liana-theme-set liana-break-down liana-todo liana-block)
     (suggestion liana-suggestion-keep liana-suggestion-undo liana-suggestion-chat)

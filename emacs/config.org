@@ -10399,6 +10399,7 @@ Citations run on the built-in =org-cite= with =citar= for completion; =citar-vul
     ("b" "source"                liana-new-reference)
     ("e" "relation"              liana-new-relation)
     ("I" "index"                 liana-new-index)
+    ("j" "project"               liana-new-project)
     ("t" "tag"                   liana-new-tag)
     ("+" "theme"                 liana-new-theme)]
    ["Find"
