@@ -5345,7 +5345,7 @@ in
     "fleet.json" = mergedFleet;
     "drives.json" = mergedDrives;
     "nas.json" = nasUsage;
-    "agents.json" = agentUsage;
+    inherit (agentUsage) "agents.json" "agent-details.json";
   };
 
   archive = {
