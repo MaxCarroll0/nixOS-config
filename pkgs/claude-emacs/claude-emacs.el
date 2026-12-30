@@ -13,7 +13,7 @@
 (defun claude-emacs--frame ()
   (or (seq-find (lambda (f) (eq (frame-focus-state f) t)) (frame-list))
       (let ((f (selected-frame))) (and (frame-visible-p f) (display-graphic-p f) f))
-      (seq-find (lambda (f) (and (frame-visible-p f) (display-graphic-p f))) (frame-list))
+      (seq-find (lambda (f) (and (frame-visible-p f) (display-graphic-p f) (not (frame-parent f)))) (frame-list))
       (selected-frame)))
 
 (defun claude-emacs--window ()

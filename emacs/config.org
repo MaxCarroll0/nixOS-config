@@ -617,31 +617,155 @@ rebuild. Faces are set from semantic roles rather than named colours.
       (set-face-attribute 'scroll-bar nil
                           :background (wm-role "bg") :foreground (wm-role "overlay"))
       (set-face-attribute 'cursor nil :background (wm-role "accent"))
-      (wm-refresh-frame-borders)
+      (dolist (face '(window-divider window-divider-first-pixel window-divider-last-pixel))
+        (set-face-attribute face nil :foreground (wm-role "border-inactive")))
+      (wm-outline-refresh)
       t)))
 
 #+end_src
 
-** Frame focus
+** Window outline
 
-Emacs frames are drawn without a Hyprland border so adjacent frames fuse into one surface, which
-means Emacs itself has to show which frame is focused. The internal border carries it.
+The selected window carries an outline in the focused frame, lit in NORMAL and quieter in INSERT, as
+the shell's bar and screen frame are. A frame with one window shows it as the internal border. In a
+split frame, four thin child frames cover the dividers around the selected window.
 
 #+begin_src emacs-lisp
 
-(defun wm-refresh-frame-borders ()
-  "Tint each frame's internal border by whether it holds focus."
+(require 'cl-lib)
+(require 'color)
+
+(defconst wm-outline-width 3
+  "Pixels of outline around the selected window.")
+
+(defconst wm-outline-insert-strength 0.55
+  "Share of the active border colour kept in INSERT.")
+
+(defun wm-blend (colour base share)
+  "Mix SHARE of COLOUR into BASE."
+  (apply #'color-rgb-to-hex
+         (append (cl-mapcar (lambda (a b) (+ (* share a) (* (- 1 share) b)))
+                            (color-name-to-rgb colour) (color-name-to-rgb base))
+                 '(2))))
+
+(defun wm-outline-inserting-p (window)
+  "Whether typing in WINDOW inserts text."
+  (with-current-buffer (window-buffer window)
+    (not (and (bound-and-true-p meow-mode)
+              (memq (meow--current-state) '(normal motion keypad beacon))))))
+
+(defun wm-outline-colour (frame)
+  "Outline colour for the selected window of FRAME."
+  (cond ((not (frame-focus-state frame)) (wm-role "border-inactive"))
+        ((wm-outline-inserting-p (frame-selected-window frame))
+         (wm-blend (wm-role "border-active") (wm-role "bg") wm-outline-insert-strength))
+        (t (wm-role "border-active"))))
+
+(defun wm-outline-make-bar (frame)
+  "Create a hidden bar inside FRAME."
+  (let* ((after-make-frame-functions nil)
+         (bar (make-frame `((parent-frame . ,frame)
+                            (wm-outline . t)
+                            (desktop-dont-save . t)
+                            (minibuffer . ,(minibuffer-window frame))
+                            (visibility . nil)
+                            (no-accept-focus . t)
+                            (no-focus-on-map . t)
+                            (no-other-frame . t)
+                            (unsplittable . t)
+                            (undecorated . t)
+                            (font . "monospace:pixelsize=1")
+                            (cursor-type . nil)
+                            (min-width . 0)
+                            (min-height . 0)
+                            (internal-border-width . 0)
+                            (child-frame-border-width . 0)
+                            (left-fringe . 0)
+                            (right-fringe . 0)
+                            (right-divider-width . 0)
+                            (bottom-divider-width . 0)
+                            (vertical-scroll-bars . nil)
+                            (menu-bar-lines . 0)
+                            (tool-bar-lines . 0)
+                            (tab-bar-lines . 0))))
+         (window (frame-root-window bar)))
+    (with-current-buffer (get-buffer-create " *wm-outline*")
+      (setq mode-line-format nil
+            header-line-format nil
+            cursor-type nil)
+      (set-window-buffer window (current-buffer)))
+    (set-window-dedicated-p window t)
+    bar))
+
+(defun wm-outline-bars (frame)
+  "The four bars of FRAME, created on first use."
+  (let ((bars (frame-parameter frame 'wm-outline-bars)))
+    (if (and bars (seq-every-p #'frame-live-p bars))
+        bars
+      (mapc #'delete-frame (seq-filter #'frame-live-p bars))
+      (setq bars (cl-loop repeat 4 collect (wm-outline-make-bar frame)))
+      (set-frame-parameter frame 'wm-outline-bars bars)
+      bars)))
+
+(defun wm-outline-rectangles (window)
+  "Rectangles (X Y WIDTH HEIGHT) that surround WINDOW."
+  (pcase-let* ((width wm-outline-width)
+               (`(,left ,top ,outer-right ,outer-bottom) (window-pixel-edges window))
+               (right (- outer-right (window-right-divider-width window)))
+               (bottom (- outer-bottom (window-bottom-divider-width window)))
+               (across (+ (- right left) (* 2 width))))
+    `((,(- left width) ,(- top width) ,across ,width)
+      (,(- left width) ,bottom ,across ,width)
+      (,(- left width) ,top ,width ,(- bottom top))
+      (,right ,top ,width ,(- bottom top)))))
+
+(defun wm-outline-place (bar rectangle colour)
+  "Show BAR at RECTANGLE in COLOUR."
+  (let ((state (cons colour rectangle))
+        (frame-resize-pixelwise t))
+    (unless (equal state (frame-parameter bar 'wm-outline-state))
+      (pcase-let ((`(,x ,y ,width ,height) rectangle))
+        (set-frame-parameter bar 'background-color colour)
+        (set-frame-size bar width height t)
+        (set-frame-position bar x y))
+      (set-frame-parameter bar 'wm-outline-state state)))
+  (unless (frame-visible-p bar)
+    (make-frame-visible bar)))
+
+(defun wm-outline-refresh-frame (frame)
+  "Draw the outline of FRAME."
+  (let ((colour (wm-outline-colour frame))
+        (split (not (eq (frame-root-window frame) (frame-first-window frame)))))
+    (set-face-attribute 'internal-border frame
+                        :background (if split (wm-role "border-inactive") colour))
+    (if (and split (frame-focus-state frame))
+        (cl-mapc (lambda (bar rectangle) (wm-outline-place bar rectangle colour))
+                 (wm-outline-bars frame)
+                 (wm-outline-rectangles (frame-selected-window frame)))
+      (dolist (bar (frame-parameter frame 'wm-outline-bars))
+        (when (and (frame-live-p bar) (frame-visible-p bar))
+          (make-frame-invisible bar t))))))
+
+(defun wm-outline-refresh (&rest _)
+  "Draw the outline of every frame."
   (when wm-theme-roles
     (dolist (frame (frame-list))
-      (set-face-attribute 'internal-border frame
-                          :background (cond ((frame-parameter frame 'liana)
-                                             (face-background 'default frame t))
-                                            ((frame-focus-state frame) (wm-role "border-active"))
-                                            (t (wm-role "border-inactive")))))))
+      (cond ((or (frame-parent frame) (not (display-graphic-p frame))))
+            ((frame-parameter frame 'liana)
+             (set-face-attribute 'internal-border frame
+                                 :background (face-background 'default frame t)))
+            (t (wm-outline-refresh-frame frame))))))
 
-(add-to-list 'default-frame-alist '(internal-border-width . 2))
+(add-to-list 'default-frame-alist `(internal-border-width . ,wm-outline-width))
 (add-to-list 'default-frame-alist '(scroll-bar-width . 8))
-(add-function :after after-focus-change-function #'wm-refresh-frame-borders)
+(setq window-divider-default-places t
+      window-divider-default-right-width wm-outline-width
+      window-divider-default-bottom-width wm-outline-width)
+(window-divider-mode 1)
+(add-function :after after-focus-change-function #'wm-outline-refresh)
+(add-hook 'window-state-change-hook #'wm-outline-refresh)
+(add-hook 'meow-switch-state-hook #'wm-outline-refresh)
+(wm-theme-reload)
 
 #+end_src
 
