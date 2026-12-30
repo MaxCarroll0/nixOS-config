@@ -214,6 +214,7 @@ in
               magit
               minions
               moody
+              nerd-icons
               envrc
               auctex
               vertico
