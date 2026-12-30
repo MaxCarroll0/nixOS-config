@@ -4,6 +4,10 @@
 (require 'liana-capture)
 (require 'transient)
 
+(declare-function liana-draft-p "liana-draft")
+(declare-function liana-draft-undo "liana-draft")
+(declare-function liana-draft--confirm "liana-draft")
+(declare-function liana-drafts "liana-draft")
 (declare-function org-ql-search "org-ql-search")
 (declare-function org-ql-select "org-ql")
 (declare-function org-read-date "org")
@@ -56,6 +60,7 @@
   (save-buffer))
 
 (defun liana--check-promotable ()
+  (when (liana-draft-p) (user-error "Claude edited this: keep that (C-c C-a) or undo it (C-c C-k) first"))
   (when (member (save-excursion (org-back-to-heading t) (liana-note-class)) liana-unpromotable-classes)
     (user-error "A %s entry stays where it is; make a new note from it instead"
                 (save-excursion (org-back-to-heading t) (liana-note-class))))
@@ -157,13 +162,26 @@ stays one, unless the tasks inside stand for it."
         (when (equal "scratch" (liana-note-class)) (org-end-of-meta-data t))
         (throw 'found t)))))
 
+(defvar liana--review-day nil
+  "Buffer of the daily note under review.")
+
+(defvar liana--review-drafts nil
+  "Notes edited by Claude that are still to be reviewed.")
+
+(defun liana--review-goto-draft ()
+  (when-let* ((note (pop liana--review-drafts))) (liana-visit (vulpea-note-id note)) t))
+
 (defun liana--review-goto-next ()
-  "Go to the next unsorted entry, ending on the scratchpad."
-  (or (liana--review-goto '("fleeting" "literature"))
+  "Go to the next edit by Claude, then the next unsorted entry, ending on the scratchpad."
+  (or (liana--review-goto-draft)
+      (when (buffer-live-p liana--review-day) (switch-to-buffer liana--review-day) nil)
+      (liana--review-goto '("fleeting" "literature"))
       (liana--review-goto '("scratch"))
       (progn (message "Liana: nothing left to review") nil)))
 
-(defun liana-review-next () (interactive) (org-next-visible-heading 1))
+(defun liana-review-next ()
+  (interactive)
+  (if (liana-draft-p) (liana--review-goto-next) (org-next-visible-heading 1)))
 (defun liana-review-prev () (interactive) (org-previous-visible-heading 1))
 
 (defun liana--review-line (step)
@@ -192,11 +210,16 @@ stays one, unless the tasks inside stand for it."
 
 (liana--define-review-step liana--review-promote-entry (liana-promote))
 (liana--define-review-step liana--review-route-entry (liana-route-to-task))
+(liana--define-review-step liana--review-keep-edit (liana-draft--confirm))
+(liana--define-review-step liana--review-undo-edit (liana-draft-undo))
+(liana--define-review-step liana--review-discard-entry (liana-discard))
 
 (defun liana-review-promote ()
-  "Make a final note of this entry, or of this line of the scratchpad."
+  "Keep Claude's edit, or make a final note of this entry or line of the scratchpad."
   (interactive)
-  (if (liana-scratch-line-p) (liana--review-take "final") (liana--review-promote-entry)))
+  (cond ((liana-scratch-line-p) (liana--review-take "final"))
+        ((liana-draft-p) (liana--review-keep-edit))
+        (t (liana--review-promote-entry))))
 
 (defun liana-review-route ()
   "Make a task of this entry, or of this line of the scratchpad."
@@ -204,7 +227,10 @@ stays one, unless the tasks inside stand for it."
   (if (liana-scratch-line-p) (liana--review-take "task") (liana--review-route-entry)))
 
 (liana--define-review-step liana-review-archive (liana-mark-processed))
-(liana--define-review-step liana-review-discard (liana-discard))
+(defun liana-review-discard ()
+  "Undo Claude's edit, or delete this entry."
+  (interactive)
+  (if (liana-draft-p) (liana--review-undo-edit) (liana--review-discard-entry)))
 
 (defun liana-review-from-scratch ()
   (interactive)
@@ -226,10 +252,10 @@ stays one, unless the tasks inside stand for it."
     ("j" "line down" liana-review-line-down :transient t)
     ("J" "line up" liana-review-line-up :transient t)]
    ["Act"
-    ("p" "promote -> final" liana-review-promote :transient t)
+    ("p" "promote, keep edit" liana-review-promote :transient t)
     ("r" "route -> task"    liana-review-route :transient t)
     ("a" "keep (archive)"   liana-review-archive :transient t)
-    ("k" "discard"          liana-review-discard :transient t)]
+    ("k" "discard, undo edit" liana-review-discard :transient t)]
    ["Scratch"
     ("c" "new note from line" liana-review-from-scratch :transient t)]
    ["Surface"
@@ -244,6 +270,7 @@ stays one, unless the tasks inside stand for it."
   (delete-other-windows)
   (find-file (liana-daily-file time))
   (widen)
+  (setq liana--review-day (current-buffer) liana--review-drafts (liana-drafts))
   (liana--review-goto-next)
   (save-selected-window (liana-inbox))
   (liana-review-menu))
@@ -283,6 +310,7 @@ stays one, unless the tasks inside stand for it."
     (let ((lines
            (append
             (list "#+title: Liana Dashboard\n" "* Inbox"
+                  (format "- Edited by Claude: %d" (length (liana-drafts)))
                   (format "- Fleeting: %d" (count '(and (tags "fleeting") (not (property "LIANA_PROCESSED")))))
                   (format "- Literature: %d" (count '(and (tags "literature") (not (property "LIANA_PROCESSED")))))
                   (format "- Tasks: %d" (count '(and (tags "task") (not (done)))))

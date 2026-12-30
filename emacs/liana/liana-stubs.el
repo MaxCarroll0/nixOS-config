@@ -40,7 +40,7 @@
   (liana-summarise "summarising notes"))
 
 (liana-define-stubs 6
-  (liana-companion-write "writing AI companions")
+  (liana-ai-note-write "recording context in AI notes")
   (liana-offer-agenda "offering agenda changes from a session")
   (liana-compare-memory "comparing notes with Claude memory"))
 

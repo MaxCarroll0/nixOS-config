@@ -17,7 +17,7 @@
      liana-evening-review liana-brainstorm
      liana-sync liana-health)
     (note
-     liana-new-embedded liana-link liana-embed liana-toggle-embeds liana-backlinks liana-related-notes
+     liana-new-embedded liana-link liana-embed liana-toggle-embeds liana-draft-keep liana-draft-undo liana-backlinks liana-related-notes
      liana-index-add liana-insert-skill liana-word-count-mode
      liana-promote liana-note-here liana-route-to-task liana-mark-processed liana-discard
      liana-new-from-scratch liana-theme-set liana-break-down liana-todo liana-block)

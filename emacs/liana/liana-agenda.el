@@ -210,7 +210,6 @@
           ((equal "someday" kind) "Someday")
           ((and (equal "blocked" kind) (not (liana-agenda--embedded-p item))) "Blocked")
           ((equal "theme" liana-agenda-grouping) (if (string-empty-p theme) "No theme" theme))
-          ((equal liana-unassigned (plist-get item :category)) "No project")
           (t (plist-get item :category)))))
 
 ;;; The tree of tasks
@@ -307,7 +306,7 @@ A note without a value of its own has the first one among its parts."
                        (seq-filter (lambda (item) (member (plist-get item :kind) '("open" "active" "loose"))) items))))
     (mapcar (lambda (item)
               (if-let* ((_ (equal '("today" "closed") (list (plist-get item :kind) (plist-get item :type))))
-                        (_ (not (equal (liana-day) (plist-get item :scheduled))))
+                        (_ (or (string-empty-p (plist-get item :scheduled)) (string< (liana-day) (plist-get item :scheduled))))
                         (open (plist-put (copy-sequence item) :kind (if (eq t (plist-get item :loose)) "loose" "open")))
                         (kind (cdr (assoc (liana-agenda-group open) kinds))))
                   (plist-put open :kind kind)

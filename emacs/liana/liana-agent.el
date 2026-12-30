@@ -1,6 +1,7 @@
 ;;; liana-agent.el --- Notes for Claude sessions, through the liana-notes command -*- lexical-binding: t; -*-
 
 (require 'liana-note)
+(require 'liana-draft)
 (require 'liana-capture)
 (require 'liana-explore)
 (require 'liana-agenda)
@@ -63,6 +64,11 @@
                               ("DIRECTORY" . ,(plist-get request :directory))
                               ("SYSTEM" . ,(system-name)))))))))
 
+(defun liana-agent--edit (request)
+  (let ((id (plist-get request :id)))
+    (liana-draft-edit id (or (plist-get request :old) "") (or (plist-get request :new) ""))
+    (concat (liana-agent--line (vulpea-db-get-by-id id)) "\nEdited as a draft, for me to keep or undo in Emacs.")))
+
 (defun liana-agent--answer (request)
   (let ((text (or (plist-get request :text) "")))
     (when (string-blank-p text) (user-error "Nothing to look for"))
@@ -80,9 +86,10 @@
                                     :object-type 'plist :null-object nil)))
     (base64-encode-string
      (encode-coding-string
-      (if (equal "add" (plist-get request :do))
-          (liana-agent--add request)
-        (liana-agent--answer request))
+      (pcase (plist-get request :do)
+        ("add" (liana-agent--add request))
+        ("edit" (liana-agent--edit request))
+        (_ (liana-agent--answer request)))
       'utf-8)
      t)))
 

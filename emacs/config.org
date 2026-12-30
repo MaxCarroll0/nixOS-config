@@ -10167,6 +10167,8 @@ Vulpea indexes every entry that has an ID, with its links and fields, and =fswat
 
 Properties and context shrink to a =⋮= in the right margin, which shows them on hover; =C-c C-n H= unfolds them. The daily note and the task list open with only their entries showing.
 
+When Claude edits a note, the note is a draft until I decide: =C-c C-a= keeps the edit, =C-c C-k= undoes it, and the note review starts with these.
+
 ** Daily Agenda
 
 One agenda for the day and for the evening review: today, then everything else, with projects not in use today folded.
@@ -10174,7 +10176,7 @@ One agenda for the day and for the evening review: today, then everything else, 
 A note stays together with its parts, and comes where its own value puts it, or else its first part.
 Today is what is scheduled: a deadline only shows on its task.
 A day lasts until 5am.
-Clocking in and straight out records that a task was worked on, a task with sub-tasks is hidden until they are done, a blocked one is listed apart with what it waits for, and refiling to a new =Tasks= heading creates it.
+Clocking in and straight out records that a task was worked on, a blocked task is listed apart with what it waits for, and refiling to a new =Tasks= heading creates it.
 
 #+begin_src emacs-lisp
 
@@ -10190,8 +10192,8 @@ Clocking in and straight out records that a task was worked on, a task with sub-
   (org-agenda-skip-deadline-prewarning-if-scheduled t)
   (org-agenda-skip-scheduled-if-done t)
   (org-agenda-skip-deadline-if-done t)
-  (org-agenda-prefix-format '((agenda . " %i %-20:(liana-agenda-label)%?-12t% s%(liana-agenda-due)") (todo . " %i %-20:(liana-agenda-label)%(liana-agenda-due)")
-                              (tags . " %i %-20:(liana-agenda-label)") (search . " %i %-20:c")))
+  (org-agenda-prefix-format '((agenda . " %i %-20.19:(liana-agenda-label)%?-12t% s%(liana-agenda-due)") (todo . " %i %-20.19:(liana-agenda-label)%(liana-agenda-due)")
+                              (tags . " %i %-20.19:(liana-agenda-label)") (search . " %i %-20:c")))
   (org-extend-today-until 5)
   (org-use-effective-time t)
   (org-agenda-hide-tags-regexp
