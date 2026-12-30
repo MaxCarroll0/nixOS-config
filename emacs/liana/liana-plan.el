@@ -4,6 +4,8 @@
 (require 'liana-agenda)
 (require 'liana-capture)
 (require 'liana-theme)
+(require 'liana-goal)
+(require 'liana-period)
 (require 'liana-sync)
 
 (defcustom liana-plan-suggestions 5
@@ -188,15 +190,16 @@
 
 (defconst liana-plan--line "^- [A-Z]+ \\(\\[\\[id:\\([^]]+\\)\\]\\[.*?\\]\\]\\)\\(?: (.*)\\)?$")
 
-(defun liana-plan--state (id)
-  "State of the task with ID as it is shown in a plan, or nil when it is gone."
+(defun liana-plan--state (id &optional until)
+  "State of the task with ID as it is shown in a plan, or nil when it is gone.
+It has moved when it is scheduled after UNTIL, today by default."
   (when-let* ((marker (org-id-find id 'marker)))
     (org-with-point-at marker
       (let ((scheduled (liana-agenda--timestamp "SCHEDULED")))
         (concat (if (liana-agenda--done-today-p) "DONE" (or (org-get-todo-state) "TODO"))
                 " " (org-link-make-string (concat "id:" id)
                                           (org-link-display-format (org-get-heading t t t t)))
-                (if (and scheduled (string< (liana-day) scheduled) (not (org-entry-is-done-p))
+                (if (and scheduled (string< (or until (liana-day)) scheduled) (not (org-entry-is-done-p))
                          (not (liana-agenda--done-today-p)))
                     (format " (moved to %s)" scheduled) ""))))))
 
@@ -230,10 +233,9 @@
             (insert "- " state)))))))
 
 (defun liana-plan--opened ()
-  "Update a plan note as it is opened."
-  (when (and (liana-note-file-p)
-             (equal "plans" (file-name-nondirectory (directory-file-name (file-name-directory buffer-file-name)))))
-    (let ((file buffer-file-name)) (liana-plan-update file))))
+  "Update a day's plan note as it is opened."
+  (when-let* ((_ (liana-note-file-p)) (name (liana-period-of-file buffer-file-name)) (_ (eq 'day (liana-period-level name))))
+    (liana-plan-update buffer-file-name)))
 
 (defun liana-plan-add (id)
   "List the task with ID in today's plan note."

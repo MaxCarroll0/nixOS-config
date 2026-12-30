@@ -5,7 +5,6 @@
 (require 'liana-agenda)
 (require 'liana-explore)
 (require 'liana-theme)
-(require 'liana-panel)
 
 (cl-defstruct liana-goal
   note serving open minutes last)
@@ -63,21 +62,6 @@
                  (when-let* ((serving (seq-filter #'liana-part--project-p (liana-goal-serving goal))))
                    (string-join (mapcar #'vulpea-note-title serving) ", "))))
      ", ")))
-
-(defun liana-goals ()
-  "List my goals, those with nothing active first."
-  (interactive)
-  (liana-panel-open
-   (make-liana-panel
-    :id "goals" :title "Goals" :acts '(("close" "close"))
-    :empty "No goals yet. Tag a note \"a goal\" with C-c C-q."
-    :items (mapcar (lambda (goal)
-                     (make-liana-offer :text (vulpea-note-title (liana-goal-note goal)) :note (liana-goal-note goal)
-                                       :reason (liana-goal-reason goal) :acts '(("open" "open"))))
-                   (sort (liana-goal-read (liana-agenda-items t) (liana-theme-work))
-                         :key (lambda (goal) (if (liana-goal-idle-p goal) 0 1)))))))
-
-(defun liana-my-goals () "Open one of my goals." (interactive) (liana-panel-from-emacs #'liana-goals))
 
 (provide 'liana-goal)
 ;;; liana-goal.el ends here

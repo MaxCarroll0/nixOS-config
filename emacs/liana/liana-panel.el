@@ -4,6 +4,7 @@
 (require 'liana-agenda)
 (require 'liana-capture)
 (require 'liana-explore)
+(require 'liana-goal)
 (require 'liana-plan)
 (require 'liana-skill)
 
@@ -176,6 +177,23 @@
   "Replan the rest of the day with Claude."
   (interactive)
   (liana-skill-open "daily-plan replan"))
+
+;;; Goals
+
+(defun liana-goals ()
+  "List my goals, those with nothing active first."
+  (interactive)
+  (liana-panel-open
+   (make-liana-panel
+    :id "goals" :title "Goals" :acts '(("close" "close"))
+    :empty "No goals yet. Tag a note \"a goal\" with C-c C-q."
+    :items (mapcar (lambda (goal)
+                     (make-liana-offer :text (vulpea-note-title (liana-goal-note goal)) :note (liana-goal-note goal)
+                                       :reason (liana-goal-reason goal) :acts '(("open" "open"))))
+                   (sort (liana-goal-read (liana-agenda-items t) (liana-theme-work))
+                         :key (lambda (goal) (if (liana-goal-idle-p goal) 0 1)))))))
+
+(defun liana-my-goals () "Open one of my goals." (interactive) (liana-panel-from-emacs #'liana-goals))
 
 ;;; What Claude is told
 

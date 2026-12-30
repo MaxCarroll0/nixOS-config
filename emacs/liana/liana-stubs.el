@@ -22,9 +22,6 @@
                stubs)))
 
 (liana-define-stubs 4
-  (liana-plan-week "the weekly plan")
-  (liana-plan-month "the monthly plan")
-  (liana-plan-year "the yearly plan")
   (liana-pool "the pool of work")
   (liana-theme-weights "theme weights"))
 

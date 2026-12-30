@@ -19,14 +19,17 @@
 (defun liana-theme--tag-of (title)
   (replace-regexp-in-string "[^[:alnum:]_@]+" "_" (downcase (string-trim title))))
 
+(defun liana-theme-notes ()
+  "The tag notes that are themes, oldest first."
+  (sort (seq-filter (lambda (note) (equal "tag" (liana-class-of note)))
+                    (vulpea-db-query-by-tags-some (list liana-theme-tag)))
+        :key (lambda (note) (list (or (cdr (assoc "CREATED" (vulpea-note-properties note))) "")
+                                  (vulpea-note-path note)))))
+
 (defun liana-themes ()
   "Every theme as (TAG . TITLE), oldest first."
-  (mapcar (lambda (note) (cons (liana-theme--tag-of (vulpea-note-title note))
-                               (vulpea-note-title note)))
-          (sort (seq-filter (lambda (note) (equal "tag" (liana-class-of note)))
-                            (vulpea-db-query-by-tags-some (list liana-theme-tag)))
-                :key (lambda (note) (list (or (cdr (assoc "CREATED" (vulpea-note-properties note))) "")
-                                          (vulpea-note-path note))))))
+  (mapcar (lambda (note) (cons (liana-theme--tag-of (vulpea-note-title note)) (vulpea-note-title note)))
+          (liana-theme-notes)))
 
 (defun liana-new-theme (title)
   "Make TITLE a theme."
@@ -112,6 +115,8 @@
             :project (plist-get (liana-agenda--project-place) :id)
             :tags (liana-part-tags)
             :known known
+            :finished (delete-dups (copy-sequence finished))
+            :milestone (and (member "milestone" (org-get-tags nil t)) t)
             :only (seq-remove (lambda (day) (assoc day known))
                               (delete-dups
                                (append marked (and (null (liana-part-ids (org-id-get))) finished))))
@@ -179,6 +184,16 @@ Without clocked time, its estimate is shared over the days it was marked."
                   :id "" :project "")
             work))
     work))
+
+(defun liana-theme-finished ()
+  "Tasks I have finished, as entries with :title, :milestone and :day."
+  (liana-part-remembering
+    (seq-mapcat (lambda (file)
+                  (seq-mapcat (lambda (task)
+                                (mapcar (lambda (day) (list :title (plist-get task :title) :milestone (plist-get task :milestone) :day day))
+                                        (plist-get task :finished)))
+                              (liana-theme--tasks-in file)))
+                (liana-agenda-files liana-theme--work))))
 
 (defun liana-theme-totals (work)
   "Minutes in WORK for each theme, most first."

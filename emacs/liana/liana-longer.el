@@ -1,0 +1,308 @@
+;;; liana-longer.el --- Plan notes of weeks, months and years -*- lexical-binding: t; -*-
+
+(require 'liana-note)
+(require 'liana-agenda)
+(require 'liana-goal)
+(require 'liana-period)
+(require 'liana-plan)
+
+;;; Which plans are due
+
+(defun liana-longer--skipped-file () (liana-state-file "skipped-plans"))
+
+(defun liana-longer--skipped ()
+  (let ((file (liana-longer--skipped-file)))
+    (and (file-exists-p file)
+         (with-temp-buffer (insert-file-contents file) (split-string (buffer-string) "\n" t)))))
+
+(defun liana-longer-due ()
+  "Periods whose plan is due and neither made nor skipped, longest first."
+  (seq-remove (lambda (name) (or (file-exists-p (liana-period-file name)) (member name (liana-longer--skipped))))
+              (mapcar #'liana-period-to-plan (remq 'five-year liana-period-levels))))
+
+(defun liana-longer-skip (name)
+  "Go without a plan for the period NAME."
+  (write-region (concat name "\n") nil (liana-longer--skipped-file) t 'silent))
+
+;;; Lines of a plan
+
+(defun liana-longer--link (id title)
+  (org-link-make-string (concat "id:" id) (org-link-display-format title)))
+
+(defun liana-longer--state (id until)
+  "The line for the note with ID in a plan where it belongs before the end of UNTIL."
+  (when-let* ((note (liana-part-note id)))
+    (or (and (liana-part--state id) (liana-plan--state id until))
+        (liana-longer--link id (vulpea-note-title note)))))
+
+(defun liana-longer--schedule (id day)
+  "Do the task with ID on DAY, unless it repeats."
+  (let ((note (liana-part-note id)))
+    (liana-agenda--edit (list id (vulpea-note-path note) (vulpea-note-title note) nil)
+      (unless (or (org-entry-is-done-p) (org-get-repeat))
+        (org-schedule nil (string-join (delq nil (list day (liana-agenda--time-of-day))) " "))))))
+
+(defun liana-longer--settle (name)
+  "Bring each line of the plan for the period NAME in this buffer up to date.
+A task newly given a day, which shows no state yet, is scheduled on it."
+  (let ((parts (liana-period--parts name)))
+    (save-excursion
+      (org-with-wide-buffer
+       (goto-char (point-min))
+       (while (re-search-forward liana-period-line nil t)
+         (let* ((id (match-string-no-properties 4)) (new (null (match-string 2)))
+                (beg (or (match-beginning 2) (match-beginning 3))) (end (match-end 0))
+                (day (seq-find (lambda (part) (eq 'day (liana-period-level part)))
+                               (and (match-string 1) (liana-period--when (match-string-no-properties 1) parts)))))
+           (when (save-match-data (liana-part--state id))
+             (when (and new day) (save-match-data (liana-longer--schedule id day)))
+             (when-let* ((state (save-match-data (liana-longer--state id (or day (liana-period-end name))))))
+               (unless (equal state (buffer-substring-no-properties beg end))
+                 (goto-char beg)
+                 (delete-region beg end)
+                 (insert state)))
+             (goto-char (pos-eol)))))))))
+
+(defun liana-longer--settle-buffer ()
+  "Bring the plan in this buffer up to date before it is saved."
+  (when-let* ((name (liana-period-of-file buffer-file-name))) (liana-longer--settle name)))
+
+(defun liana-longer-update (name)
+  "Show the present state of each task in the plan for the period NAME."
+  (liana-plan--edit (liana-period-file name) (liana-longer--settle name)))
+
+(defun liana-longer--opened ()
+  "Keep the longer plan note in this buffer up to date."
+  (when-let* ((_ (liana-note-file-p)) (name (liana-period-of-file buffer-file-name))
+              (_ (not (eq 'day (liana-period-level name)))))
+    (add-hook 'before-save-hook #'liana-longer--settle-buffer nil t)
+    (liana-longer-update name)))
+
+;;; Filling in a new plan
+
+(defun liana-longer--last (name)
+  "The latest plan of the same length before the period NAME."
+  (seq-find (lambda (other) (string< other name)) (liana-period-plans (liana-period-level name))))
+
+(defun liana-longer--reviewed (name)
+  "The days that planning the period NAME looks back on, as (START . END)."
+  (let* ((today (liana-day))
+         (start (liana-period-start (or (liana-longer--last name)
+                                        (liana-period-on (liana-period-level name)
+                                                         (liana-period--date (1- (liana-period--absolute (liana-period-start name))))))))
+         (end (liana-period--date (1- (liana-period--absolute (liana-period-start name))))))
+    (cons start (if (string< today end) today end))))
+
+(defun liana-longer--time (minutes) (org-duration-from-minutes minutes 'h:mm))
+
+(defun liana-longer--titles (notes) (string-join (seq-uniq notes) ", "))
+
+(defun liana-longer--progress (name work goals)
+  "What was done before the period NAME, according to WORK and GOALS."
+  (pcase-let* ((`(,start . ,end) (liana-longer--reviewed name))
+               (within-p (lambda (day) (not (or (string< day start) (string< end day)))))
+               (work (seq-filter (lambda (entry) (funcall within-p (plist-get entry :day))) work))
+               (shares (when-let* ((last (liana-longer--last name))) (liana-period-shares (liana-period-read last) work start end)))
+               (totals (liana-theme-totals work))
+               (idle (seq-filter #'liana-goal-idle-p goals))
+               (finished (seq-filter (lambda (task) (funcall within-p (plist-get task :day))) (liana-theme-finished)))
+               (reached (seq-filter (lambda (task) (plist-get task :milestone)) finished))
+               (titles (lambda (tasks) (liana-longer--titles (mapcar (lambda (task) (plist-get task :title)) tasks)))))
+    (concat
+     (and idle (format "Nothing active for: %s.\n" (liana-longer--titles (mapcar (lambda (goal) (vulpea-note-title (liana-goal-note goal))) idle))))
+     (if (null totals) (format "Nothing recorded from %s to %s.\n" start end)
+       (format "From %s to %s: %s.\n" start end
+               (mapconcat (lambda (theme)
+                            (pcase-let ((`(,_ ,wanted ,had ,_) (assoc (car theme) shares)))
+                              (concat (if (string-empty-p (car theme)) "no theme" (or (cdr (assoc (car theme) liana-theme--known)) (car theme)))
+                                      " " (liana-longer--time (cdr theme))
+                                      (if (and wanted had) (format " (%d%%, wanted %d%%)" (round (* 100 had)) (round (* 100 wanted)))
+                                        (if wanted (format " (wanted %d%%)" (round (* 100 wanted))) "")))))
+                          (append totals (mapcar (lambda (share) (cons (car share) 0))
+                                                 (seq-remove (lambda (share) (assoc (car share) totals)) shares)))
+                          ", ")))
+     (and reached (format "Milestones reached: %s.\n" (funcall titles reached)))
+     (when-let* ((others (seq-difference finished reached))) (format "Finished: %s.\n" (funcall titles others))))))
+
+(defun liana-longer--left (entries)
+  "IDs of what ENTRIES of an older plan name and is not finished."
+  (seq-filter (lambda (id)
+                (and-let* ((note (liana-part-note id)))
+                  (pcase (liana-part--state id) ('open t) ('done nil) (_ (not (liana-part-finished-p note))))))
+              (delete-dups (mapcar (lambda (entry) (plist-get entry :id))
+                                   (seq-remove (lambda (entry) (plist-get entry :theme)) entries)))))
+
+(defun liana-longer--active (items)
+  "IDs of the projects that have something to do among ITEMS."
+  (delete-dups (delq nil (mapcar (lambda (item)
+                                   (and (liana-plan--open-p item) (not (equal "someday" (plist-get item :kind)))
+                                        (plist-get (plist-get item :project) :id)))
+                                 items))))
+
+(defun liana-longer--pool (name items goals)
+  "IDs of the work that the plan for the period NAME starts with, from ITEMS and GOALS."
+  (let* ((level (liana-period-level name)) (end (liana-period-end name))
+         (above (liana-period-above name))
+         (assigned (mapcar (lambda (entry) (plist-get entry :id))
+                           (seq-filter (lambda (entry) (and (member name (plist-get entry :when)) (null (plist-get entry :theme))))
+                                       (and above (liana-period-read above)))))
+         (last (liana-longer--last name)))
+    (delete-dups
+     (append assigned
+             (if last (liana-longer--left (liana-period-read last))
+               (unless assigned
+                 (if (memq level '(week month)) (liana-longer--active items)
+                   (mapcar (lambda (goal) (vulpea-note-id (liana-goal-note goal))) goals))))
+             (when (memq level '(week month))
+               (mapcar (lambda (item) (plist-get item :id))
+                       (seq-filter (lambda (item)
+                                     (let ((due (plist-get item :deadline)))
+                                       (and (liana-plan--open-p item) (not (string-empty-p (plist-get item :id)))
+                                            (not (string-empty-p due)) (not (string< end due)))))
+                                   items)))))))
+
+(defun liana-longer--themes (name)
+  "Lines for each theme in the plan for the period NAME, weighted as in the last one."
+  (let* ((above (liana-period-above name))
+         (weights (seq-some (lambda (plan)
+                              (and plan (seq-filter (lambda (entry) (car (plist-get entry :amount))) (liana-period-read plan))))
+                            (list (liana-longer--last name) above))))
+    (mapconcat (lambda (theme)
+                 (let ((amount (plist-get (seq-find (lambda (entry) (equal (vulpea-note-id theme) (plist-get entry :id))) weights) :amount)))
+                   (concat "- " (liana-longer--link (vulpea-note-id theme) (vulpea-note-title theme))
+                           (if amount (format " %s%s" (string-remove-suffix ".0" (format "%.4g" (car amount))) (if (cdr amount) "%" "")) "")
+                           "\n")))
+               (liana-theme-notes) "")))
+
+(defun liana-longer--scheduled (name items)
+  "Lines for what ITEMS already have on a day of the week NAME."
+  (when (eq 'week (liana-period-level name))
+    (mapconcat (lambda (part)
+                 (mapconcat (lambda (item) (format "- %s: %s\n" (cdr part) (liana-longer--state (plist-get item :id) (car part))))
+                            (seq-filter (lambda (item) (and (equal (car part) (plist-get item :scheduled)) (liana-plan--open-p item)
+                                                            (not (string-empty-p (plist-get item :id)))))
+                                        items)
+                            ""))
+               (liana-period--parts name) "")))
+
+(defun liana-longer-create (name)
+  "The plan note of the period NAME, filled in when it is new."
+  (let ((file (liana-period-file name)))
+    (unless (file-exists-p file)
+      (liana-part-remembering
+        (let* ((items (liana-agenda-items t)) (work (liana-theme-work)) (goals (liana-goal-read items work)))
+          (liana-create
+           (concat "Plan " name) "document" :tags '("plan") :file file
+           :body (concat "* Progress\n" (liana-longer--progress name work goals)
+                         "\n* Pool\n"
+                         (mapconcat (lambda (id) (if-let* ((line (liana-longer--state id (liana-period-end name)))) (concat "- " line "\n") ""))
+                                    (liana-longer--pool name items goals) "")
+                         "\n* Themes\n" (liana-longer--themes name)
+                         "\n* Assignments\n" (liana-longer--scheduled name items)
+                         "\n* Misc\n")))))
+    file))
+
+;;; Changing a plan
+
+(defun liana-longer--find (what)
+  "ID of the note that WHAT, an id or a title, names."
+  (if (liana-part-note what) what
+    (let* ((notes (seq-filter (lambda (note) (and (liana-visible-p note) (string-equal-ignore-case what (vulpea-note-title note))))
+                              (vulpea-db-search-by-title what)))
+           (best (or (seq-filter (lambda (note) (or (vulpea-note-todo note) (liana-part--project-p note) (member liana-theme-tag (vulpea-note-tags note)))) notes)
+                     notes)))
+      (pcase (length best)
+        (0 (user-error "No note is called \"%s\"" what))
+        (1 (vulpea-note-id (car best)))
+        (_ (user-error "Several notes are called \"%s\": %s" what
+                       (mapconcat (lambda (note) (concat (vulpea-note-id note) " in " (file-name-nondirectory (vulpea-note-path note)))) best ", ")))))))
+
+(defun liana-longer--insert (heading line)
+  "Insert LINE at the end of the list under HEADING, or of the note without one."
+  (goto-char (point-min))
+  (if (re-search-forward (format "^\\* %s *$" (regexp-quote heading)) nil t)
+      (progn (forward-line 1)
+             (let ((next (save-excursion (if (re-search-forward "^\\* " nil t) (pos-bol) (point-max)))) (last (point)))
+               (while (re-search-forward "^[ \t]*[-+] .*$" next t) (setq last (min (point-max) (1+ (point)))))
+               (goto-char last)))
+    (goto-char (point-max)))
+  (unless (bolp) (insert "\n"))
+  (insert line "\n"))
+
+(defun liana-longer--lines (id &optional labelled)
+  "Go to the next line of the plan with ID, and only one with a label when LABELLED."
+  (let (found)
+    (while (and (not found) (re-search-forward liana-period-line nil t))
+      (setq found (and (equal id (match-string-no-properties 4)) (or (not labelled) (match-string 1)) t)))
+    found))
+
+(defun liana-longer-add (name what &optional label)
+  "Put WHAT, a title or id, in the plan for the period NAME, assigned to LABEL if given.
+LABEL is a shorter period such as \"Monday\" or \"W02\"; a task given a day is scheduled."
+  (let* ((id (liana-longer--find what)) (link (liana-longer--link id (vulpea-note-title (liana-part-note id))))
+         (part (and label (or (liana-period--find-part label (liana-period--parts name)) (user-error "\"%s\" is not in %s" label name))))
+         (line (concat "- " (if part (concat (liana-period-label part) ": ") "") link)))
+    (liana-plan--edit (liana-longer-create name)
+      (goto-char (point-min))
+      (cond ((and part (liana-part--state id) (liana-longer--lines id t))
+             (delete-region (pos-bol) (pos-eol)) (insert line))
+            ((and (null part) (liana-longer--lines id)))
+            ((progn (goto-char (point-min)) (re-search-forward (concat "^" (regexp-quote line)) nil t)))
+            (t (liana-longer--insert (if part "Assignments" "Pool") line)))
+      (liana-longer--settle name))))
+
+(defun liana-longer-drop (name what)
+  "Take WHAT, a title or id, out of the plan for the period NAME."
+  (let ((id (liana-longer--find what)))
+    (liana-plan--edit (liana-period-file name)
+      (while (liana-longer--lines id)
+        (delete-region (pos-bol) (min (point-max) (1+ (pos-eol))))
+        (goto-char (point-min))))))
+
+(defun liana-longer-weigh (name theme words)
+  "Give THEME, a title, the weight in WORDS, such as \"3, more than last week\", in the plan for the period NAME."
+  (let* ((id (liana-longer--find theme)) (line (concat "- " (liana-longer--link id (vulpea-note-title (liana-part-note id))) " " words)) found)
+    (liana-plan--edit (liana-longer-create name)
+      (while (and (not found) (liana-longer--lines id)) (setq found (null (match-string 1))))
+      (if found (progn (delete-region (pos-bol) (pos-eol)) (insert line))
+        (liana-longer--insert "Themes" line)))))
+
+(defun liana-longer-remark (name text)
+  "Add TEXT, in my words, to the plan for the period NAME."
+  (liana-plan--edit (liana-longer-create name)
+    (goto-char (if (re-search-forward "^\\* Misc *\n" nil t)
+                   (if (re-search-forward "^\\* " nil t) (pos-bol) (point-max))
+                 (point-max)))
+    (unless (bolp) (insert "\n"))
+    (insert text "\n")))
+
+;;; Opening one
+
+(defun liana-longer-visit (name)
+  "Open the plan note of the period NAME."
+  (pop-to-buffer-same-window (liana-buffer (liana-longer-create name)))
+  (liana-longer-update name))
+
+(defun liana-plan-week () "Open this week's plan, or next week's when it is due." (interactive) (liana-longer-visit (liana-period-to-plan 'week)))
+(defun liana-plan-month () "Open the plan of the month." (interactive) (liana-longer-visit (liana-period-to-plan 'month)))
+(defun liana-plan-year () "Open the plan of the year." (interactive) (liana-longer-visit (liana-period-to-plan 'year)))
+(defun liana-plan-five-years () "Open the plan of the next five years." (interactive) (liana-longer-visit (liana-period-to-plan 'five-year)))
+
+(defun liana-plan-put (name label)
+  "Add the note or task at point to the plan for the period NAME, assigned to LABEL if any."
+  (interactive
+   (let* ((plans (mapcar (lambda (level) (let ((name (liana-period-to-plan level))) (cons (liana-period-title name) name))) (reverse liana-period-levels)))
+          (completion-ignore-case t)
+          (name (cdr (assoc (completing-read "add to the plan for: " plans nil t) plans)))
+          (label (completing-read "when (empty for any time): " (mapcar #'cdr (liana-period--parts name)) nil t)))
+     (list name (unless (string-empty-p label) label))))
+  (liana-longer-add name (if-let* ((marker (and (derived-mode-p 'org-agenda-mode) (org-get-at-bol 'org-hd-marker))))
+                             (or (org-entry-get marker "ID") (user-error "A loose task is no note. Make it one first"))
+                           (vulpea-note-id (liana-note-at-point)))
+                    label)
+  (message "Added to the plan for %s." (liana-period-title name)))
+
+(defun liana-longer-setup () (add-hook 'find-file-hook #'liana-longer--opened))
+
+(provide 'liana-longer)
+;;; liana-longer.el ends here
