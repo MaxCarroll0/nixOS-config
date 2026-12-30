@@ -1703,7 +1703,7 @@ versions, which reach other applications, come later with the bridge.
 
 ** Caps Lock leader
 
-Hyprland forwards Caps Lock to a focused Emacs as =s-<f12>=. The first press goes to meow's NORMAL state: an =<escape>= binding (insert state, corfu), then an active selection, else nothing: a minibuffer stays open, and =C-g= quits it. A second press in a row, once in meow NORMAL, enters the window manager's NORMAL state. If Emacs has not answered the first press, Hyprland takes the second itself.
+Hyprland forwards Caps Lock to a focused Emacs as =s-<f12>=. The mode alone decides what it does: outside meow's NORMAL state it goes there, and in it the window manager's NORMAL state takes over. If Emacs has not answered a press, Hyprland takes the next itself.
 
 #+begin_src emacs-lisp
 
@@ -1712,25 +1712,23 @@ Hyprland forwards Caps Lock to a focused Emacs as =s-<f12>=. The first press goe
   (call-process "hyprctl" nil 0 nil "dispatch"
                 (format "wm_leader_ack(%s)" (if enter-normal "true" "false"))))
 
-(defun wm-leader-escape ()
-  "The command Caps Lock runs inside Emacs, or nil to hand it to the window manager."
-  (let ((escape (key-binding [escape])))
-    (cond
-     ((and (commandp escape) (not (memq escape '(ignore meow-minibuffer-quit)))) escape)
-     ((region-active-p) (if (bound-and-true-p meow-mode) #'meow-cancel-selection #'deactivate-mark)))))
+(defun wm-leader-to-normal ()
+  "The command that takes this buffer to meow NORMAL, or nil when it is there."
+  (pcase (and (bound-and-true-p meow-mode) (meow--current-state))
+    ('insert #'meow-insert-exit)
+    ('motion #'meow-temp-normal)
+    ('keypad #'meow-keypad-quit)))
 
 (defun wm-leader ()
-  "Go to meow NORMAL; a second Caps Lock in a row enters the window manager's NORMAL state."
+  "Go to meow NORMAL, or from there to the window manager's NORMAL state."
   (interactive)
-  (let* ((again (and (eq last-command 'wm-leader)
-                     (not (bound-and-true-p meow-insert-mode))
-                     (not (bound-and-true-p meow-motion-mode))))
-         (escape (and (not again) (wm-leader-escape))))
-    (wm-leader-ack again)
-    (when escape (call-interactively escape))
-    (setq this-command (if again 'wm-leader-handoff 'wm-leader))))
+  (let ((to-normal (wm-leader-to-normal)))
+    (wm-leader-ack (not to-normal))
+    (when to-normal (call-interactively to-normal))))
 
 (keymap-global-set "s-<f12>" #'wm-leader)
+(with-eval-after-load 'meow
+  (keymap-set meow-keypad-state-keymap "s-<f12>" #'wm-leader))
 
 #+end_src
 
