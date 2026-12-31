@@ -308,6 +308,7 @@ in
 
     nerd-fonts.fira-code
     nerd-fonts.mononoki
+    julia-mono
   ]);
 
   xdg.desktopEntries.fdm-add = {

@@ -160,7 +160,7 @@ For a hard hang, run =systemctl --user kill --kill-whom=all --signal=KILL emacs.
 #+end_src
 
 ** Font
-FiraCode for programming and terminals. Claude's stars and =⎿=, and signs such as =⚠=, are missing from it and from Mononoki, and the fonts found for them otherwise are wider or taller than a cell.
+FiraCode for programming and terminals. Symbols missing from it and from Mononoki, such as Claude's =✢= and =⎿= and the dots of spinners, come from JuliaMono, which has them in the width and height of a cell.
 #+begin_src emacs-lisp
 (defun my/set-code-font ()
   (setq buffer-face-mode-face
@@ -169,8 +169,8 @@ FiraCode for programming and terminals. Claude's stars and =⎿=, and signs such
 
 (add-hook 'prog-mode-hook #'my/set-code-font)
 
-(dolist (range '((?✢ . ?❋) (?⌀ . ?⏿) (?☀ . ?⛿)))
-  (set-fontset-font t range "DejaVu Sans Mono" nil 'prepend))
+(dolist (range '((?⌀ . ?⏿) (?☀ . ?⣿)))
+  (set-fontset-font t range "JuliaMono" nil 'prepend))
 #+end_src
 
 * Packages
@@ -2871,6 +2871,8 @@ Claude Code sends pointer shapes only to terminals it knows by name."
     (global-hl-line-unhighlight)
     (setq-local global-hl-line-mode nil
                 auto-hscroll-mode nil
+                bidi-paragraph-direction 'left-to-right
+                bidi-inhibit-bpa t
                 truncate-lines t
                 buffer-display-table my/eat-display-table
                 buffer-undo-list t
@@ -2882,7 +2884,8 @@ Claude Code sends pointer shapes only to terminals it knows by name."
   (defun my/eat-eshell-leave-program ()
     "Undo `my/eat-eshell-enter-program'."
     (mapc #'kill-local-variable
-          '(global-hl-line-mode auto-hscroll-mode truncate-lines))
+          '(global-hl-line-mode auto-hscroll-mode truncate-lines
+            bidi-paragraph-direction bidi-inhibit-bpa))
     (kill-local-variable 'buffer-display-table)
     (setq buffer-undo-list nil
           my/eat-cursor-hidden nil)

@@ -259,6 +259,7 @@ let
   escape = hyprKey "SUPER CTRL ALT";
 
   shell = name: "hl.dsp.global(${luaStr "caelestia:${name}"})";
+  browser = "hl.dsp.exec_cmd(${luaStr "uwsm app -- \"$(xdg-settings get default-web-browser)\""})";
   liana = kind: "hl.dsp.exec_cmd(${luaStr "liana-window ${kind}"})";
   shellKey =
     mods: key: name: desc:
@@ -351,7 +352,7 @@ in
             checkpoint = false;
             mark = true;
           };
-          switch-buffer = emacsKey "SUPER" "b" "wm-switch-buffer" "switch buffer, window or browser tab" // {
+          switch-buffer = emacsKey "SUPER SHIFT" "b" "wm-switch-buffer" "switch buffer, window or browser tab" // {
             mark = true;
             insert = true;
           };
@@ -423,6 +424,7 @@ in
           insert = true;
         };
         emacs = typing (top "e" "hl.dsp.exec_cmd(\"emacs\")" "new Emacs frame on the daemon");
+        browser = typing (top "b" browser "new window of the default browser");
         launcher = typing (shellKey "SUPER" "space" "launcher" "application launcher");
       }
       // grouped "shell" {
@@ -461,6 +463,9 @@ in
       grouped "launch" {
         kp-launcher = typing (hyprKey "" "space" (shell "launcher") "application launcher");
         kp-emacs = typing (hyprKey "" "e" "hl.dsp.exec_cmd(\"emacs\")" "new Emacs frame on the daemon");
+        kp-browser = typing (
+          hyprKey "" "b" browser "new window of the default browser"
+        );
       }
       // grouped "shell" {
         kp-keybinds = hyprKey "" "slash" (shell "keybinds") "keybind reference";
