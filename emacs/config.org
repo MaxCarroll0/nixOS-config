@@ -795,6 +795,8 @@ and screen frame are. Its mode line takes the colour, and its background is a st
 colour: deeper on a light palette, lighter on a dark one. The minibuffer fills in the same way, and has
 no mode line, so the bar above stays lit with its tab closed. Its prompt hangs from the bar as a ribbon,
 only while the minibuffer has the keyboard.
+The divider between windows takes the colour of the outline; a scroll bar narrower than the 14 pixels GTK
+needs would cover it.
 Segments of the mode line keep no colour of their own, and errors in it are inverted, so all of it
 stays legible on both shades.
 
@@ -1043,7 +1045,7 @@ stays legible on both shades.
         (focus-refresh-frame frame)))))
 
 (add-to-list 'default-frame-alist `(internal-border-width . ,seam-width))
-(add-to-list 'default-frame-alist '(scroll-bar-width . 8))
+(add-to-list 'default-frame-alist '(scroll-bar-width . 14))
 (setq window-divider-default-places 'right-only
       window-divider-default-right-width seam-width)
 (window-divider-mode 1)
