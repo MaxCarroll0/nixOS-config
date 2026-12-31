@@ -42,6 +42,13 @@
       (setq node (treesit-node-parent node)))
     node))
 
+(defun combobulate-extension-items ()
+  "Return the siblings at point by Combobulate's rules for the language, if it has any."
+  (ignore-errors
+    (when-let* ((rules (combobulate-read procedures-sibling)))
+      (with-navigation-nodes (:procedures rules)
+        (combobulate-nav-get-siblings (combobulate--get-nearest-navigable-node))))))
+
 (defun combobulate-extension-bounds (node)
   "Return NODE's bounds."
   (cons (treesit-node-start node) (treesit-node-end node)))

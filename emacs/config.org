@@ -637,11 +637,13 @@ Key Bindings (QWERTY)
    '("I" . meow-append)
    '("j" . meow-join)
    '("k" . meow-kill)
-   '("K" . my/kill-append)
+   '("K" . my/kill-to-mark)
    '("l" . meow-right)
    '("L" . meow-right-expand)
-   '("m" . my/mark-word)
-   '("M" . my/mark-symbol)
+   '("m" . my/mark-char)
+   '("M" . my/mark-char)
+   '("M-m" . my/mark-word)
+   '("C-M-m" . my/mark-expression)
    '("n" . meow-next)
    '("N" . meow-next-expand)
    '("o" . meow-open-below)
@@ -660,9 +662,11 @@ Key Bindings (QWERTY)
    '("v" . my/scroll-down)
    '("V" . my/scroll-other-down)
    '("w" . meow-save)
-   '("W" . my/copy-append)
-   '("x" . meow-line)
-   '("X" . meow-block)
+   '("W" . my/copy-to-mark)
+   '("x" . my/select-line)
+   '("X" . my/select-line)
+   '("M-x" . my/select-sentence)
+   '("C-M-x" . my/select-expression)
    '("y" . meow-yank)
    '("Y" . meow-sync-grab)
    '("z" . meow-pop-selection)
@@ -686,24 +690,33 @@ Setup
 
 #+end_src
 
-*Keys.* =C-= is small, =M-= large and =C-M-= semantic. Units are the character, the word and the expression; containers the line, the paragraph and the enclosing expression.
+*Keys.* =C-= is small, =M-= large and =C-M-= semantic. Units are the character, the word and the expression; containers in prose the line, the sentence and the paragraph, and in code the line, the block between blank lines and the enclosing expression.
 
-|             | =C-=                      | =M-=               | =C-M-=                            |
-|-------------+---------------------------+--------------------+-----------------------------------|
-| =h= =l=     | character                 | word               | expression at this level          |
-| =n= =p=     | line                      | paragraph          | into, out of an expression        |
-| =a= =e=     | line start, end           | paragraph          | enclosing expression, then its own |
-| =f= =g=     | =C-g= quits               | =M-g= go to        | next function, start of this one  |
-| =d=         | delete character          | kill word          | kill expression                   |
-| =k= =w=     | kill, copy to line end    | to paragraph end   | to the enclosing expression's end |
-| =v= =b=     | scroll a few lines        | a page             | cursor line to top, bottom        |
-| =z=         |                           |                    | cursor line to the centre         |
+|             | =C-=                      | =M-=               | =C-M-= in code             | =C-M-= in prose        |
+|-------------+---------------------------+--------------------+----------------------------+------------------------|
+| =h= =l=     | character                 | word               | expression at this level   | the same               |
+| =n= =p=     | line                      | sentence or block  | into, out of an expression | paragraph              |
+| =a= =e=     | line start, end           | sentence or block  | enclosing expression       | paragraph              |
+| =f= =g=     | =C-g= quits               | =M-g= go to        | next, previous function    | next, previous heading |
+| =d=         | delete character          | kill word          | kill expression            | the same               |
+| =k= =w=     | kill, copy to line end    | sentence or block  | enclosing expression       | paragraph              |
+| =t=         | swap characters           | words              | expressions                | the same               |
+| =C-x t=     | swap lines                | sentences, blocks  | enclosing items            | paragraphs             |
+| =v= =b=     | scroll a few lines        | a page             | cursor line to top, bottom | the same               |
+| =z=         |                           |                    | cursor line to the centre  | the same               |
 
 Shift with a movement selects, with =v= and =b= scrolls the other window, and with =C-k= and =C-w= goes to the mark. A selection wins over the distance for =d=, =k= and =w=. =-= first reverses, so =C-- C-k= kills back to the start of the line. =M-+= makes the next kill or copy add to the last. =C-/= undoes and =M-/= redoes, =C-?= and =F1= are help, =M-c= changes case and =C-r= and =C-S-r= go through history in prompts. Typing after scrolling goes back to where the cursor was.
 
-In NORMAL a letter does what it does with =C-= and a capital selects, except that =a= and =e= go to the start and end of the selection when there is one, =m= and =M= select the word and the symbol at the cursor and then the next, so that =s= finds its other occurrences, =K= and =W= add to the last kill, =f= finds a character, =i= and =I= insert before and after the selection, and =o= and =O= open a line below and above.
+In NORMAL a letter without a modifier does what it does with =C-=; =M-= and =C-M-= work as elsewhere. A capital selects, and the selection lasts while moving on until it is used or dropped with =g=. =a= and =e= go to the ends of the selection when there is one. Two letters only select, as capitals too: =m= the character, word or expression at the cursor, then the next one, so that =s= finds its other occurrences; =x= the line, the sentence or block, or the enclosing expression or paragraph, growing on both sides each time and shrinking with =-=; =SPC m x= is then =M-x=. =o= and =O= open a line below and above, =j= joins lines, =i= and =I= insert before and after the selection, and =f= finds a character.
 
-Code with a tree-sitter parser is walked by its syntax tree, and other code by its brackets.
+In BEACON (=G= on a selection) the same keys work at every cursor: movements, selections and edits are done at each, and what the main cursor kills or copies is what is saved. =M-m= and =C-M-m= put cursors on every copy of the word or expression, and pressed again on every word or every expression at that level; =x=, =M-x= and =C-M-x= on every line, every sentence or block, and every paragraph, Org section or expression of the same kind. =n= and =p= line the cursors up in a column again.
+
+| NORMAL | plain     | =M-=              | =C-M-=                                                                  |
+|--------+-----------+-------------------+-------------------------------------------------------------------------|
+| =m=    | character | word              | expression                                                              |
+| =x=    | line      | sentence or block | enclosing expressions and function, or paragraph and sections, then all |
+
+Code with a tree-sitter parser is walked by its syntax tree, and other code by its brackets. One step is a whole item where a list of them starts or ends, such as a statement, an argument, a parameter or a match case, and otherwise the smallest node. Combobulate says what is an item in the languages it knows, and =my/tree-lists= in the rest. =forward-sexp= and what Emacs builds on it follow the same tree. =t= swaps what the cursor is on or after with the next one and stays on it, so again moves it on and =C--= first moves it back; the =C-x t= row stands for =C-x C-t=, =C-x M-t= and =C-x C-M-t=.
 
 #+begin_src emacs-lisp
 
@@ -715,11 +728,20 @@ Code with a tree-sitter parser is walked by its syntax tree, and other code by i
   "Call COMMAND, or what the major mode has in its place, with ARGUMENTS."
   (apply (or (command-remapping command) command) arguments))
 
-(defun my/keep-selection-when-extending (handle)
-  "Have a movement key with Shift extend a selection made another way, else call HANDLE."
-  (unless (and this-command-keys-shift-translated (region-active-p))
-    (funcall handle)))
-(advice-add 'handle-shift-selection :around #'my/keep-selection-when-extending)
+(defun my/shift-selection (handle)
+  "Have Shift extend the selection there is, else call HANDLE.
+In NORMAL a selection made with Shift lasts, and moving without it drops any other."
+  (cond
+   ((not (or (meow-normal-mode-p) (meow-beacon-mode-p)))
+    (unless (and this-command-keys-shift-translated (region-active-p))
+      (funcall handle)))
+   (this-command-keys-shift-translated
+    (meow--select (meow--make-selection '(expand . char)
+                                        (if (region-active-p) (mark) (point)) (point))
+                  t))
+   ((not (member (meow--selection-type) '(nil (expand . char))))
+    (meow--cancel-selection))))
+(advice-add 'handle-shift-selection :around #'my/shift-selection)
 
 (defmacro my/define-pair (forth back documentation on off)
   "Define commands FORTH and BACK, each the other with a negative argument.
@@ -736,14 +758,38 @@ DOCUMENTATION names where they go; ON and OFF take one step."
        (,forth (- (or n 1))))))
 
 (defun my/syntax-tree-p ()
-  "Whether this buffer's code has a syntax tree."
-  (and (derived-mode-p 'prog-mode)
+  "Whether this buffer has a syntax tree and is not prose."
+  (and (not (derived-mode-p 'org-mode 'markdown-mode 'markdown-ts-mode))
        (fboundp 'treesit-parser-list)
        (treesit-parser-list)))
 
+(defun my/code-p ()
+  "Whether this buffer has expressions to go by, rather than paragraphs."
+  (or (derived-mode-p 'prog-mode 'conf-mode) (my/syntax-tree-p)))
+
+(defconst my/tree-lists
+  (rx (or (seq (or "block" "_list" "arguments" "parameters" "_set" "declarations" "_body"
+                   "list_expression" "array_expression" "tuple_expression")
+               eos)
+          (seq bos (or "source_file" "source_code" "source" "program" "module" "document"
+                       "translation_unit" "compilation_unit" "chunk" "stylesheet" "stream"
+                       "array" "tuple" "object" "dictionary" "list" "set" "formals")
+               eos)))
+  "Types of the nodes whose children are items, such as statements and arguments.")
+
+(defun my/tree-item-p (node)
+  "Whether NODE is an item of a list, by its parent or by what Combobulate knows of the language."
+  (and (treesit-node-parent node)
+       (or (string-match-p my/tree-lists (treesit-node-type (treesit-node-parent node)))
+           (seq-some (lambda (item) (treesit-node-eq item node))
+                     (save-excursion
+                       (goto-char (treesit-node-start node))
+                       (combobulate-extension-items))))))
+
 (defun my/tree-node-at (position edge)
   "Smallest named node whose EDGE, `start' or `end', is POSITION, unless it is the root.
-At a keyword, the largest: the whole construct it opens or closes."
+At a keyword, the largest: the whole construct it opens or closes.
+Otherwise the smallest that is an item, such as a statement or an argument, if one is."
   (let* ((at (if (eq edge 'start) position (1- position)))
          (bound (if (eq edge 'start) #'treesit-node-start #'treesit-node-end))
          (node (treesit-node-at at))
@@ -752,36 +798,42 @@ At a keyword, the largest: the whole construct it opens or closes."
     (while (and node (not (treesit-node-check node 'named))
                 (= (funcall bound node) position))
       (setq node (treesit-node-parent node)))
-    (when keyword
-      (while (when-let* ((parent (and node (treesit-node-parent node)))
-                         ((treesit-node-parent parent))
-                         ((= (funcall bound parent) position)))
-               (setq node parent))))
+    (let ((outer (lambda (node)
+                   (when-let* ((parent (and node (treesit-node-parent node)))
+                               ((treesit-node-parent parent))
+                               ((= (funcall bound parent) position)))
+                     parent)))
+          (item node))
+      (if keyword
+          (while (setq item (funcall outer item)) (setq node item))
+        (while (and item (not (my/tree-item-p item)))
+          (setq item (funcall outer item)))
+        (setq node (or item node))))
     (and node (treesit-node-parent node)
          (= (funcall bound node) position)
          node)))
 
 (defun my/tree-step (position edge)
-  "Far end of the expression next to POSITION; EDGE is `start' going forward, `end' going back."
+  "Bounds of the expression next to POSITION; EDGE is `start' going forward, `end' going back."
   (save-excursion
     (goto-char position)
-    (let ((forward (eq edge 'start)) (far nil))
-      (while (not far)
+    (let ((forward (eq edge 'start)) (found nil))
+      (while (not found)
         (if forward (forward-comment (buffer-size)) (forward-comment (- (buffer-size))))
         (when (if forward (eobp) (bobp)) (user-error "No more expressions here"))
         (let ((token (treesit-node-at (if forward (point) (1- (point)))))
               (node (my/tree-node-at (point) edge)))
           (cond
-           (node (setq far (if forward (treesit-node-end node) (treesit-node-start node))))
+           (node (setq found node))
            ((and (treesit-node-check token 'named)
                  (< (treesit-node-start token) (point) (treesit-node-end token)))
-            (setq far (if forward (treesit-node-end token) (treesit-node-start token))))
+            (setq found token))
            ((memq (char-syntax (if forward (char-after) (char-before)))
                   (if forward '(?\)) '(?\()))
             (user-error "No more expressions at this level"))
            (forward (goto-char (max (1+ (point)) (treesit-node-end token))))
            (t (goto-char (min (1- (point)) (treesit-node-start token)))))))
-      far)))
+      (cons (treesit-node-start found) (treesit-node-end found)))))
 
 (defun my/tree-ancestor (position test)
   "Innermost node around POSITION, short of the root, that passes TEST."
@@ -800,7 +852,11 @@ At a keyword, the largest: the whole construct it opens or closes."
         found)
     (let ((inside (lambda (node)
                     (treesit-search-subtree
-                     node (lambda (part) (> (treesit-node-start part) position))))))
+                     node (lambda (part)
+                            (and (> (treesit-node-start part) position)
+                                 (not (string-match-p
+                                       "\\(?:arguments\\|parameters\\|\\(?:argument\\|parameter\\)_list\\)\\'"
+                                       (treesit-node-type part)))))))))
       (setq found (and node (funcall inside node)))
       (while (and node (not found))
         (let ((next (treesit-node-next-sibling node t)))
@@ -811,32 +867,52 @@ At a keyword, the largest: the whole construct it opens or closes."
       (if found (treesit-node-start found)
         (user-error "Nothing to go into")))))
 
+(defun my/expression-beside (forward)
+  "Bounds of the expression after point, or before it unless FORWARD."
+  (if (my/syntax-tree-p)
+      (my/tree-step (point) (if forward 'start 'end))
+    (save-excursion
+      (let ((far (progn (forward-sexp (if forward 1 -1)) (point))))
+        (forward-sexp (if forward -1 1))
+        (cons (min far (point)) (max far (point)))))))
+
 (defun my/expression-forward ()
   "Go past the next expression at this level."
-  (if (my/syntax-tree-p)
-      (goto-char (my/tree-step (point) 'start))
-    (forward-sexp)))
+  (goto-char (cdr (my/expression-beside t))))
 
 (defun my/expression-backward ()
   "Go back over the previous expression at this level."
-  (if (my/syntax-tree-p)
-      (goto-char (my/tree-step (point) 'end))
-    (backward-sexp)))
+  (goto-char (car (my/expression-beside nil))))
+
+(defun my/forward-sexp (&optional n)
+  "Go past N expressions of the syntax tree, for the commands of Emacs itself."
+  (let ((from (point)))
+    (condition-case problem
+        (dotimes (_ (abs (or n 1)))
+          (if (< (or n 1) 0) (my/expression-backward) (my/expression-forward)))
+      (user-error (signal 'scan-error (list (cadr problem) from from))))))
+
+(defun my/use-syntax-tree ()
+  "Have the commands of Emacs itself go by the syntax tree, where there is one."
+  (when (my/syntax-tree-p)
+    (setq-local forward-sexp-function #'my/forward-sexp)))
+(add-hook 'after-change-major-mode-hook #'my/use-syntax-tree 90)
 
 (defun my/expression-into ()
-  "Go inside the next expression that has something inside."
-  (if (my/syntax-tree-p)
-      (goto-char (my/tree-into (point)))
-    (down-list)))
+  "Go inside the next expression that has something inside, or in prose to the next paragraph."
+  (cond ((my/syntax-tree-p) (goto-char (my/tree-into (point))))
+        ((my/code-p) (down-list))
+        (t (my/paragraph-next))))
 
 (defun my/expression-out ()
-  "Go before the expression around point."
-  (if (my/syntax-tree-p)
-      (let* ((from (point))
-             (node (my/tree-ancestor from (lambda (node) (< (treesit-node-start node) from)))))
-        (if node (goto-char (treesit-node-start node))
-          (user-error "Nothing further out")))
-    (backward-up-list 1 t t)))
+  "Go before the expression around point, or in prose to the start of the paragraph."
+  (cond ((my/syntax-tree-p)
+         (let* ((from (point))
+                (node (my/tree-ancestor from (lambda (node) (< (treesit-node-start node) from)))))
+           (if node (goto-char (treesit-node-start node))
+             (user-error "Nothing further out"))))
+        ((my/code-p) (backward-up-list 1 t t))
+        (t (my/paragraph-previous))))
 
 (defun my/enclosing-insides ()
   "What each expression around point holds, innermost first: its start, end and if it is bracketed."
@@ -861,7 +937,7 @@ At a keyword, the largest: the whole construct it opens or closes."
           (cons (list (1+ open) (1- close) t) insides)
         insides))))
 
-(defun my/enclosing-edge (edge &optional within)
+(defun my/code-edge (edge within)
   "Position of the EDGE, `start' or `end', of the innermost enclosing expression not yet reached.
 WITHIN keeps it inside the nearest brackets."
   (let* ((from (point))
@@ -880,6 +956,13 @@ WITHIN keeps it inside the nearest brackets."
                (and (funcall beyond at) at)))
         (user-error "Nothing encloses this"))))
 
+(defun my/enclosing-edge (edge &optional within)
+  "Position of the EDGE, `start' or `end', of the enclosing expression, or in prose the paragraph.
+WITHIN keeps it inside the nearest brackets."
+  (cond ((my/code-p) (my/code-edge edge within))
+        ((eq edge 'end) (max (point) (my/paragraph-edge 'end)))
+        (t (save-excursion (my/paragraph-previous) (point)))))
+
 (defun my/paragraph-edge (edge)
   "Position of the EDGE, `start' or `end', of the paragraph at point."
   (save-excursion
@@ -897,11 +980,87 @@ WITHIN keeps it inside the nearest brackets."
         (beginning-of-line)))
     (point)))
 
+(defun my/sentence-edge (edge)
+  "Position of the EDGE, `start' or `end', of the sentence at point, or in code the block."
+  (if (my/code-p)
+      (my/paragraph-edge edge)
+    (save-excursion
+      (let ((sentence-end-double-space nil))
+        (if (eq edge 'start)
+            (my/call 'backward-sentence)
+          (skip-chars-forward " \t\n")
+          (my/call 'forward-sentence)
+          (skip-chars-backward " \t\n")))
+      (point))))
+
+(defun my/ranges-of-paragraphs (start end)
+  "The paragraphs from START to END, then with one more on each side."
+  (list (cons (progn (goto-char start) (my/paragraph-edge 'start))
+              (progn (goto-char (max start (1- end))) (my/paragraph-edge 'end)))
+        (cons (progn (goto-char start) (skip-chars-backward " \t\n") (my/paragraph-edge 'start))
+              (progn (goto-char end) (my/paragraph-edge 'end)))))
+
+(defun my/ranges-of-sentences (start end)
+  "The sentences from START to END, or in code blocks, then with one more on each side."
+  (if (my/code-p)
+      (my/ranges-of-paragraphs start end)
+    (let ((sentence-end-double-space nil))
+      (when-let* ((first (progn (goto-char start) (bounds-of-thing-at-point 'sentence)))
+                  (last (progn (goto-char (max start (1- end)))
+                               (bounds-of-thing-at-point 'sentence))))
+        (list (cons (car first) (cdr last))
+              (cons (progn (goto-char (car first)) (my/sentence-edge 'start))
+                    (progn (goto-char (cdr last)) (my/sentence-edge 'end))))))))
+
+(defun my/ranges-of-brackets (start end)
+  "The bracketed expressions and strings around START and END, or the nodes of the syntax tree."
+  (if (my/syntax-tree-p)
+      (let ((node (treesit-node-on start end)) ranges)
+        (while (and node (treesit-node-parent node))
+          (when (> (treesit-node-child-count node) 1)
+            (push (cons (treesit-node-start node) (treesit-node-end node)) ranges))
+          (setq node (treesit-node-parent node)))
+        (nreverse ranges))
+    (let ((state (syntax-ppss start)))
+      (delq nil
+            (mapcar (lambda (open)
+                      (when-let* ((close (ignore-errors (scan-sexps open 1))))
+                        (cons open close)))
+                    (append (and (nth 3 state) (list (nth 8 state)))
+                            (reverse (nth 9 state))))))))
+
+(defun my/ranges-of-sections (start)
+  "The Org sections around START, innermost first."
+  (goto-char start)
+  (when (and (derived-mode-p 'org-mode) (ignore-errors (org-back-to-heading t)))
+    (let ((ranges (list (my/section-bounds))))
+      (while (org-up-heading-safe)
+        (push (my/section-bounds) ranges))
+      (nreverse ranges))))
+
+(defun my/section-bounds ()
+  "Bounds of the Org section whose heading is at point."
+  (cons (point) (save-excursion (org-end-of-subtree t) (point))))
+
+(defun my/ranges-of-expressions (start end)
+  "What is around START and END, smallest first, up to the whole buffer.
+In code the expressions and the function, in prose the paragraph and the sections."
+  (append (if (my/code-p)
+              (append (my/ranges-of-brackets start end)
+                      (progn (goto-char start) (list (bounds-of-thing-at-point 'defun))))
+            (cons (car (my/ranges-of-paragraphs start end))
+                  (my/ranges-of-sections start)))
+          (list (cons (point-min) (point-max)))))
+
 (defun my/paragraph-next ()
   "Go to the start of the next paragraph."
-  (goto-char (max (point) (my/paragraph-edge 'end)))
-  (skip-chars-forward " \t\n")
-  (unless (eobp) (beginning-of-line)))
+  (let ((from (point)))
+    (goto-char (max from (my/paragraph-edge 'end)))
+    (let ((start (my/paragraph-edge 'start)))
+      (if (> start from)
+          (goto-char start)
+        (skip-chars-forward " \t\n")
+        (unless (eobp) (beginning-of-line))))))
 
 (defun my/paragraph-previous ()
   "Go to the start of this paragraph, then of the one before."
@@ -910,6 +1069,23 @@ WITHIN keeps it inside the nearest brackets."
       (skip-chars-backward " \t\n")
       (setq start (my/paragraph-edge 'start)))
     (goto-char start)))
+
+(defun my/sentence-next ()
+  "Go to the start of the next sentence, or in code the next block."
+  (if (my/code-p)
+      (my/paragraph-next)
+    (let ((from (point)))
+      (goto-char (max from (my/sentence-edge 'end)))
+      (let ((start (my/sentence-edge 'start)))
+        (if (> start from)
+            (goto-char start)
+          (skip-chars-forward " \t\n"))))))
+
+(defun my/sentence-previous ()
+  "Go to the start of this sentence, or in code this block, then of the one before."
+  (if (my/code-p)
+      (my/paragraph-previous)
+    (goto-char (my/sentence-edge 'start))))
 
 (defun my/function-next ()
   "Go to the start of the next function, or the next heading."
@@ -923,21 +1099,110 @@ WITHIN keeps it inside the nearest brackets."
         ((derived-mode-p 'markdown-mode) (my/call 'markdown-outline-previous))
         (t (beginning-of-defun 1))))
 
+(defun my/transpose (n pair)
+  "Swap the bounds PAIR returns N times, keeping point on the first of them.
+PAIR gets whether to go back, and returns what point is on and its neighbour."
+  (dotimes (_ (abs n))
+    (pcase-let* ((back (< n 0))
+                 (`(,one . ,other) (save-excursion (ignore-errors (funcall pair back))))
+                 (`(,first . ,second) (if back (cons other one) (cons one other))))
+      (unless (and one other (< (car first) (cdr first))
+                   (<= (cdr first) (car second)) (< (car second) (cdr second)))
+        (user-error "Nothing to swap with"))
+      (let ((offset (min (- (point) (car one)) (- (cdr one) (car one))))
+            (start (if back (car other) (- (cdr other) (- (cdr one) (car one))))))
+        (transpose-regions (car first) (cdr first) (car second) (cdr second))
+        (goto-char (+ start offset))))))
+
+(defconst my/tree-operations
+  (rx (or "infix" "binary" "operator" "comparison" "boolean" "application" "apply"))
+  "Types of the nodes whose operands may change places.")
+
+(defun my/tree-siblings (one other)
+  "Bounds of the nodes that hold ONE and OTHER, if they can change places."
+  (let* ((parent (treesit-node-on (min (car one) (car other)) (max (cdr one) (cdr other))))
+         (child (lambda (bounds)
+                  (seq-find (lambda (node)
+                              (<= (treesit-node-start node) (car bounds)
+                                  (cdr bounds) (treesit-node-end node)))
+                            (treesit-node-children parent t))))
+         (one (funcall child one))
+         (other (funcall child other)))
+    (and one other
+         (or (equal (treesit-node-type one) (treesit-node-type other))
+             (string-match-p my/tree-lists (treesit-node-type parent))
+             (string-match-p my/tree-operations (treesit-node-type parent)))
+         (cons (cons (treesit-node-start one) (treesit-node-end one))
+               (cons (treesit-node-start other) (treesit-node-end other))))))
+
+(defun my/transpose-expressions (n)
+  "Swap the expression before or around point with the next one, N times."
+  (interactive "*p")
+  (my/transpose n
+                (lambda (back)
+                  (let* ((next (ignore-errors (my/expression-beside t)))
+                         (one (if (and next (< (car next) (point)))
+                                  next
+                                (my/expression-beside nil)))
+                         (other (progn (goto-char (if back (car one) (cdr one)))
+                                       (my/expression-beside (not back)))))
+                    (if (my/syntax-tree-p) (my/tree-siblings one other) (cons one other))))))
+
+(defun my/transpose-ranges (n candidates)
+  "Swap the first range CANDIDATES gives at point with the one after it, N times."
+  (my/transpose n
+                (lambda (back)
+                  (let* ((at (lambda (position) (car (funcall candidates position position))))
+                         (one (funcall at (if (and (looking-at-p "\\s-\\|$") (not (bolp)))
+                                              (1- (point))
+                                            (point)))))
+                    (goto-char (if back (car one) (cdr one)))
+                    (if back (skip-chars-backward " \t\n") (skip-chars-forward " \t\n"))
+                    (cons one (funcall at (if back (1- (point)) (point))))))))
+
+(defun my/transpose-sentences (n)
+  "Swap this sentence or block of code with the next one, N times."
+  (interactive "*p")
+  (my/transpose-ranges n #'my/ranges-of-sentences))
+
+(defun my/transpose-enclosing (n)
+  "Swap the enclosing expression, or in prose the paragraph, with the next one, N times."
+  (interactive "*p")
+  (cond
+   ((my/syntax-tree-p)
+    (my/transpose n
+                  (lambda (back)
+                    (let* ((one (my/tree-ancestor (point) #'my/tree-item-p))
+                           (step (if back #'treesit-node-prev-sibling #'treesit-node-next-sibling))
+                           (other (funcall step one t)))
+                      (while (and other (string-search "comment" (treesit-node-type other)))
+                        (setq other (funcall step other t)))
+                      (my/tree-siblings
+                       (cons (treesit-node-start one) (treesit-node-end one))
+                       (cons (treesit-node-start other) (treesit-node-end other)))))))
+   ((my/code-p)
+    (my/transpose n
+                  (lambda (back)
+                    (let ((one (car (my/ranges-of-brackets (point) (point)))))
+                      (goto-char (if back (car one) (cdr one)))
+                      (cons one (my/expression-beside (not back)))))))
+   (t (my/transpose-ranges n #'my/ranges-of-paragraphs))))
+
 (my/define-pair my/next-expression my/previous-expression
   ("past the next expression" "back over the previous expression")
   (my/expression-forward) (my/expression-backward))
 (my/define-pair my/into-expression my/out-of-expression
-  ("into the next expression" "out of this expression")
+  ("into the next expression, or down a paragraph" "out of this expression, or up a paragraph")
   (my/expression-into) (my/expression-out))
 (my/define-pair my/expression-end my/expression-start
-  ("to the end of the enclosing expression" "to its start")
+  ("to the end of the enclosing expression or paragraph" "to its start")
   (goto-char (my/enclosing-edge 'end)) (goto-char (my/enclosing-edge 'start)))
-(my/define-pair my/next-paragraph my/previous-paragraph
-  ("down a paragraph" "up a paragraph")
-  (my/paragraph-next) (my/paragraph-previous))
-(my/define-pair my/paragraph-end my/paragraph-start
-  ("to the end of the paragraph" "to its start")
-  (goto-char (my/paragraph-edge 'end)) (goto-char (my/paragraph-edge 'start)))
+(my/define-pair my/next-sentence my/previous-sentence
+  ("down a sentence or block of code" "up a sentence or block of code")
+  (my/sentence-next) (my/sentence-previous))
+(my/define-pair my/sentence-end my/sentence-start
+  ("to the end of the sentence or block of code" "to its start")
+  (goto-char (max (point) (my/sentence-edge 'end))) (my/sentence-previous))
 (my/define-pair my/line-end my/line-start
   ("to the end of the line" "to its start")
   (my/call 'move-end-of-line 1) (my/call 'move-beginning-of-line 1))
@@ -946,16 +1211,16 @@ WITHIN keeps it inside the nearest brackets."
   (my/function-next) (my/function-previous))
 
 (defun my/reach (kind n)
-  "Where N kills or copies of KIND go, `line', `paragraph' or `expression', back if N is negative."
+  "Where N kills or copies of KIND go, `line', `sentence' or `expression', back if N is negative."
   (save-excursion
     (pcase kind
       ('line (cond ((= n 1) (end-of-line))
                    ((> n 0) (forward-line n))
                    (t (forward-line (1+ n)))))
-      ('paragraph
-       (goto-char (my/paragraph-edge (if (< n 0) 'start 'end)))
-       (dotimes (_ (1- (abs n)))
-         (if (< n 0) (my/paragraph-previous) (goto-char (my/paragraph-edge 'end)))))
+      ('sentence
+       (dotimes (_ (abs n))
+         (if (< n 0) (my/sentence-previous)
+           (goto-char (max (point) (my/sentence-edge 'end))))))
       ('expression
        (let ((edge (if (< n 0) 'start 'end)))
          (goto-char (my/enclosing-edge edge t))
@@ -986,13 +1251,13 @@ WITHIN keeps it inside the nearest brackets."
   (interactive "p")
   (my/copy-selection-or-to (my/reach 'line n)))
 
-(defun my/copy-paragraph (n)
-  "Copy the selection or to the end of the paragraph, or its start if N is negative."
+(defun my/copy-sentence (n)
+  "Copy the selection or to the end of the sentence or block, or its start if N is negative."
   (interactive "p")
-  (my/copy-selection-or-to (my/reach 'paragraph n)))
+  (my/copy-selection-or-to (my/reach 'sentence n)))
 
 (defun my/copy-expression (n)
-  "Copy the selection or to the end of the enclosing expression, or its start if N is negative."
+  "Copy the selection or to the end of the enclosing expression or paragraph, or its start if N is negative."
   (interactive "p")
   (my/copy-selection-or-to (my/reach 'expression n)))
 
@@ -1006,13 +1271,13 @@ WITHIN keeps it inside the nearest brackets."
   (interactive "p")
   (my/kill-selection-or-to (my/reach 'line n)))
 
-(defun my/kill-paragraph (n)
-  "Kill the selection or to the end of the paragraph, or its start if N is negative."
+(defun my/kill-sentence (n)
+  "Kill the selection or to the end of the sentence or block, or its start if N is negative."
   (interactive "p")
-  (my/kill-selection-or-to (my/reach 'paragraph n)))
+  (my/kill-selection-or-to (my/reach 'sentence n)))
 
 (defun my/kill-expression (n)
-  "Kill the selection or to the end of the enclosing expression, or its start if N is negative."
+  "Kill the selection or to the end of the enclosing expression or paragraph, or its start if N is negative."
   (interactive "p")
   (my/kill-selection-or-to (my/reach 'expression n)))
 
@@ -1021,21 +1286,15 @@ WITHIN keeps it inside the nearest brackets."
   (interactive "p")
   (my/kill-selection-or-to (save-excursion (my/next-expression n) (point))))
 
-(defun my/copy-append ()
-  "Add the selection, or without one the text to the end of the line, to the last kill."
+(defun my/kill-to-mark ()
+  "Kill the selection, or without one the text between point and the mark."
   (interactive)
-  (if (and kill-ring (use-region-p))
-      (meow-save-append)
-    (let ((last-command 'kill-region))
-      (call-interactively #'my/copy-line))))
+  (call-interactively (if (use-region-p) #'meow-kill #'kill-region)))
 
-(defun my/kill-append ()
-  "Kill the selection, or without one to the end of the line, into the last kill."
+(defun my/copy-to-mark ()
+  "Copy the selection, or without one the text between point and the mark."
   (interactive)
-  (if (and kill-ring (use-region-p))
-      (meow-kill-append)
-    (let ((last-command 'kill-region))
-      (meow-C-k))))
+  (call-interactively (if (use-region-p) #'meow-save #'kill-ring-save)))
 
 (defun my/undo ()
   "Undo, or redo with a negative argument."
@@ -1168,15 +1427,17 @@ WITHIN keeps it inside the nearest brackets."
                `(("C-h" . backward-char) ("C-l" . forward-char)
                  ("M-h" . backward-word) ("M-l" . forward-word)
                  ("C-M-h" . my/previous-expression) ("C-M-l" . my/next-expression)
-                 ("M-n" . my/next-paragraph) ("M-p" . my/previous-paragraph)
+                 ("M-n" . my/next-sentence) ("M-p" . my/previous-sentence)
                  ("C-M-n" . my/into-expression) ("C-M-p" . my/out-of-expression)
                  ("C-a" . my/line-start) ("C-e" . my/line-end)
-                 ("M-a" . my/paragraph-start) ("M-e" . my/paragraph-end)
+                 ("M-a" . my/sentence-start) ("M-e" . my/sentence-end)
                  ("C-M-a" . my/expression-start) ("C-M-e" . my/expression-end)
                  ("C-M-f" . my/next-function) ("C-M-g" . my/previous-function)
                  ("C-M-d" . my/kill-next-expression)
-                 ("M-k" . my/kill-paragraph) ("C-M-k" . my/kill-expression)
-                 ("C-w" . my/copy-line) ("M-w" . my/copy-paragraph)
+                 ("C-M-t" . my/transpose-expressions)
+                 ("C-x M-t" . my/transpose-sentences) ("C-x C-M-t" . my/transpose-enclosing)
+                 ("M-k" . my/kill-sentence) ("C-M-k" . my/kill-expression)
+                 ("C-w" . my/copy-line) ("M-w" . my/copy-sentence)
                  ("C-M-w" . my/copy-expression)
                  ("C-S-w" . kill-ring-save) ("C-S-k" . kill-region)
                  ("M-+" . append-next-kill) ("M-<delete>" . kill-word)
@@ -1230,8 +1491,6 @@ WITHIN keeps it inside the nearest brackets."
         meow-keypad-start-keys (assq-delete-all ?h (copy-alist meow-keypad-start-keys))
         meow--kbd-transpose-sexp 'transpose-sexps
         meow--kbd-search-forward-regexp 'isearch-forward-regexp)
-  (dolist (command '(my/kill-append my/copy-append))
-    (define-key meow-beacon-state-keymap (vector 'remap command) #'meow-beacon-noop))
   (setf (alist-get 'meow-save meow-selection-command-fallback) #'my/copy-line))
 
 (defun my/selection-end (n)
@@ -1245,6 +1504,9 @@ WITHIN keeps it inside the nearest brackets."
   "Go to the start of the selection, or of the line without one; to the end if N is negative."
   (interactive "p")
   (my/selection-end (- n)))
+
+(defvar-local my/mark-stepped nil
+  "Whether the last selection with m went on to another word or expression.")
 
 (defun my/mark-or-step (thing mark n)
   "Select the THING at point by calling MARK, or the next one if it is selected.
@@ -1266,11 +1528,7 @@ In BEACON the first puts cursors on the same THING elsewhere, the next on every 
         (setq stepped t))
       (funcall mark step)
       (setq selected t))
-    (when (and stepped (use-region-p) (meow-beacon-mode-p))
-      (meow--push-search (if (eq thing meow-word-thing)
-                             "\\<\\w+\\>"
-                           "\\_<\\(?:\\sw\\|\\s_\\)+\\_>"))
-      (meow--select (meow--make-selection '(select . visit) (mark) (point)) t))
+    (setq my/mark-stepped stepped)
     (meow--maybe-highlight-num-positions
      (cons (lambda () (meow--backward-thing-1 thing))
            (lambda () (meow--forward-thing-1 thing))))))
@@ -1280,10 +1538,325 @@ In BEACON the first puts cursors on the same THING elsewhere, the next on every 
   (interactive "p")
   (my/mark-or-step meow-word-thing #'meow-mark-word n))
 
-(defun my/mark-symbol (n)
-  "Select the symbol at point, or the next one if it is selected; the previous if N is negative."
+(defun my/mark-char (n)
+  "Select the character at point, or the next one if it is selected; the previous if N is negative."
   (interactive "p")
-  (my/mark-or-step meow-symbol-thing #'meow-mark-symbol n))
+  (let ((at (cond ((not (equal (meow--selection-type) '(select . char)))
+                   (if (region-active-p) (region-beginning) (point)))
+                  ((< n 0) (+ (region-beginning) n))
+                  (t (+ (region-beginning) n)))))
+    (unless (<= (point-min) at (1- (point-max)))
+      (user-error "No more characters"))
+    (meow--select (meow--make-selection '(select . char) at (1+ at)) t)))
+
+(defun my/expression-bounds (n)
+  "Bounds of the expression at point, or the next one, or the previous if N is negative."
+  (my/expression-beside (> n 0)))
+
+(defun my/mark-expression (n)
+  "Select the expression at point, or the next one if it is selected; the previous if N is negative."
+  (interactive "p")
+  (let ((again (equal (meow--selection-type) '(select . expression))))
+    (dotimes (_ (abs n))
+      (when (region-active-p)
+        (goto-char (if (and again (> n 0)) (region-end) (region-beginning))))
+      (pcase-let* ((`(,start . ,end) (my/expression-bounds (if again n 1)))
+                   (text (buffer-substring-no-properties start end))
+                   (symbol (string-match-p "\\`\\(?:\\sw\\|\\s_\\)+\\'" text)))
+        (meow--select (meow--make-selection '(select . expression) start end) t)
+        (meow--push-search (format (if symbol "\\_<%s\\_>" "%s") (regexp-quote text)))
+        (setq my/mark-stepped again)
+        (meow--highlight-regexp-in-buffer (car regexp-search-ring)))
+      (setq again t))))
+
+(defun my/grow-selection (type candidates n)
+  "Select, as TYPE, the N-th larger of the ranges around the selection.
+CANDIDATES returns them for a start and an end, smallest first.  With N negative go back."
+  (if (< n 0)
+      (dotimes (_ (- n)) (meow-pop-selection))
+    (dotimes (_ n)
+      (let* ((active (use-region-p))
+             (start (if active (region-beginning) (point)))
+             (end (if active (region-end) (point)))
+             (larger (seq-find (lambda (range)
+                                 (and (<= (car range) start end (cdr range))
+                                      (or (not active) (< (car range) start) (< end (cdr range)))))
+                               (delq nil (save-excursion (funcall candidates start end))))))
+        (unless larger (user-error "Nothing larger to select"))
+        (meow--select (meow--make-selection type (car larger) (cdr larger)) t)))
+    (setq meow--expand-nav-function nil)))
+
+(defun my/ranges-of-lines (start end)
+  "The lines from START to END, then with one more on each side."
+  (list (cons (progn (goto-char start) (pos-bol)) (progn (goto-char end) (pos-eol)))
+        (cons (progn (goto-char start) (pos-bol 0)) (progn (goto-char end) (pos-eol 2)))))
+
+(defun my/select-line (n)
+  "Select this line; again, one more on each side.  With N negative go back."
+  (interactive "p")
+  (my/grow-selection '(expand . line) #'my/ranges-of-lines n)
+  (when (equal (meow--selection-type) '(expand . line))
+    (meow--maybe-highlight-num-positions '(meow--backward-line-1 . meow--forward-line-1))))
+
+(defun my/select-sentence (n)
+  "Select this sentence or block; again, one more on each side.  With N negative go back."
+  (interactive "p")
+  (my/grow-selection '(select . block) #'my/ranges-of-sentences n))
+
+(defun my/select-expression (n)
+  "Select the expression or paragraph around point, then what is around that.
+With N negative go back."
+  (interactive "p")
+  (my/grow-selection '(select . block) #'my/ranges-of-expressions n))
+
+(defconst my/beacon-commands
+  '(meow-left meow-right meow-left-expand meow-right-expand meow-next-expand meow-prev-expand
+    meow-reverse my/selection-start my/selection-end my/mark-char
+    meow-expand-1 meow-expand-2 meow-expand-3 meow-expand-4 meow-expand-5
+    meow-expand-6 meow-expand-7 meow-expand-8 meow-expand-9 meow-expand-0
+    backward-char forward-char backward-word forward-word
+    my/previous-expression my/next-expression my/next-sentence my/previous-sentence
+    my/into-expression my/out-of-expression my/line-start my/line-end
+    my/sentence-start my/sentence-end my/expression-start my/expression-end
+    my/next-function my/previous-function
+    meow-kill meow-delete meow-backward-delete meow-save meow-yank meow-replace meow-join
+    my/kill-to-mark my/copy-to-mark kill-region kill-ring-save
+    kill-line kill-visual-line org-kill-line my/kill-line-back delete-char org-delete-char
+    delete-region my/delete-char-back delete-forward-char delete-backward-char
+    backward-delete-char-untabify kill-word backward-kill-word
+    my/kill-next-expression my/kill-sentence my/kill-expression
+    my/copy-line my/copy-sentence my/copy-expression
+    transpose-chars transpose-words transpose-lines
+    my/transpose-expressions my/transpose-sentences my/transpose-enclosing
+    yank upcase-dwim downcase-dwim capitalize-dwim)
+  "Commands done at every cursor of BEACON.")
+
+(defvar-local my/beacon-placed nil
+  "Point, mark and buffer state for which the cursors of BEACON were last placed here.")
+
+(defun my/beacon-here ()
+  "What `my/beacon-placed' compares."
+  (list (point) (and (region-active-p) (mark)) (buffer-chars-modified-tick)))
+
+(defun my/beacon-add (type mark point)
+  "Add a cursor at POINT, with a selection of TYPE from MARK if that is non-nil."
+  (if (and mark (/= mark point))
+      (meow--beacon-add-overlay-at-region type (min mark point) (max mark point) (< point mark))
+    (meow--beacon-add-overlay-at-point point)))
+
+(defun my/beacon-follow (command cursors)
+  "Do COMMAND at each of the overlays CURSORS as it was done at point."
+  (let ((selection meow--selection)
+        (history meow--selection-history)
+        (navigate meow--expand-nav-function)
+        (seen (list (point)))
+        (group (prepare-change-group))
+        places)
+    (save-mark-and-excursion
+      (dolist (cursor cursors)
+        (let* ((type (overlay-get cursor 'meow-beacon-type))
+               (single (eq type 'cursor))
+               (start (overlay-start cursor))
+               (end (overlay-end cursor))
+               (back (overlay-get cursor 'meow-beacon-backward)))
+          (unless (and (= start end) (< end (point-max)))
+            (setq meow--selection nil meow--selection-history nil)
+            (deactivate-mark t)
+            (goto-char start)
+            (unless single
+              (meow--select (meow--make-selection type (if back end start) (if back start end)) t))
+            (let ((this-command command)
+                  (last-command nil)
+                  (current-prefix-arg last-prefix-arg)
+                  (kill-ring kill-ring)
+                  (kill-ring-yank-pointer kill-ring-yank-pointer)
+                  (interprogram-cut-function nil)
+                  (interprogram-paste-function nil)
+                  (inhibit-message t))
+              (unless (and single (memq command '(my/kill-to-mark my/copy-to-mark
+                                                  kill-region kill-ring-save)))
+                (ignore-errors (call-interactively command))))
+            (unless (memq (point) seen)
+              (push (point) seen)
+              (push (list (meow--selection-type)
+                          (and (region-active-p) (copy-marker (mark)))
+                          (point-marker))
+                    places))))))
+    (undo-amalgamate-change-group group)
+    (setq meow--selection selection
+          meow--selection-history history
+          meow--expand-nav-function navigate)
+    (meow--beacon-remove-overlays)
+    (pcase-dolist (`(,type ,mark ,point) places)
+      (my/beacon-add type (and mark (marker-position mark)) (marker-position point)))))
+
+(defun my/ranges-of-things (thing start end)
+  "Every THING between START and END."
+  (let (ranges)
+    (goto-char start)
+    (while (and (< (point) end)
+                (let ((from (point)))
+                  (forward-thing thing)
+                  (> (point) from)))
+      (when-let* ((range (save-excursion
+                           (forward-thing thing -1)
+                           (bounds-of-thing-at-point thing))))
+        (push range ranges)))
+    ranges))
+
+(defun my/ranges-of-matches (start end)
+  "Every match of the last search between START and END."
+  (let ((case-fold-search nil) ranges)
+    (goto-char start)
+    (while (re-search-forward (car regexp-search-ring) end t)
+      (push (cons (match-beginning 0) (match-end 0)) ranges))
+    ranges))
+
+(defun my/ranges-of-siblings (start end)
+  "Every expression between START and END at the level of the one selected."
+  (if (my/syntax-tree-p)
+      (let ((node (treesit-node-on (region-beginning) (region-end))))
+        (while (when-let* ((parent (treesit-node-parent node))
+                           ((= (treesit-node-child-count parent t) 1)))
+                 (setq node parent)))
+        (mapcar (lambda (item) (cons (treesit-node-start item) (treesit-node-end item)))
+                (seq-filter (lambda (item)
+                              (and (<= start (treesit-node-start item) (treesit-node-end item) end)
+                                   (not (string-search "comment" (treesit-node-type item)))))
+                            (treesit-node-children (or (treesit-node-parent node) node) t))))
+    (let (ranges range)
+      (goto-char (region-beginning))
+      (while (and (> (point) start)
+                  (let ((from (point)))
+                    (ignore-errors (my/expression-backward))
+                    (< (point) from))))
+      (while (and (< (point) end)
+                  (setq range (ignore-errors (my/expression-beside t)))
+                  (> (cdr range) (point)))
+        (push range ranges)
+        (goto-char (cdr range)))
+      ranges)))
+
+(defun my/ranges-like (candidates start end)
+  "Every range between START and END that CANDIDATES gives first, if the selection is one."
+  (let (ranges)
+    (when (equal (cons (region-beginning) (region-end))
+                 (save-excursion (car (funcall candidates (region-beginning) (region-beginning)))))
+      (goto-char start)
+      (while (progn (skip-chars-forward " \t\n") (< (point) end))
+        (let ((range (save-excursion (car (funcall candidates (point) (point))))))
+          (when range (push range ranges))
+          (goto-char (max (1+ (point)) (or (cdr range) 0))))))
+    ranges))
+
+(defun my/ranges-like-section (start end)
+  "Every Org section between START and END as deep as the one selected."
+  (goto-char (region-beginning))
+  (when (and (derived-mode-p 'org-mode) (org-at-heading-p))
+    (let ((heading (format "^\\*\\{%d\\} " (org-current-level))) ranges)
+      (goto-char start)
+      (while (re-search-forward heading end t)
+        (push (save-excursion (beginning-of-line) (my/section-bounds)) ranges))
+      ranges)))
+
+(defun my/ranges-like-expression (start end)
+  "Every expression between START and END of the kind and level selected."
+  (let ((from (region-beginning)) (to (region-end)) ranges)
+    (if (my/syntax-tree-p)
+        (let* ((node (treesit-node-on from to))
+               (type (treesit-node-type node)))
+          (named-let collect ((node (treesit-node-on start end)))
+            (dolist (child (treesit-node-children node t))
+              (cond ((or (<= (treesit-node-end child) start) (>= (treesit-node-start child) end)))
+                    ((equal (treesit-node-type child) type)
+                     (push (cons (treesit-node-start child) (treesit-node-end child)) ranges))
+                    (t (collect child))))))
+      (let ((depth (car (syntax-ppss from))))
+        (goto-char start)
+        (while (re-search-forward "\\s(" end t)
+          (let* ((open (match-beginning 0))
+                 (state (save-excursion (syntax-ppss open))))
+            (when (and (= (car state) depth) (not (nth 8 state)))
+              (when-let* ((close (ignore-errors (scan-sexps open 1))))
+                (push (cons open close) ranges)))))))
+    ranges))
+
+(defun my/beacon-ranges (command)
+  "What the cursors of BEACON should select after COMMAND, or nil to leave it to meow."
+  (when (region-active-p)
+    (pcase-let ((`(,start . ,end) (meow--second-sel-bound)))
+      (save-mark-and-excursion
+        (pcase command
+          ('my/mark-word (and my/mark-stepped (my/ranges-of-things meow-word-thing start end)))
+          ('my/mark-expression (if my/mark-stepped
+                                   (my/ranges-of-siblings start end)
+                                 (my/ranges-of-matches start end)))
+          ('my/select-sentence (my/ranges-like #'my/ranges-of-sentences start end))
+          ('my/select-expression
+           (if (my/code-p)
+               (my/ranges-like-expression start end)
+             (or (my/ranges-like #'my/ranges-of-paragraphs start end)
+                 (my/ranges-like-section start end)))))))))
+
+(defun my/beacon-update (update)
+  "Place the cursors of BEACON after a command, by UPDATE for those meow knows."
+  (let* ((command real-this-command)
+         (cursors (seq-filter #'overlay-buffer meow--beacon-overlays))
+         (inside (meow--beacon-inside-secondary-selection))
+         ranges)
+    (cond
+     ((not inside) (funcall update))
+     ((and cursors prefix-arg))
+     ((and cursors (memq command my/beacon-commands))
+      (my/beacon-follow command cursors)
+      (setq my/beacon-placed (my/beacon-here)))
+     ((setq ranges (my/beacon-ranges command))
+      (let ((bounds (meow--second-sel-bound)) (back (meow--direction-backward-p)))
+        (meow--beacon-remove-overlays)
+        (pcase-dolist (`(,start . ,end) ranges)
+          (when (and (<= (car bounds) start) (<= end (cdr bounds))
+                     (or (<= end (region-beginning)) (>= start (region-end))))
+            (my/beacon-add '(select . visit) (if back end start) (if back start end))))
+        (setq meow--beacon-overlays
+              (sort meow--beacon-overlays
+                    (lambda (one other) (> (overlay-start one) (overlay-start other))))))
+      (setq my/beacon-placed (my/beacon-here)))
+     ((and cursors (equal my/beacon-placed (my/beacon-here))))
+     (t (setq my/beacon-placed nil)
+        (funcall update)
+        (my/beacon-drop-last-line)))))
+
+(defun my/beacon-drop-last-line ()
+  "Remove the cursor on the line that starts where the grabbed text ends."
+  (let ((end (cdr (meow--second-sel-bound))))
+    (when (save-excursion (goto-char end) (bolp))
+      (setq meow--beacon-overlays
+            (seq-remove (lambda (cursor)
+                          (when (and (eq (overlay-get cursor 'meow-beacon-type) 'cursor)
+                                     (= (overlay-start cursor) end))
+                            (delete-overlay cursor)
+                            t))
+                        meow--beacon-overlays)))))
+
+(defmacro my/define-beacon-open (name open)
+  "Define NAME to run OPEN in BEACON and type the same at every cursor."
+  `(defun ,name ()
+     ,(format "Do `%s' at every cursor, with what is then typed." open)
+     (interactive)
+     (meow-beacon-mode -1)
+     (,open)
+     (call-interactively #'kmacro-start-macro)
+     (setq-local meow--beacon-insert-enter-key last-input-event)
+     (setq meow--beacon-defining-kbd-macro 'quick)))
+(my/define-beacon-open my/beacon-open-below meow-open-below)
+(my/define-beacon-open my/beacon-open-above meow-open-above)
+
+(with-eval-after-load 'meow
+  (advice-add 'meow--beacon-update-overlays :around #'my/beacon-update)
+  (dolist (command '(meow-kill meow-delete meow-C-d meow-C-k meow-save meow-replace))
+    (define-key meow-beacon-state-keymap (vector 'remap command) nil))
+  (define-key meow-beacon-state-keymap [remap meow-open-below] #'my/beacon-open-below)
+  (define-key meow-beacon-state-keymap [remap meow-open-above] #'my/beacon-open-above))
 
 (defmacro my/give-way (feature &rest maps)
   "After FEATURE loads, unbind in each of MAPS, (MAP KEY...), the keys used everywhere."
@@ -1304,7 +1877,7 @@ In BEACON the first puts cursors on the same THING elsewhere, the next on every 
 (my/give-way 'cc-mode (c-mode-base-map "M-a" "M-e" "C-M-a" "C-M-e" "C-M-h"))
 (my/give-way 'proof-script (proof-mode-map "M-a" "M-e" "M-n" "M-p" "C-M-a" "C-M-e"))
 (my/give-way 'combobulate-setup
-  (combobulate-key-map "M-h" "C-M-h" "M-n" "M-p" "C-M-n" "C-M-p" "M-a" "M-e"
+  (combobulate-key-map "M-h" "C-M-h" "M-n" "M-p" "M-N" "M-P" "C-M-n" "C-M-p" "M-a" "M-e"
                        "C-M-a" "C-M-e" "C-M-d" "C-M-u" "M-k" "C-M-t"))
 (my/give-way 'esh-mode (eshell-mode-map "C-M-l"))
 (my/give-way 'comint (comint-mode-map "C-M-l"))
@@ -3678,7 +4251,7 @@ Surround/change/delete pairs around region or semantic units. Works directly on 
 
 ** Spelling
 
-Aspell with a British dictionary backs =ispell=; =flyspell= checks prose buffers and comments in code, leaving =C-M-i= to Corfu.
+Aspell with a British dictionary backs =ispell=; =flyspell= checks prose buffers and comments in code, leaving =C-M-i= to Corfu. It rests while a keyboard macro runs, which BEACON uses, because it waits =flyspell-delay= after each typed word.
 
 #+begin_src emacs-lisp
 
@@ -3697,7 +4270,12 @@ Aspell with a British dictionary backs =ispell=; =flyspell= checks prose buffers
   (flyspell-delay 0.3)
   (flyspell-use-meta-tab nil)
   :hook ((text-mode . flyspell-mode)
-         (prog-mode . flyspell-prog-mode)))
+         (prog-mode . flyspell-prog-mode))
+  :config
+  (defun my/flyspell-now-p ()
+    "Whether to check the word just typed, and wait for a pause to do so."
+    (not executing-kbd-macro))
+  (advice-add 'flyspell-post-command-hook :before-while #'my/flyspell-now-p))
 
 #+end_src
 
@@ -5337,11 +5915,9 @@ own name into the buffer that Hippie scans."
   :bind
   (("C-M-i" . my/corfu-toggle)
    ("C-M-s" . my/completion-search-regexp)
-   ("C-M-t" . my/completion-search-type)
    :map corfu-mode-map
    ("C-M-i" . my/corfu-toggle)
    ("C-M-s" . my/completion-search-regexp)
-   ("C-M-t" . my/completion-search-type)
    :map corfu-map
    ("C-?" . corfu-info-documentation)
    ("C-M-i" . my/corfu-toggle)
