@@ -310,6 +310,13 @@ in
     nerd-fonts.mononoki
   ]);
 
+  xdg.desktopEntries.fdm-add = {
+    name = "Send to Free Download Manager";
+    exec = "fdm-add %u";
+    noDisplay = true;
+    mimeType = [ "x-scheme-handler/fdm-add" ];
+  };
+
   xdg.desktopEntries.zoom-novpn = {
     name = "Zoom (no VPN)";
     genericName = "Video Conferencing";
@@ -335,6 +342,7 @@ in
       "application/zip" = "org.kde.ark.desktop";
       "application/x-zip-compressed" = "org.kde.ark.desktop";
       "x-scheme-handler/claude-cli" = "claude-code-url-handler.desktop";
+      "x-scheme-handler/fdm-add" = "fdm-add.desktop";
       "text/html" = "chromium-browser.desktop";
       "x-scheme-handler/http" = "chromium-browser.desktop";
       "x-scheme-handler/https" = "chromium-browser.desktop";

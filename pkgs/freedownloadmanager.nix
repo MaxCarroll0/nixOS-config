@@ -8,6 +8,8 @@
   buildFHSEnv,
   makeDesktopItem,
   copyDesktopItems,
+  writeShellScript,
+  procps,
 }:
 
 let
@@ -65,13 +67,23 @@ let
       platforms = [ "x86_64-linux" ];
     };
   };
+  start = writeShellScript "freedownloadmanager-start" ''
+    exec ${unwrapped}/opt/freedownloadmanager/fdm.sh --qurl file://${./freedownloadmanager-window}/main.qml "$@"
+  '';
+
+  addLink = writeShellScript "fdm-add" ''
+    url=''${1#fdm-add:}
+    [[ $url =~ ^https?://[^[:space:]]+$ ]] || exit 1
+    ${procps}/bin/pgrep -u "$UID" -x fdm >/dev/null || exit 0
+    TMPDIR=/tmp exec @out@/bin/freedownloadmanager --silent "$url"
+  '';
 in
 
 buildFHSEnv {
   pname = "freedownloadmanager";
   inherit version;
 
-  runScript = "${unwrapped}/opt/freedownloadmanager/fdm.sh";
+  runScript = start;
 
   targetPkgs =
     p: with p; [
@@ -112,6 +124,8 @@ buildFHSEnv {
 
   extraInstallCommands = ''
     ln -s ${unwrapped}/share $out/
+    substitute ${addLink} $out/bin/fdm-add --subst-var out
+    chmod +x $out/bin/fdm-add
   '';
 
   meta = unwrapped.meta // {
