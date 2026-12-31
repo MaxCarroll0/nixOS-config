@@ -1397,6 +1397,7 @@ The menu that shows the facts, with an action beside each.
   (let* ((choices (wm-mode-line-minor-mode-choices))
          (metadata
           `(metadata
+            (category . wm-minor-mode)
             (group-function . ,(wm-mode-line-minor-mode-group choices))
             (annotation-function
              . ,(lambda (line)
