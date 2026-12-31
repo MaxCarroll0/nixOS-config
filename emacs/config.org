@@ -839,7 +839,7 @@ At a keyword, the largest: the whole construct it opens or closes."
     (backward-up-list 1 t t)))
 
 (defun my/enclosing-insides ()
-  "Starts and ends of what each expression around point holds, innermost first."
+  "What each expression around point holds, innermost first: its start, end and if it is bracketed."
   (if (my/syntax-tree-p)
       (let ((node (treesit-node-on (point) (point))) insides)
         (while (and node (treesit-node-parent node))
@@ -847,27 +847,30 @@ At a keyword, the largest: the whole construct it opens or closes."
             (let* ((start (treesit-node-start node)) (end (treesit-node-end node))
                    (bracketed (and (eq (char-syntax (char-after start)) ?\()
                                    (eq (char-syntax (char-before end)) ?\)))))
-              (push (if bracketed (cons (1+ start) (1- end)) (cons start end)) insides)))
+              (push (if bracketed (list (1+ start) (1- end) t) (list start end nil)) insides)))
           (setq node (treesit-node-parent node)))
         (nreverse insides))
     (let* ((state (syntax-ppss))
            (insides
             (mapcar (lambda (open)
-                      (cons (1+ open) (1- (or (ignore-errors (scan-lists open 1 0)) (1+ (point-max))))))
+                      (list (1+ open) (1- (or (ignore-errors (scan-lists open 1 0)) (1+ (point-max)))) t))
                     (reverse (nth 9 state)))))
       (if-let* (((nth 3 state))
                 (open (nth 8 state))
                 (close (ignore-errors (scan-sexps open 1))))
-          (cons (cons (1+ open) (1- close)) insides)
+          (cons (list (1+ open) (1- close) t) insides)
         insides))))
 
-(defun my/enclosing-edge (edge)
-  "Position of the EDGE, `start' or `end', of the innermost enclosing expression not yet reached."
+(defun my/enclosing-edge (edge &optional within)
+  "Position of the EDGE, `start' or `end', of the innermost enclosing expression not yet reached.
+WITHIN keeps it inside the nearest brackets."
   (let* ((from (point))
+         (insides (my/enclosing-insides))
+         (bracket (and within (seq-position insides t (lambda (inside _) (nth 2 inside)))))
          (beyond (if (eq edge 'start) (lambda (at) (< at from)) (lambda (at) (> at from))))
-         (side (if (eq edge 'start) #'car #'cdr)))
-    (or (seq-find beyond (mapcar side (my/enclosing-insides)))
-        (and (derived-mode-p 'prog-mode)
+         (side (if (eq edge 'start) #'car #'cadr)))
+    (or (seq-find beyond (mapcar side (if bracket (seq-take insides (1+ bracket)) insides)))
+        (and (not bracket) (derived-mode-p 'prog-mode)
              (let ((at (save-excursion
                          (if (eq edge 'start)
                              (beginning-of-defun)
@@ -943,11 +946,22 @@ At a keyword, the largest: the whole construct it opens or closes."
   (my/function-next) (my/function-previous))
 
 (defun my/reach (kind n)
-  "Where a kill or copy of KIND goes, `line', `paragraph' or `expression', back if N is negative."
-  (pcase kind
-    ('line (if (< n 0) (pos-bol) (pos-eol)))
-    ('paragraph (my/paragraph-edge (if (< n 0) 'start 'end)))
-    ('expression (my/enclosing-edge (if (< n 0) 'start 'end)))))
+  "Where N kills or copies of KIND go, `line', `paragraph' or `expression', back if N is negative."
+  (save-excursion
+    (pcase kind
+      ('line (cond ((= n 1) (end-of-line))
+                   ((> n 0) (forward-line n))
+                   (t (forward-line (1+ n)))))
+      ('paragraph
+       (goto-char (my/paragraph-edge (if (< n 0) 'start 'end)))
+       (dotimes (_ (1- (abs n)))
+         (if (< n 0) (my/paragraph-previous) (goto-char (my/paragraph-edge 'end)))))
+      ('expression
+       (let ((edge (if (< n 0) 'start 'end)))
+         (goto-char (my/enclosing-edge edge t))
+         (dotimes (_ (1- (abs n)))
+           (goto-char (or (ignore-errors (my/enclosing-edge edge t)) (point)))))))
+    (point)))
 
 (defun my/copy-selection-or-to (position)
   "Copy the selection, or without one the text between point and POSITION."
@@ -982,10 +996,15 @@ At a keyword, the largest: the whole construct it opens or closes."
   (interactive "p")
   (my/copy-selection-or-to (my/reach 'expression n)))
 
-(defun my/kill-line-back ()
-  "Kill to the start of the line."
+(defun my/delete-char-back ()
+  "Delete the character before point without saving it."
   (interactive)
-  (my/kill-selection-or-to (my/reach 'line -1)))
+  (delete-char -1))
+
+(defun my/kill-line-back (n)
+  "Kill to the start of the line, or of an earlier one if N is under -1."
+  (interactive "p")
+  (my/kill-selection-or-to (my/reach 'line n)))
 
 (defun my/kill-paragraph (n)
   "Kill the selection or to the end of the paragraph, or its start if N is negative."
@@ -1022,9 +1041,17 @@ At a keyword, the largest: the whole construct it opens or closes."
   "Undo, or redo with a negative argument."
   (interactive)
   (if (my/reversed-p)
-      (undo-redo)
+      (undo-redo (abs (prefix-numeric-value current-prefix-arg)))
     (setq this-command 'undo)
     (call-interactively #'undo)))
+
+(defun my/redo (n)
+  "Redo N times, or undo if N is negative."
+  (interactive "p")
+  (if (< n 0)
+      (let ((current-prefix-arg (- n)))
+        (my/undo))
+    (undo-redo n)))
 
 (defconst my/scroll-lines 5
   "Lines scrolled by one key press.")
@@ -1066,7 +1093,8 @@ At a keyword, the largest: the whole construct it opens or closes."
 (defun my/scroll-other-page-down (n)
   "Scroll the other window on a page, or back if N is negative."
   (interactive "p")
-  (scroll-other-window (if (< n 0) '- nil)))
+  (dotimes (_ (abs n))
+    (scroll-other-window (if (< n 0) '- nil))))
 
 (defun my/scroll-other-page-up (n)
   "Scroll the other window back a page, or on if N is negative."
@@ -1088,9 +1116,27 @@ At a keyword, the largest: the whole construct it opens or closes."
   (interactive)
   (recenter))
 
+(defun my/line-to-top-other (n)
+  "Put the other window's line at its top, or its bottom if N is negative."
+  (interactive "p")
+  (with-selected-window (other-window-for-scrolling)
+    (my/line-to-top n)))
+
+(defun my/line-to-bottom-other (n)
+  "Put the other window's line at its bottom, or its top if N is negative."
+  (interactive "p")
+  (my/line-to-top-other (- n)))
+
+(defun my/line-to-centre-other ()
+  "Put the other window's line in its middle."
+  (interactive)
+  (with-selected-window (other-window-for-scrolling)
+    (my/line-to-centre)))
+
 (defconst my/scroll-commands
   '(my/scroll-down my/scroll-up my/scroll-page-down my/scroll-page-up
     my/line-to-top my/line-to-bottom my/line-to-centre
+    my/line-to-top-other my/line-to-bottom-other my/line-to-centre-other
     my/scroll-other-down my/scroll-other-up my/scroll-other-page-down my/scroll-other-page-up
     scroll-up-command scroll-down-command mwheel-scroll pixel-scroll-precision
     negative-argument digit-argument universal-argument universal-argument-more
@@ -1134,7 +1180,7 @@ At a keyword, the largest: the whole construct it opens or closes."
                  ("C-M-w" . my/copy-expression)
                  ("C-S-w" . kill-ring-save) ("C-S-k" . kill-region)
                  ("M-+" . append-next-kill) ("M-<delete>" . kill-word)
-                 ("C-/" . my/undo) ("M-/" . undo-redo)
+                 ("C-/" . my/undo) ("M-/" . my/redo)
                  ("C-v" . my/scroll-down) ("C-b" . my/scroll-up)
                  ("M-v" . my/scroll-page-down) ("M-b" . my/scroll-page-up)
                  ("C-S-v" . my/scroll-other-down) ("C-S-b" . my/scroll-other-up)
@@ -1143,7 +1189,8 @@ At a keyword, the largest: the whole construct it opens or closes."
                  ("C-M-z" . my/line-to-centre)
                  ("C-?" . ,help-map) ("M-c" . ,my/case-map)
                  ("C-f" . nil) ("M-f" . nil) ("M-u" . nil)
-                 ("C-M-S-l" . nil) ("C-M-S-v" . nil)
+                 ("C-M-S-v" . my/line-to-top-other) ("C-M-S-b" . my/line-to-bottom-other)
+                 ("C-M-S-z" . my/line-to-centre-other) ("C-M-S-l" . nil)
                  ("<my-kill-region>" . kill-region)
                  ("<my-copy-region>" . kill-ring-save)))
   (keymap-global-set key command))
@@ -1166,7 +1213,10 @@ At a keyword, the largest: the whole construct it opens or closes."
     (dolist (command '(delete-char org-delete-char delete-forward-char))
       (define-key map (vector 'remap command)
                   '(menu-item "" delete-region
-                              :filter (lambda (command) (and (use-region-p) command)))))
+                              :filter (lambda (command)
+                                        (cond ((use-region-p) command)
+                                              ((eq (or prefix-arg current-prefix-arg) '-)
+                                               #'my/delete-char-back))))))
     map)
   "Commands that take the selection when there is one, or turn back when reversed.")
 
@@ -1180,6 +1230,8 @@ At a keyword, the largest: the whole construct it opens or closes."
         meow-keypad-start-keys (assq-delete-all ?h (copy-alist meow-keypad-start-keys))
         meow--kbd-transpose-sexp 'transpose-sexps
         meow--kbd-search-forward-regexp 'isearch-forward-regexp)
+  (dolist (command '(my/kill-append my/copy-append))
+    (define-key meow-beacon-state-keymap (vector 'remap command) #'meow-beacon-noop))
   (setf (alist-get 'meow-save meow-selection-command-fallback) #'my/copy-line))
 
 (defun my/selection-end (n)
@@ -1196,8 +1248,10 @@ At a keyword, the largest: the whole construct it opens or closes."
 
 (defun my/mark-or-step (thing mark n)
   "Select the THING at point by calling MARK, or the next one if it is selected.
-With N negative select the previous one."
+With N negative select the previous one.
+In BEACON the first puts cursors on the same THING elsewhere, the next on every THING."
   (let ((step (if (< n 0) -1 1))
+        (stepped nil)
         (selected (and (use-region-p)
                        (equal (cons (region-beginning) (region-end))
                               (save-excursion
@@ -1208,9 +1262,15 @@ With N negative select the previous one."
         (when (use-region-p)
           (goto-char (if (< step 0) (region-beginning) (region-end))))
         (forward-thing thing step)
-        (when (> step 0) (forward-thing thing -1)))
+        (when (> step 0) (forward-thing thing -1))
+        (setq stepped t))
       (funcall mark step)
       (setq selected t))
+    (when (and stepped (use-region-p) (meow-beacon-mode-p))
+      (meow--push-search (if (eq thing meow-word-thing)
+                             "\\<\\w+\\>"
+                           "\\_<\\(?:\\sw\\|\\s_\\)+\\_>"))
+      (meow--select (meow--make-selection '(select . visit) (mark) (point)) t))
     (meow--maybe-highlight-num-positions
      (cons (lambda () (meow--backward-thing-1 thing))
            (lambda () (meow--forward-thing-1 thing))))))
