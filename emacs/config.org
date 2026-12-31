@@ -993,8 +993,8 @@ the slants, shows minor modes by acronym (with their state, such as Flyspell's l
 highest that fit, and shortens the buffer name last. A click opens what the segment names: magit, the
 diff, the list of errors. On the project or the directory it finds a file there, and a control click
 opens dired; hovering over the directory shows all of it. The tab, the mode and =C-h M= open a transient
-menu with everything, and a right click, or =t= in that menu, lists the minor modes that minions knows,
-to toggle.
+menu with everything, and the modes symbol, a right click, or =t= in that menu lists the minor modes
+that minions knows, to toggle. The name of a minor mode opens its help.
 
 #+begin_src emacs-lisp
 
@@ -1717,6 +1717,19 @@ What the bar itself shows.
                               acronym)))
                modes short)))
 
+(defun wm-mode-line-describe-minor-mode (event)
+  "Show the help of the minor mode whose name EVENT clicked."
+  (interactive "e")
+  (pcase-let* ((`(,text . ,position) (posn-string (event-start event)))
+               (mode (get-text-property position 'wm-minor-mode text)))
+    (describe-function (if (eq mode 'auto-fill-function) 'auto-fill-mode mode))))
+
+(defvar wm-mode-line-minor-mode-map
+  (let ((map (wm-mode-line-mouse-map #'wm-mode-line-describe-minor-mode)))
+    (define-key map [mode-line mouse-3] (keymap-lookup map "<mode-line> <mouse-1>"))
+    map)
+  "Mouse bindings of the name of a minor mode.")
+
 (defun wm-mode-line-minor-modes ()
   "A segment for each prominent minor mode, the first to go when space is short."
   (let* ((modes (seq-filter (lambda (mode) (memq (car mode) minions-prominent-modes))
@@ -1730,11 +1743,13 @@ What the bar itself shows.
             (mapcar (pcase-lambda (`(,mode . ,lighter))
                       (wm-mode-line-segment
                        (setq rank (- rank 0.1))
-                       (wm-mode-line-button #'wm-mode-line-toggle-minor-mode
-                                            (if wm-mode-line-short
-                                                (concat (alist-get mode acronyms)
-                                                        (wm-mode-line-lighter-state lighter))
-                                              lighter))
+                       (propertize (if wm-mode-line-short
+                                       (concat (alist-get mode acronyms)
+                                               (wm-mode-line-lighter-state lighter))
+                                     lighter)
+                                   'wm-minor-mode mode
+                                   'mouse-face 'mode-line-highlight
+                                   'local-map wm-mode-line-minor-mode-map)
                        t))
                     modes)))))
 
