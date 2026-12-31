@@ -4389,7 +4389,7 @@ Read EPUBs with nov.el.
 * Terminal
 ** Eat
 
-Pure-elisp terminal, with =eat-eshell-mode= upgrading eshell visual commands. Meow normal ↔ eat-emacs-mode, meow insert ↔ eat-semi-char-mode. =<escape>= in semi-char must be rebound because eat otherwise forwards it to the terminal. A second =<escape>=, from NORMAL, goes to the terminal program, so Claude can be interrupted or left. =i= moves the program's cursor to point when point is in Claude's prompt box or on a shell's prompt line, and the meow editing commands there run on a copy of the line and type the difference. BEACON needs a real buffer, so =G= in the prompt sends =C-g=, with which Claude opens it in =$EDITOR=. =S-<return>= starts a new line. The wheel, =C-v=, =C-b=, =M-v=, =M-b=, and =n= and =p= at the edge of the screen, scroll the program from NORMAL too, since a fullscreen TUI leaves Emacs no scrollback. =C-l= is resent on window-size change because fullscreen TUIs cache cells and leave restored rows blank. A TUI emits many full-screen repaints a second and eat renders each one, so output latency follows the cursor: at the default 33ms a background terminal cost 969ms of emulation per burst, and batching at 500ms brought the same burst to 37ms by collapsing the intermediate frames.
+Pure-elisp terminal, with =eat-eshell-mode= upgrading eshell visual commands. Meow normal ↔ eat-emacs-mode, meow insert ↔ eat-semi-char-mode. =<escape>= in semi-char must be rebound because eat otherwise forwards it to the terminal. A second =<escape>=, from NORMAL, goes to the terminal program, so Claude can be interrupted or left. =i= moves the program's cursor to point when point is in Claude's prompt box or on a shell's prompt line, and the meow editing commands there run on a copy of the line and type the difference. BEACON needs a real buffer, so =G= in the prompt sends =C-g=, with which Claude opens it in =$EDITOR=. =S-<return>= starts a new line. INSERT is semi-char mode in Eshell too, so =C-y= pastes, and =C-c C-c= (=SPC c c= from NORMAL) types Ctrl-C into the program. The wheel, =C-v=, =C-b=, =M-v=, =M-b=, and =n= and =p= at the edge of the screen, scroll the program from NORMAL too, since a fullscreen TUI leaves Emacs no scrollback. =C-l= is resent on window-size change because fullscreen TUIs cache cells and leave restored rows blank. A TUI emits many full-screen repaints a second and eat renders each one, so output latency follows the cursor: at the default 33ms a background terminal cost 969ms of emulation per burst, and batching at 500ms brought the same burst to 37ms by collapsing the intermediate frames.
 
 #+begin_src emacs-lisp
 
@@ -4426,6 +4426,27 @@ Pure-elisp terminal, with =eat-eshell-mode= upgrading eshell visual commands. Me
   (dolist (map (list eat-semi-char-mode-map eat-char-mode-map
                      eat-eshell-semi-char-mode-map eat-eshell-char-mode-map))
     (define-key map (kbd "S-<return>") #'my/eat-newline))
+
+  (defun my/eat-interrupt ()
+    "Type Ctrl-C into the terminal program."
+    (interactive)
+    (eat-term-send-string eat-terminal "\C-c"))
+  (keymap-set eat-eshell-emacs-mode-map "<remap> <eshell-interrupt-process>"
+              #'my/eat-interrupt)
+
+  (defun my/eat-eshell-insert-semi-char ()
+    "Have INSERT use semi-char mode here, where Meow would use char mode."
+    (remove-hook 'meow-insert-enter-hook #'eat-eshell-char-mode t)
+    (add-hook 'meow-insert-enter-hook #'eat-eshell-semi-char-mode nil t)
+    (when eat--eshell-char-mode
+      (eat-eshell-semi-char-mode)))
+  (defun my/eat-eshell-insert-plain ()
+    "Undo `my/eat-eshell-insert-semi-char'."
+    (remove-hook 'meow-insert-enter-hook #'eat-eshell-semi-char-mode t))
+  (advice-add 'meow--eat-eshell-mode-override-enable
+              :after #'my/eat-eshell-insert-semi-char)
+  (advice-add 'meow--eat-eshell-mode-override-disable
+              :after #'my/eat-eshell-insert-plain)
 
   (define-key eat-semi-char-mode-map (kbd "s-<f12>") #'wm-leader)
   (define-key eat-eshell-semi-char-mode-map (kbd "s-<f12>") #'wm-leader)
