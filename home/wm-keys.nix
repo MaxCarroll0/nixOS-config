@@ -34,6 +34,11 @@ let
         default = null;
         description = "Lua dispatcher expression, and the required fallback for bridge bindings.";
       };
+      reverse = lib.mkOption {
+        type = lib.types.nullOr lib.types.str;
+        default = null;
+        description = "Lua dispatcher expression run instead after a direction reversal.";
+      };
       elisp = lib.mkOption {
         type = lib.types.nullOr lib.types.str;
         default = null;
@@ -198,11 +203,11 @@ let
       before =
         lib.optional b.mark "wm.mark_push()"
         ++ lib.optional (b.owner == "hyprland" && b.checkpoint) "wm.checkpoint()";
+      reverse = if b.reverse == null then "nil" else b.reverse;
     in
-    if before == [ ] then
-      ownTarget b
-    else
-      "function() ${lib.concatStringsSep "; " before}; wm.run(${ownTarget b}) end";
+    "function() ${
+      lib.concatMapStrings (c: "${c}; ") before
+    }wm.apps.repeated(${ownTarget b}, ${reverse}) end";
 
   bindWith =
     target: b:
@@ -229,7 +234,7 @@ let
     let
       m = modsOf b;
     in
-    lib.elem "SUPER" m && !(lib.elem "ALT" m);
+    lib.elem "SUPER" m && !(lib.hasPrefix "escape-" b.name);
 
   normalReserved = [
     "|escape"
@@ -364,7 +369,14 @@ let
     ${lib.concatStringsSep "\n" (
       lib.mapAttrsToList (name: s: "  " + entryLine (withoutSuper s) (inNormal name)) chordSubmaps
     )}
-      hl.bind("space", ${submapTo "normal:keypad"}, { description = "keypad" })
+      hl.bind("space", ${submapTo "normal:keypad"}, { description = "leader" })
+    ${lib.concatMapStringsSep "\n" (
+      p: "  hl.bind(${luaStr "CTRL+${lib.head p}"}, ${submapTo (keypadName p)})"
+    ) (keypadChildren [ ])}
+    ${lib.concatMapStringsSep "\n" (
+      n: "  hl.bind(${luaStr "CTRL+${toString n}"}, wm.apps.digit(${toString n}))"
+    ) (lib.range 0 9)}
+      hl.bind("CTRL+minus", wm.apps.reverse)
     ${tail}
       hl.bind(${luaStr leaderKey}, hl.dsp.no_op(), { description = "stay in NORMAL" })
     ${pointerLines}

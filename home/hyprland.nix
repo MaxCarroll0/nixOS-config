@@ -126,8 +126,8 @@ let
 
   dirs = {
     h = "l";
-    j = "d";
-    k = "u";
+    n = "d";
+    p = "u";
     l = "r";
   };
 
@@ -140,34 +140,12 @@ let
 
   wmCall = call: "function() wm.${call} end";
 
-  bridgeFocus = dir: {
-    owner = "bridge";
-    elisp = "wm-focus-${dir}";
-    dispatch = wmCall "focus_dir(${luaStr dir})";
-    desc = "focus ${dirNames.${dir}}, crossing into Emacs splits";
+  opposite = {
+    l = "r";
+    r = "l";
+    u = "d";
+    d = "u";
   };
-
-  windowFocusKeys = lib.mapAttrs' (
-    key: dir:
-    lib.nameValuePair "win-focus-${dir}" (
-      bridgeFocus dir
-      // {
-        inherit key;
-        mods = "";
-      }
-    )
-  ) dirs;
-
-  windowMoveKeys = lib.mapAttrs' (
-    key: dir:
-    lib.nameValuePair "win-move-${dir}" {
-      inherit key;
-      mods = "SHIFT";
-      owner = "hyprland";
-      dispatch = wmCall "move(${luaStr dir})";
-      desc = "move ${dirNames.${dir}}";
-    }
-  ) dirs;
 
   selectFocusKeys = lib.mapAttrs' (
     key: dir:
@@ -205,6 +183,7 @@ let
       owner = "bridge";
       elisp = "wm-focus-${dir}";
       dispatch = wmCall "focus_dir(${luaStr dir})";
+      reverse = wmCall "focus_dir(${luaStr opposite.${dir}})";
       desc = "focus ${dirNames.${dir}}, crossing into Emacs splits";
     }
   ) dirs;
@@ -216,6 +195,7 @@ let
       mods = "SUPER SHIFT";
       owner = "hyprland";
       dispatch = wmCall "move(${luaStr dir})";
+      reverse = wmCall "move(${luaStr opposite.${dir}})";
       desc = "move window or selection ${dirNames.${dir}}";
     }
   ) dirs;
@@ -254,6 +234,9 @@ let
       ;
     owner = "hyprland";
   };
+  both =
+    mods: key: forward: backward: desc:
+    hyprKey mods key "hl.dsp.${forward}" desc // { reverse = "hl.dsp.${backward}"; };
   sub = hyprKey "";
   subShift = hyprKey "SHIFT";
   top = hyprKey "SUPER";
@@ -379,16 +362,34 @@ in
           workspace-last = top "grave" "hl.dsp.focus({ workspace = \"previous\" })" "last workspace" // {
             mark = true;
           };
-          ace = top "o" (wmCall "ace(\"jump\")") "jump to any window or Emacs split" // {
+          ace = top "f" (wmCall "ace(\"jump\")") "find any window or Emacs split by label" // {
             checkpoint = false;
             mark = true;
           };
-          switch-buffer =
-            emacsKey "SUPER SHIFT" "b" "wm-switch-buffer" "switch buffer, window or browser tab"
+          workspace-next =
+            both "SUPER ALT" "n" "focus({ workspace = \"r+1\" })" "focus({ workspace = \"r-1\" })"
+              "next workspace"
             // {
               mark = true;
-              insert = true;
             };
+          workspace-previous =
+            both "SUPER ALT" "p" "focus({ workspace = \"r-1\" })" "focus({ workspace = \"r+1\" })"
+              "previous workspace"
+            // {
+              mark = true;
+            };
+          monitor-right =
+            both "SUPER CTRL ALT" "l" "focus({ monitor = \"r\" })" "focus({ monitor = \"l\" })"
+              "monitor to the right";
+          monitor-left =
+            both "SUPER CTRL ALT" "h" "focus({ monitor = \"l\" })" "focus({ monitor = \"r\" })"
+              "monitor to the left";
+          strip-start = top "a" (wmCall "focus_edge(false)") "first window of the strip" // {
+            reverse = wmCall "focus_edge(true)";
+          };
+          strip-end = top "e" (wmCall "focus_edge(true)") "last window of the strip" // {
+            reverse = wmCall "focus_edge(false)";
+          };
           mark-pop = top "bracketleft" (wmCall "mark_pop()") "pop the unified mark ring" // {
             checkpoint = false;
           };
@@ -398,19 +399,49 @@ in
           align = top "z" (wmCall "align_left()") "scroll the focused column to the left edge" // {
             checkpoint = false;
           };
-          pan-left = hyprKey "SUPER CTRL" "h" (wmCall "pan(-1)") "scroll the view left, free of columns" // {
+          scroll-right = top "v" (wmCall "pan(1)") "scroll the view right" // {
             checkpoint = false;
+            reverse = wmCall "pan(-1)";
           };
-          pan-right = hyprKey "SUPER CTRL" "l" (wmCall "pan(1)") "scroll the view right, free of columns" // {
+          scroll-left = top "b" (wmCall "pan(-1)") "scroll the view left" // {
             checkpoint = false;
+            reverse = wmCall "pan(1)";
+          };
+          scroll-right-page = hyprKey "SUPER ALT" "v" (wmCall "pan(8)") "scroll the view a screen right" // {
+            checkpoint = false;
+            reverse = wmCall "pan(-8)";
+          };
+          scroll-left-page = hyprKey "SUPER ALT" "b" (wmCall "pan(-8)") "scroll the view a screen left" // {
+            checkpoint = false;
+            reverse = wmCall "pan(8)";
           };
         }
       )
-      // grouped "move" (moveKeys // lib.filterAttrs (name: _: lib.hasPrefix "send-" name) workspaceKeys)
+      // grouped "move" (
+        moveKeys
+        // lib.filterAttrs (name: _: lib.hasPrefix "send-" name) workspaceKeys
+        // {
+          send-next =
+            both "SUPER ALT SHIFT" "n" "window.move({ workspace = \"r+1\" })"
+              "window.move({ workspace = \"r-1\" })"
+              "send window to the next workspace";
+          send-previous =
+            both "SUPER ALT SHIFT" "p" "window.move({ workspace = \"r-1\" })"
+              "window.move({ workspace = \"r+1\" })"
+              "send window to the previous workspace";
+          send-monitor-right =
+            both "SUPER CTRL ALT SHIFT" "l" "window.move({ monitor = \"r\" })"
+              "window.move({ monitor = \"l\" })"
+              "send window to the monitor right";
+          send-monitor-left =
+            both "SUPER CTRL ALT SHIFT" "h" "window.move({ monitor = \"l\" })"
+              "window.move({ monitor = \"r\" })"
+              "send window to the monitor left";
+        }
+      )
       // grouped "size" (
         resizeKeys
         // {
-          fill = top "f" (wmCall "fill()") "fill, again to restore";
           fullscreen =
             hyprKey "SUPER SHIFT" "f" "hl.dsp.window.fullscreen({ mode = \"fullscreen\" })"
               "toggle fullscreen";
@@ -418,27 +449,40 @@ in
       )
       // grouped "media" mediaKeys
       // grouped "edit" {
-        cut = top "s" (wmCall "cut()") "cut to the edge, remembered for paste";
-        paste = top "p" (wmCall "paste()") "paste below the focused window";
-        replace = top "r" (wmCall "replace()") "paste over the focused window";
+        cut = top "k" (wmCall "cut()") "kill to the edge, remembered for yank";
+        paste = top "y" (wmCall "paste()") "yank below the focused window";
+        replace = top "r" (wmCall "replace()") "yank over the focused window";
+        close = top "d" (wmCall "close()") "close window or selection";
         evict = top "q" (wmCall "evict()") "evict to the nearer edge";
         rotate = top "t" (wmCall "rotate(true)") "rotate clockwise";
         rotate-back = hyprKey "SUPER SHIFT" "t" (wmCall "rotate(false)") "rotate anticlockwise";
         undo = top "u" (wmCall "undo()") "undo" // {
+          checkpoint = false;
+          reverse = wmCall "redo()";
+        };
+        undo-chord = hyprKey "SUPER CTRL" "slash" (wmCall "undo()") "undo" // {
+          checkpoint = false;
+        };
+        redo = hyprKey "SUPER ALT" "slash" (wmCall "redo()") "redo" // {
           checkpoint = false;
         };
       }
       // grouped "select" {
         select-row = top "x" (wmCall "select_row()") "select the row";
         select-column = hyprKey "SUPER SHIFT" "x" (wmCall "select_column()") "select the column";
+        select-window = top "m" (wmCall "toggle_select()") "select the window, again to drop it";
+        select-window-column = hyprKey "SUPER ALT" "m" (wmCall "select_column()") "select the column";
+        select-all = hyprKey "SUPER CTRL ALT" "m" (wmCall "select_workspace()") "select the workspace";
+        select-none = top "g" (wmCall "clear_selection()") "drop the selection" // {
+          checkpoint = false;
+        };
         select-toggle = top "Tab" (wmCall "toggle_select()") "add or remove from the selection";
         select-mode = hyprKey "SUPER SHIFT" "Tab" (wmCall "select_mode()") "SELECT state";
-        ace-select = hyprKey "SUPER SHIFT" "o" (wmCall "ace(\"select\")") "select any window by label" // {
+        ace-select = hyprKey "SUPER ALT" "f" (wmCall "ace(\"select\")") "select any window by label" // {
           checkpoint = false;
         };
       }
       // grouped "launch" {
-        kill-ring = typing (emacsKey "SUPER" "y" "wm-kill-ring" "yank from the Emacs kill ring");
         eshell-here = {
           key = "Return";
           owner = "bridge";
@@ -456,25 +500,14 @@ in
           desc = "terminal at the focused window's cwd";
           insert = true;
         };
-        emacs = typing (top "e" "hl.dsp.exec_cmd(\"emacs\")" "new Emacs frame on the daemon");
-        browser = typing (top "b" browser "new window of the default browser");
+        open = typing (shellKey "SUPER" "o" "launcher" "open an application");
         launcher = typing (shellKey "SUPER" "space" "launcher" "application launcher");
       }
       // grouped "shell" {
         keybinds = shellKey "SUPER" "slash" "keybinds" "keybind reference";
-        dashboard = shellKey "SUPER" "d" "dashboard" "dashboard";
-        view-mode = hyprKey "SUPER" "v" (wmCall "view()") "VIEW state" // {
+        app-keys = hyprKey "SUPER SHIFT" "slash" (wmCall "apps.sheet()") "keys of the focused app" // {
           checkpoint = false;
         };
-        next-wallpaper =
-          hyprKey "SUPER SHIFT" "v" "hl.dsp.exec_cmd(\"wallpaper-theme next\")" "next wallpaper"
-          // {
-            checkpoint = false;
-          };
-        sidebar = shellKey "SUPER" "i" "sidebar" "notifications and quick settings";
-        liana-note = typing (hyprKey "SUPER" "n" (liana "note") "fleeting note");
-        liana-scratch = typing (hyprKey "SUPER SHIFT" "n" (liana "scratch") "scratchpad for today");
-        liana-chat = typing (hyprKey "SUPER" "c" (liana "chat") "brainstorm with Claude");
         clear-notifications = lockedKey "CTRL ALT" "c" (shell "clearNotifs") "clear notifications";
       }
       // grouped "session" {
@@ -495,117 +528,152 @@ in
     local.wm.keypad =
       grouped "launch" {
         kp-launcher = typing (hyprKey "" "space" (shell "launcher") "application launcher");
-        kp-emacs = typing (hyprKey "" "e" "hl.dsp.exec_cmd(\"emacs\")" "new Emacs frame on the daemon");
-        kp-browser = typing (hyprKey "" "b" browser "new window of the default browser");
       }
       // grouped "shell" {
         kp-keybinds = hyprKey "" "slash" (shell "keybinds") "keybind reference";
-        kp-dashboard = hyprKey "" "d" (shell "dashboard") "dashboard";
-        kp-sidebar = hyprKey "" "i" (shell "sidebar") "notifications and quick settings";
-        kp-liana-note = typing (hyprKey "" "n" (liana "note") "fleeting note");
-        kp-liana-scratch = typing (hyprKey "SHIFT" "n" (liana "scratch") "scratchpad for today");
-        kp-liana-chat = typing (hyprKey "" "c" (liana "chat") "brainstorm with Claude");
+        kp-app-keys = hyprKey "SHIFT" "slash" (wmCall "apps.sheet()") "keys of the focused app" // {
+          checkpoint = false;
+        };
       }
       // grouped "kill ring" killRingKeypad
-      // grouped "edit" {
-        kp-close = sub "c" (wmCall "quit()") "quit the app, emacs frames only close" // {
-          prefix = [ "x" ];
-        };
-      };
-
-    local.wm.select = selectFocusKeys;
-
-    local.wm.submaps = {
-      window = {
-        key = "w";
-        desc = "window and column";
-        onKeypad = false;
-        keys =
-          grouped "focus" windowFocusKeys
-          // grouped "move" windowMoveKeys
-          // grouped "size" {
-            win-column-wider = sub "equal" (wmCall "resize_column(\"+\")") "wider column";
-            win-column-narrower = sub "minus" (wmCall "resize_column(\"-\")") "narrower column";
-            win-fit = sub "a" "hl.dsp.layout(\"fit active\")" "fit the active column";
-            win-fit-visible = sub "v" "hl.dsp.layout(\"fit visible\")" "fit all visible columns";
-            win-fill = sub "f" (wmCall "fill()") "fill, again to restore";
-            win-fill-row = sub "r" (wmCall "fill_row()") "fill row, again to restore";
-            win-fill-column = sub "c" (wmCall "fill_column()") "fill column, again to restore";
-          }
-          // grouped "edit" {
-            win-float = sub "t" "hl.dsp.window.float()" "toggle floating";
-            win-close = sub "d" (wmCall "close()") "close window or selection";
+      // lib.mapAttrs (_: b: b // { prefix = [ "x" ]; }) (
+        grouped "edit" {
+          kp-quit-app = sub "c" (wmCall "quit()") "quit the app, emacs frames only close";
+          kp-close-window = sub "0" (wmCall "close()") "close window or selection";
+          kp-kill-window = sub "k" (wmCall "close()") "close window or selection";
+          kp-undo = sub "u" (wmCall "undo()") "undo" // {
+            checkpoint = false;
           };
-      };
-
-      session = {
-        key = "s";
-        desc = "session and system";
-        keypadOnly = true;
-        keys = grouped "session" {
-          ses-menu = typing (sub "x" (shell "session") "session menu");
-          ses-lock = sub "l" (shell "lock") "lock";
-          ses-emacs-restart =
-            sub "r" "hl.dsp.exec_cmd(\"systemctl --user restart emacs.service\")"
-              "restart the Emacs daemon";
-          ses-shell-restart =
-            sub "c" "hl.dsp.exec_cmd(\"systemctl --user restart caelestia.service\")"
-              "restart the shell";
-          ses-reload = subShift "r" "hl.dsp.exec_cmd(\"hyprctl reload\")" "reload Hyprland config";
-          ses-suspend = sub "s" "hl.dsp.exec_cmd(\"systemctl suspend\")" "suspend";
-          ses-exit = sub "q" "hl.dsp.exit()" "log out";
-        };
-      };
-
-      grab = {
-        key = "g";
-        desc = "grab";
-        keys = grouped "shell" {
-          grab-screenshot-region = typing (sub "r" (shell "screenshot") "screenshot region or window");
-          grab-screenshot-frozen = typing (
-            sub "f" (shell "screenshotFreeze") "screenshot region of a frozen screen"
-          );
-          grab-screenshot-output = typing (
-            sub "o" "hl.dsp.exec_cmd(\"caelestia screenshot\")" "screenshot output"
-          );
-        };
-      };
-
-      monitor = {
-        key = "m";
-        desc = "monitor";
-        onKeypad = false;
-        keys =
-          grouped "focus" {
-            mon-monitor-l = sub "h" "hl.dsp.focus({ monitor = \"l\" })" "focus monitor left";
-            mon-monitor-r = sub "l" "hl.dsp.focus({ monitor = \"r\" })" "focus monitor right";
-          }
-          // grouped "move" {
-            mon-send-monitor-l =
-              subShift "h" "hl.dsp.window.move({ monitor = \"l\" })"
-                "send window to monitor left";
-            mon-send-monitor-r =
-              subShift "l" "hl.dsp.window.move({ monitor = \"r\" })"
-                "send window to monitor right";
-          };
-      };
-
-      project = {
-        key = "period";
-        desc = "project";
-        keys =
-          grouped "focus" {
-            prj-project-switch = typing (emacsKey "" "p" "wm-project-switch" "switch project") // {
+        }
+        // grouped "size" {
+          kp-only-window = sub "1" (wmCall "fill()") "fill, again to restore";
+          kp-balance = subShift "equal" "hl.dsp.layout(\"fit visible\")" "fit all visible columns";
+          kp-wider = subShift "bracketright" (wmCall "resize_column(\"+\")") "wider column";
+          kp-narrower = subShift "bracketleft" (wmCall "resize_column(\"-\")") "narrower column";
+          kp-taller = subShift "6" (wmCall "resize_row(0.1)") "taller row";
+        }
+        // grouped "focus" {
+          kp-other-window = sub "o" "hl.dsp.window.cycle_next()" "other window";
+          kp-switch-buffer =
+            typing (emacsKey "" "b" "wm-switch-buffer" "switch buffer, window or browser tab")
+            // {
               mark = true;
             };
-          }
-          // grouped "launch" {
-            prj-project-eshell = typing (emacsKey "" "e" "wm-project-eshell" "eshell in project root");
-            prj-project-dired = typing (emacsKey "" "d" "wm-project-dired" "dired in project root");
-            prj-project-magit = typing (emacsKey "" "g" "wm-project-magit" "magit status");
+        }
+      )
+      //
+        lib.mapAttrs
+          (
+            _: b:
+            b
+            // {
+              prefix = [
+                "x"
+                "w"
+              ];
+            }
+          )
+          (
+            grouped "size" {
+              kp-fill-row = sub "r" (wmCall "fill_row()") "fill row, again to restore";
+              kp-fill-column = sub "c" (wmCall "fill_column()") "fill column, again to restore";
+              kp-fit = sub "a" "hl.dsp.layout(\"fit active\")" "fit the active column";
+            }
+            // grouped "edit" {
+              kp-float = sub "f" "hl.dsp.window.float()" "toggle floating";
+            }
+          )
+      // lib.mapAttrs (_: b: b // { prefix = [ "c" ]; }) (
+        grouped "launch" {
+          kp-emacs = typing (sub "e" "hl.dsp.exec_cmd(\"emacs\")" "new Emacs frame on the daemon");
+          kp-browser = typing (sub "b" browser "new window of the default browser");
+        }
+        // grouped "shell" {
+          kp-dashboard = sub "d" (shell "dashboard") "dashboard";
+          kp-sidebar = sub "i" (shell "sidebar") "notifications and quick settings";
+          kp-liana-note = typing (sub "n" (liana "note") "fleeting note");
+          kp-liana-scratch = typing (subShift "n" (liana "scratch") "scratchpad for today");
+          kp-liana-chat = typing (sub "c" (liana "chat") "brainstorm with Claude");
+          kp-view = sub "v" (wmCall "view()") "VIEW state" // {
+            checkpoint = false;
           };
-      };
-    };
+          kp-next-wallpaper = subShift "v" "hl.dsp.exec_cmd(\"wallpaper-theme next\")" "next wallpaper" // {
+            checkpoint = false;
+          };
+        }
+      )
+      //
+        lib.mapAttrs
+          (
+            _: b:
+            b
+            // {
+              prefix = [
+                "c"
+                "g"
+              ];
+            }
+          )
+          (
+            grouped "shell" {
+              kp-grab-region = typing (sub "r" (shell "screenshot") "screenshot region or window");
+              kp-grab-frozen = typing (sub "f" (shell "screenshotFreeze") "screenshot region of a frozen screen");
+              kp-grab-output = typing (sub "o" "hl.dsp.exec_cmd(\"caelestia screenshot\")" "screenshot output");
+            }
+          )
+      //
+        lib.mapAttrs
+          (
+            _: b:
+            b
+            // {
+              prefix = [
+                "c"
+                "s"
+              ];
+            }
+          )
+          (
+            grouped "session" {
+              kp-session-menu = typing (sub "x" (shell "session") "session menu");
+              kp-lock = sub "l" (shell "lock") "lock";
+              kp-emacs-restart =
+                sub "r" "hl.dsp.exec_cmd(\"systemctl --user restart emacs.service\")"
+                  "restart the Emacs daemon";
+              kp-shell-restart =
+                sub "c" "hl.dsp.exec_cmd(\"systemctl --user restart caelestia.service\")"
+                  "restart the shell";
+              kp-reload = subShift "r" "hl.dsp.exec_cmd(\"hyprctl reload\")" "reload Hyprland config";
+              kp-suspend = sub "s" "hl.dsp.exec_cmd(\"systemctl suspend\")" "suspend";
+              kp-log-out = sub "q" "hl.dsp.exit()" "log out";
+            }
+          )
+      //
+        lib.mapAttrs
+          (
+            _: b:
+            b
+            // {
+              prefix = [
+                "x"
+                "p"
+              ];
+            }
+          )
+          (
+            grouped "focus" {
+              kp-project-switch = typing (emacsKey "" "p" "wm-project-switch" "switch project") // {
+                mark = true;
+              };
+            }
+            // grouped "launch" {
+              kp-project-eshell = typing (emacsKey "" "e" "wm-project-eshell" "eshell in project root");
+              kp-project-dired = typing (emacsKey "" "d" "wm-project-dired" "dired in project root");
+              kp-project-magit = typing (emacsKey "" "g" "wm-project-magit" "magit status");
+            }
+          );
+
+    local.wm.select = selectFocusKeys;
 
     wayland.windowManager.hyprland = {
       enable = true;

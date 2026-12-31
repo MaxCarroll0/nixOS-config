@@ -149,6 +149,16 @@ function M.undo(backend)
     restore(M.stack[i], backend)
 end
 
+function M.redo(backend)
+    if not M.cursor then return end
+    local now = M.snapshot()
+    local i = M.cursor + 1
+    while M.stack[i] and M.stack[i].key == now.key do i = i + 1 end
+    if not M.stack[i] then return end
+    M.cursor = i
+    restore(M.stack[i], backend)
+end
+
 function M.claim(window, backend)
     for i, p in ipairs(M.pending) do
         if os.time() > p.deadline then

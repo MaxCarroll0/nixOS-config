@@ -334,6 +334,17 @@ function wm.select_column()
     enter_select()
 end
 
+function wm.select_workspace()
+    for address in pairs(model.live(workspace())) do set_selected(address, true) end
+    enter_select()
+end
+
+function wm.focus_edge(last)
+    local m = model.read(workspace())
+    local column = m.columns[last and #m.columns or 1]
+    if column then focus(model.live(workspace())[column.windows[1]]) end
+end
+
 function wm.rotate(clockwise)
     local ws = workspace()
     local m = model.read(ws)
@@ -897,6 +908,12 @@ end
 function wm.undo()
     keep.intend()
     undo.undo(wm.backend)
+    wm.publish()
+end
+
+function wm.redo()
+    keep.intend()
+    undo.redo(wm.backend)
     wm.publish()
 end
 

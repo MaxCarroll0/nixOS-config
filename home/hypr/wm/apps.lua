@@ -155,6 +155,13 @@ function M.command(run)
     end
 end
 
+function M.repeated(target, reverse)
+    local n, back = count or 1, reversed
+    count, reversed = nil, false
+    if back and reverse then target = reverse end
+    for _ = 1, math.min(n, 50) do wm.run(target) end
+end
+
 local function target_of(entry)
     if entry.go then
         return function() hl.dispatch(hl.dsp.submap(entry.go)) end
