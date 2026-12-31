@@ -4039,8 +4039,9 @@ The system clipboard comes first: every kill in Emacs goes to it, meow's =s= and
     (with-selected-frame frame
       (gui-backend-selection-owner-p 'CLIPBOARD))))
 
-(defun wm-kill-ring-add (file)
-  "Put the text in FILE, copied in another app, on the kill ring."
+(defun wm-kill-ring-add (file &optional replace)
+  "Put the text in FILE, copied in another app, on the kill ring.
+With REPLACE it takes the place of the latest kill, which it continues."
   (let ((text (with-temp-buffer
                 (let ((coding-system-for-read 'utf-8-unix))
                   (insert-file-contents file))
@@ -4049,7 +4050,7 @@ The system clipboard comes first: every kill in Emacs goes to it, meow's =s= and
       (unless (equal text (car kill-ring-yank-pointer))
         (let ((interprogram-cut-function nil)
               (interprogram-paste-function nil))
-          (kill-new text)))
+          (kill-new text replace)))
       (wm-kill-ring-seen text))
     t))
 

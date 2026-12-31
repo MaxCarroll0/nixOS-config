@@ -323,29 +323,19 @@ let
   killRingKey = key: call: desc: {
     inherit key desc;
     owner = "hyprland";
-    dispatch = wmCall "kill_ring.${call}()";
+    dispatch = wmCall "apps.text(${luaStr call})";
     checkpoint = false;
   };
 
   killRing = {
-    kill-region = killRingKey "w" "kill" "cut the selected text";
-    kill-ring-save = killRingKey "w" "copy" "copy the selected text";
-    yank = killRingKey "y" "yank" "paste the latest kill";
-    yank-pop = killRingKey "y" "yank_pop" "replace the yanked text with an older kill";
+    kill-region = killRingKey "k" "C-k" "kill the selected text";
+    kill-ring-save = killRingKey "w" "C-w" "copy the selected text";
+    yank = killRingKey "y" "C-y" "paste the latest kill";
+    yank-pop = killRingKey "y" "M-y" "replace the yanked text with an older kill";
   };
   metaKeys = [
-    "kill-ring-save"
     "yank-pop"
   ];
-
-  killRingChords = lib.mapAttrs (
-    name: b:
-    b
-    // {
-      mods = if lib.elem name metaKeys then "ALT" else "CTRL";
-      appsOnly = true;
-    }
-  ) killRing;
 
   killRingKeypad = lib.mapAttrs' (
     name: b:
@@ -363,6 +353,8 @@ in
 {
   imports = [
     ./wm-keys.nix
+    ./wm-apps.nix
+    ./wm-app-layers.nix
     ./wm-bridge.nix
     ./caelestia.nix
     ./wallpaper.nix
@@ -375,7 +367,6 @@ in
         allow_remote_control = "socket-only";
         listen_on = "unix:\${XDG_RUNTIME_DIR}/kitty-{kitty_pid}";
       };
-      keybindings."alt+w" = "copy_to_clipboard";
     };
 
     xdg.configFile."hypr/wm".source = ./hypr/wm;
@@ -437,7 +428,6 @@ in
           checkpoint = false;
         };
       }
-      // grouped "kill ring" killRingChords
       // grouped "select" {
         select-row = top "x" (wmCall "select_row()") "select the row";
         select-column = hyprKey "SUPER SHIFT" "x" (wmCall "select_column()") "select the column";

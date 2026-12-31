@@ -20,6 +20,7 @@ local wm = {
 }
 _G.wm = wm
 wm.kill_ring = require("wm.kill")
+wm.apps = require("wm.apps")
 
 local function workspace()
     return model.ref(hl.get_active_workspace())
@@ -77,7 +78,7 @@ end
 function wm.publish()
     local list = {}
     for address in pairs(wm.selection) do list[#list + 1] = address end
-    local state = { selection = list, mode = hl.get_current_submap(), ace = wm.ace_labels or {} }
+    local state = { selection = list, mode = hl.get_current_submap(), ace = wm.ace_labels or {}, app_normal = wm.apps.is_normal() }
     hl.dispatch(hl.dsp.event("wm>>" .. json(state)))
 end
 

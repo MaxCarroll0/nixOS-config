@@ -75,11 +75,6 @@ let
         default = true;
         description = "Whether a hyprland binding records an undo checkpoint first.";
       };
-      appsOnly = lib.mkOption {
-        type = lib.types.bool;
-        default = false;
-        description = "Whether the chord stays with Emacs, terminals and games when they have focus.";
-      };
       group = lib.mkOption {
         type = lib.types.str;
         default = "other";
@@ -217,12 +212,11 @@ let
 
   bindLine = b: bindWith (bindTarget b) b;
 
-  globalLine = b: if b.appsOnly then "wm.kill_ring.in_apps_only(${bindLine b})" else bindLine b;
-
-  submapTo = name: "hl.dsp.submap(${luaStr name})";
+  submapTo = name: if name == "reset" then "wm.apps.enter" else "hl.dsp.submap(${luaStr name})";
 
   oneShotTo =
-    exit: b: bindWith "function() hl.dispatch(${submapTo exit}); wm.run(${bindTarget b}) end" b;
+    exit: b:
+    bindWith "function() ${if exit == "insert" then "wm.apps.insert()" else "wm.run(${submapTo exit})"}; wm.run(${bindTarget b}) end" b;
 
   named = attrs: lib.mapAttrsToList (name: b: b // { inherit name; }) attrs;
 
@@ -266,12 +260,12 @@ let
       hl.bind("catchall", ${submapTo exit})
   '';
 
-  normalLine = b: if b.insert then oneShotTo "reset" b else bindLine b;
+  normalLine = b: if b.insert then oneShotTo "insert" b else bindLine b;
 
   prefixLine =
     context: s: b:
-    if context == "normal" && b.insert then
-      oneShotTo "reset" b
+    if b.insert then
+      oneShotTo "insert" b
     else if s.sticky then
       bindLine b
     else
@@ -312,23 +306,23 @@ let
         end, { timeout = 2000, type = "oneshot" })
       else
         unanswered_press = nil
-        hl.dispatch(hl.dsp.submap("normal"))
+        wm.apps.leader()
       end
     end
 
-    local function in_apps(name)
-      return name == nil or name == "" or name == "default" or name == "reset"
+    local in_apps = wm.apps.in_app
+
+    function wm.apps.show_state()
+      local colour = not in_apps() and wm_scheme.onSurface or wm.apps.is_normal() and wm_scheme.tertiary or wm_scheme.primary
+      hl.config({ ["general.col.active_border"] = "rgb(" .. colour .. ")" })
     end
 
-    hl.on("keybinds.submap", function(name)
-      local colour = in_apps(name) and wm_scheme.primary or wm_scheme.onSurface
-      hl.config({ ["general.col.active_border"] = "rgb(" .. colour .. ")" })
-    end)
+    hl.on("keybinds.submap", wm.apps.show_state)
 
     local function insert_when_fullscreen()
       local window = hl.get_active_window()
       if window and window.fullscreen >= 2 and not in_apps(hl.get_current_submap()) then
-        hl.dispatch(hl.dsp.submap("reset"))
+        wm.apps.enter()
       end
     end
 
@@ -428,7 +422,7 @@ let
         p:
         "hl.bind(${luaStr (lib.last p)}, ${submapTo (keypadName p)}, { description = ${luaStr (lib.concatStringsSep " " p)} })"
       ) (keypadChildren path);
-      leafEntries = map (b: oneShotTo (if b.insert then "reset" else "normal") b) (keypadLeaves path);
+      leafEntries = map (b: oneShotTo (if b.insert then "insert" else "normal") b) (keypadLeaves path);
     in
     ''
       hl.define_submap(${luaStr (keypadName path)}, function()
@@ -438,7 +432,7 @@ let
     '';
 
   bindsLua = pkgs.writeText "binds.lua" ''
-    ${lib.concatStringsSep "\n" (map globalLine (named cfg.keys))}
+    ${lib.concatStringsSep "\n" (map bindLine (named cfg.keys))}
 
     ${lib.concatStringsSep "\n" (lib.mapAttrsToList (name: s: entryLine s name) chordSubmaps)}
 
@@ -446,12 +440,19 @@ let
     hl.bind(${luaStr leaderKey}, wm_leader, { description = "NORMAL state" })
     hl.bind("SUPER+escape", ${submapTo "normal"}, { description = "NORMAL state" })
 
+    local function wm_shared_binds()
+    ${lib.concatStringsSep "\n" (map (b: "  " + normalLine b) (named cfg.keys))}
+    ${lib.concatStringsSep "\n" (lib.mapAttrsToList (name: s: "  " + entryLine s name) chordSubmaps)}
+      hl.bind("SUPER+escape", ${submapTo "normal"}, { description = "NORMAL state" })
+    end
+
     ${lib.concatStringsSep "\n" (lib.mapAttrsToList (prefixBlock "global") chordSubmaps)}
     ${lib.concatStringsSep "\n" (lib.mapAttrsToList (prefixBlock "normal") cfg.submaps)}
     ${normalBlock}
     ${selectBlock}
     ${viewBlock}
     ${lib.concatMapStringsSep "\n" keypadBlock ([ [ ] ] ++ keypadPaths)}
+    ${cfg.appsLua}
   '';
 
   shortName =
@@ -550,6 +551,7 @@ let
         }
       ) keypadPaths
     )
+    // cfg.appsHelp.modes
     // {
       normal = {
         title = "NORMAL";
@@ -645,6 +647,7 @@ let
       desc = shortName name;
     }) cfg.keypad;
     inherit modes;
+    apps = cfg.appsHelp.sheets;
   };
 
   toElisp =
