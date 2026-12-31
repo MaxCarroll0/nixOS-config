@@ -58,14 +58,16 @@ let
       ${k "M-" "h"} = back (verb "word back") units.word;
       ${k "C-" "n"} = go (verb "line down") units.line;
       ${k "C-" "p"} = back (verb "line up") units.line;
-      ${k "M-" "n"} = go (verb "paragraph down") units.paragraph;
-      ${k "M-" "p"} = back (verb "paragraph up") units.paragraph;
+      ${k "M-" "n"} = lua (verb "next sentence") (edge "next_sentence" true);
+      ${k "M-" "p"} = lua (verb "previous sentence") (edge "next_sentence" false);
+      ${k "C-M-" "n"} = go (verb "next paragraph") units.paragraph;
+      ${k "C-M-" "p"} = back (verb "previous paragraph") units.paragraph;
       ${k "C-" "e"} = go (verb "line end") units.lineEdge;
       ${k "C-" "a"} = back (verb "line start") units.lineEdge;
-      ${k "M-" "e"} = lua (verb "paragraph end") (edge "paragraph" true);
-      ${k "M-" "a"} = lua (verb "paragraph start") (edge "paragraph" false);
-      ${k "C-M-" "e"} = lua (verb "end of the enclosing brackets") (edge "expression" true);
-      ${k "C-M-" "a"} = lua (verb "start of the enclosing brackets") (edge "expression" false);
+      ${k "M-" "e"} = lua (verb "sentence end") (edge "sentence" true);
+      ${k "M-" "a"} = lua (verb "sentence start") (edge "sentence" false);
+      ${k "C-M-" "e"} = lua (verb "paragraph end") (edge "paragraph" true);
+      ${k "C-M-" "a"} = lua (verb "paragraph start") (edge "paragraph" false);
     };
 
   counts =
@@ -108,9 +110,11 @@ let
     // yanks
     // grouped "edit" {
       "C-w" = lua "copy to line end" ''T.copy("line")'';
-      "M-w" = lua "copy to paragraph end" ''T.copy("paragraph")'';
+      "M-w" = lua "copy to sentence end" ''T.copy("sentence")'';
+      "C-M-w" = lua "copy to paragraph end" ''T.copy("paragraph")'';
       "C-k" = held (lua "kill to line end" ''T.kill("line")'');
-      "M-k" = held (lua "kill to paragraph end" ''T.kill("paragraph")'');
+      "M-k" = held (lua "kill to sentence end" ''T.kill("sentence")'');
+      "C-M-k" = held (lua "kill to paragraph end" ''T.kill("paragraph")'');
       "M-+" = lua "next kill joins the last" "T.append_next";
     };
 
@@ -123,8 +127,6 @@ let
       "C-d" = held (lua "delete character" ''T.motion({ "", "Delete" }, { "", "BackSpace" }, false)'');
       "M-d" = held (lua "kill word" ''T.kill("word")'');
       "M-DEL" = held (lua "kill word back" ''T.kill_back("word")'');
-      "C-M-k" = lua "kill to the end of the brackets" ''T.kill("expression")'';
-      "C-M-w" = lua "copy to the end of the brackets" ''T.copy("expression")'';
       "C-/" = held (key "undo" [ "C-z" ]);
       "M-/" = held (key "redo" [ "C-S-z" ]);
       "C-g" = lua "quit" "T.quit";
@@ -184,13 +186,13 @@ let
     // {
       "a" = lua "start of the selection or line" "T.selection_edge(true)";
       "e" = lua "end of the selection or line" "T.selection_edge(false)";
-      "m" = lua "select character" ''T.mark("char")'';
-      "M-m" = lua "select word" ''T.mark("word")'';
-      "C-M-m" = lua "select all" ''T.mark("text")'';
-      "x" = held (lua "select line, again for more" ''T.grow("line")'');
-      "X" = held (lua "select line, again for more" ''T.grow("line")'');
-      "M-x" = held (lua "select paragraph, again for more" ''T.grow("paragraph")'');
-      "C-M-x" = lua "select all" ''T.mark("text")'';
+      "m" = held (lua "select character, again for the next" ''T.mark("char")'');
+      "M" = held (lua "select character, again for the next" ''T.mark("char")'');
+      "M-m" = held (lua "select word, again for the next" ''T.mark("word")'');
+      "x" = held (lua "select line, again for more" "T.grow_line");
+      "X" = held (lua "select line, again for more" "T.grow_line");
+      "M-x" = held (lua "select sentence, again for more" ''T.grow("sentence")'');
+      "C-M-x" = lua "select paragraph, again for all" "T.outward";
       "u" = text."C-/";
       "g" = lua "drop the selection" "T.drop_selection";
       "D" = held (key "delete character back" [ "DEL" ]);
@@ -352,8 +354,8 @@ in
         // grouped "chat" {
           "C-x b" = key "switch conversation" [ "C-k" ];
           "C-x C-f" = key "switch conversation" [ "C-k" ];
-          "C-M-n" = held (key "next channel" [ "M-<down>" ]);
-          "C-M-p" = held (key "previous channel" [ "M-<up>" ]);
+          "M-g n" = key "next channel" [ "M-<down>" ];
+          "M-g p" = key "previous channel" [ "M-<up>" ];
           "C-M-l" = held (key "next server" [ "C-M-<down>" ]);
           "C-M-h" = held (key "previous server" [ "C-M-<up>" ]);
         }

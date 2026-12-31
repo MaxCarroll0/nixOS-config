@@ -15,6 +15,7 @@ local busy, queue = false, {}
 local searching = {}
 local selected = {}
 local selected_before_key
+local cursor_at_start = {}
 
 local function address()
     local window = hl.get_active_window()
@@ -103,7 +104,7 @@ function M.clipboard_noticed()
 end
 
 function M.selection_noticed()
-    selected[address()] = true
+    selected[address()] = selected[address()] or true
 end
 
 function M.clipboard_changed()
@@ -143,23 +144,25 @@ local function length(text)
     return utf8.len(text) or #text
 end
 
-local closers = { [")"] = "(", ["]"] = "[", ["}"] = "{" }
-local openers = { ["("] = ")", ["["] = "]", ["{"] = "}" }
-
-local function to_bracket(text, back)
-    local first, last, step = 1, #text, 1
-    if back then first, last, step = #text, 1, -1 end
-    local inward, outward = back and closers or openers, back and openers or closers
-    local depth = 0
-    for i = first, last, step do
-        local c = text:sub(i, i)
-        if inward[c] then depth = depth + 1
-        elseif outward[c] then
-            if depth == 0 then return length(back and text:sub(i + 1) or text:sub(1, i - 1)) end
-            depth = depth - 1
-        end
+local function to_sentence(text, back)
+    if back then
+        local body = text:match("^(.-)%s*$")
+        local start = 1
+        for finish in body:gmatch("[.?!]+[\"')%]]*%s+()") do start = finish end
+        for finish in body:gmatch("\n[ \t]*\n%s*()") do start = math.max(start, finish) end
+        return length(text:sub(start))
     end
-    return length(text)
+    local lead = #text:match("^%s*")
+    local _, stop = text:find("[.?!]+[\"')%]]*%f[%s\0]", lead + 1)
+    local gap = text:find("%s*\n[ \t]*\n", lead + 1) or #text:match("^(.-)%s*$") + 1
+    return length(text:sub(1, math.min(stop or #text, gap - 1)))
+end
+
+local function to_next_sentence(text, back)
+    if back then return to_sentence(text, true) end
+    local passed = to_sentence(text, false)
+    local rest = text:sub(utf8.offset(text, passed + 1) or #text + 1)
+    return passed + #rest:match("^%s*")
 end
 
 local function to_paragraph(text, back)
@@ -174,7 +177,7 @@ local function to_paragraph(text, back)
     return length(text:sub(1, stop - 1))
 end
 
-local measures = { paragraph = to_paragraph, expression = to_bracket }
+local measures = { sentence = to_sentence, next_sentence = to_next_sentence, paragraph = to_paragraph }
 
 local function measured(unit, mods)
     return function(n, back, ready)
@@ -219,14 +222,33 @@ local reaches = {
         end
     ),
     paragraph = measured("paragraph", "SHIFT"),
-    expression = measured("expression", "SHIFT"),
+    sentence = measured("sentence", "SHIFT"),
 }
 
+local function in_normal()
+    return (hl.get_current_submap() or ""):sub(1, 4) == "app:"
+end
+
+local backward_keys = { Left = true, Up = true, Home = true, Prior = true }
+
+local function selecting(select, backwards)
+    local keeps = select or selected[address()] == "sticks" and in_normal()
+    cursor_at_start[address()] = keeps and backwards or nil
+    selected[address()] = keeps and "sticks" or nil
+    return keeps
+end
+
 function M.edge(unit, forward, select)
-    local go = measured(unit, select and "SHIFT" or "")
     return function(n, back)
-        selected[address()] = select or nil
-        in_turn(function(done) go(n, forward == back, done) end)
+        local towards = forward ~= back
+        local keeps = selecting(select, not towards)
+        local command = keeps and unit .. (towards and " on" or " back")
+        if command then
+            if followed(command) then n = n + previous.count end
+            remember(command)
+            current.count = n
+        end
+        in_turn(function(done) measured(unit, keeps and "SHIFT" or "")(n, not towards, done) end)
     end
 end
 
@@ -307,9 +329,9 @@ end
 function M.motion(forward, backward, select)
     return function(n, back)
         local key = back and backward or forward
-        selected[address()] = select or nil
+        local keeps = selecting(select, backward_keys[key[2]])
         in_turn(function(done)
-            press(select and with_shift(key[1]) or key[1], key[2], n)
+            press(keeps and with_shift(key[1]) or key[1], key[2], n)
             done()
         end)
     end
@@ -322,41 +344,70 @@ function M.scroll(direction)
 end
 
 local marks = {
-    char = function() press("SHIFT", "Right") end,
-    word = function()
-        press("CTRL", "Right")
+    char = function(n)
+        if n > 0 then press("", "Right", n) end
+        press("SHIFT", "Right")
+    end,
+    word = function(n)
+        press("CTRL", "Right", n + 1)
         press("CTRL SHIFT", "Left")
     end,
-    text = function() press("CTRL", "a") end,
 }
 
 function M.mark(unit)
-    return function()
+    return function(n)
+        local command = "mark " .. unit
+        marks[unit](followed(command) and n or n - 1)
+        cursor_at_start[address()] = unit == "word" or nil
         selected[address()] = true
-        marks[unit]()
+        remember(command)
     end
 end
 
-local growth = {
-    line = { { "", "Home" }, { "SHIFT", "End" }, { "SHIFT", "Down" } },
-    paragraph = { { "CTRL", "Up" }, { "CTRL SHIFT", "Down" }, { "CTRL SHIFT", "Down" } },
-}
+function M.grow_line(n)
+    cursor_at_start[address()] = nil
+    local again = followed("grow line")
+    if not again then
+        press("", "Home")
+        press("SHIFT", "End")
+    end
+    local more = again and n or n - 1
+    if more > 0 then
+        press("SHIFT", "Down", more)
+        press("SHIFT", "End")
+    end
+    selected[address()] = true
+    remember("grow line")
+end
 
 function M.grow(unit)
+    local move, extend = measured(unit, ""), measured(unit, "SHIFT")
+    local command = "grow " .. unit
     return function(n)
-        local start, finish, further = table.unpack(growth[unit])
-        local more = followed(unit) and n or n - 1
-        if not followed(unit) then
-            press(start[1], start[2])
-            press(finish[1], finish[2])
-        end
-        if more > 0 then
-            press(further[1], further[2], more)
-            press(finish[1], unit == "line" and finish[2] or "Shift_L")
-        end
+        local again = followed(command)
+        local total = again and previous.count + n or n
+        cursor_at_start[address()] = nil
         selected[address()] = true
-        remember(unit)
+        remember(command)
+        current.count = total
+        in_turn(function(done)
+            if again then return extend(total, false, done) end
+            move(1, false, function()
+                move(1, true, function() extend(total, false, done) end)
+            end)
+        end)
     end
+end
+
+function M.outward(n)
+    if followed("grow paragraph") then
+        selected[address()] = true
+        return in_turn(function(done)
+            press("CTRL", "a")
+            done()
+        end)
+    end
+    M.grow("paragraph")(n)
 end
 
 function M.selection_edge(at_start)
@@ -379,7 +430,7 @@ function M.drop_selection_to(at_start)
     end
 end
 
-function M.drop_selection() M.drop_selection_to(false)() end
+function M.drop_selection() M.drop_selection_to(cursor_at_start[address()])() end
 
 function M.change()
     selected[address()] = nil
@@ -453,6 +504,7 @@ end
 function M.forget(closed)
     searching[closed] = nil
     selected[closed] = nil
+    cursor_at_start[closed] = nil
 end
 
 return M

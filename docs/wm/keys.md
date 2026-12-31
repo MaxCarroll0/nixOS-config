@@ -110,20 +110,22 @@ Chromium does nothing and `C-x t 2` opens the tab. More dead keys go in `dead`.
 | Layer | What it adds |
 |---|---|
 | `chromium` | text, tabs on `C-x t` and `C-M-h/l`, windows on `C-x 5`, `M-g h/l` history |
-| `discord` | text, conversations on `C-x b`, servers and channels on `C-M-` |
+| `discord` | text, conversations on `C-x b`, servers on `C-M-h/l`, channels on `M-g n/p` |
 | `okular`, `dolphin` | reading, `C-s`, files with `C-k` `C-w` `C-y` |
 | `terminal` | `C-w` or `M-w` copy, `C-y` and `M-y` yank; `C-S-c` and `C-S-v` are dead, `C-c` reaches the program |
 | `emacs`, `games` | nothing, they keep every key |
 
-Text layers move with `C-h/l/n/p`, `M-h/l/n/p`, `C-a/e`, `M-a/e`, `C-M-a/e`; with Shift they select.
-In `M` the bare letters do the small commands, with meow's `x`, `m`, `c`, `r`, `g`, `o`, `O`, `j` and
-`SPC` for the rest.
+Text layers move with `h l` by character and `M-` word, and with `n p a e` by line, `M-` sentence and
+`C-M-` paragraph, as Emacs does in prose; with Shift they select. In `M` the bare letters do the small
+commands. A capital movement starts a selection that sticks: lowercase then extends it and `g` drops it.
+`m` and `M-m` select a character or word, again for the next one; `x`, `M-x` and `C-M-x` select the line,
+sentence or paragraph, again for more. `c`, `r`, `o`, `O`, `j`, `s`, `S` and `SPC` are meow's.
 
 ### Kill ring
 
 | Small | Large | Semantic | Action |
 |---|---|---|---|
-| `C-k` | `M-k` | `C-M-k` | kill the selection, or to the end of the line, paragraph or brackets |
+| `C-k` | `M-k` | `C-M-k` | kill the selection, or to the end of the line, sentence or paragraph |
 | `C-w` | `M-w` | `C-M-w` | copy the same |
 | `C-y` | `M-y` | | yank the latest kill, then older ones |
 | | `M-d` `M-DEL` | | kill a word forwards, backwards |
@@ -137,7 +139,7 @@ ring, Emacs's own. The service puts text copied in other apps on it, except text
 marks as sensitive. Only `M-y` needs Emacs. It replaces the yank with the app's own undo, and only
 straight after a yank.
 
-Reaching the end of a paragraph or of brackets needs the text itself, so the layer copies it through
+Finding the end of a sentence or paragraph needs the text itself, so the layer copies it through
 the clipboard and restores what was there. `wm-selection.service` tells it when text is selected.
 
 ## 4. Discoverability

@@ -4106,10 +4106,16 @@ Hyprland shows =M= while the focused window is in NORMAL, Emacs included, so Ema
 (defvar wm--reported-normal 'unknown
   "Whether Hyprland was last told that Emacs is in NORMAL.")
 
+(defun wm--focused-window ()
+  "The selected window of the frame with the focus, else of the selected frame."
+  (frame-selected-window
+   (seq-find (lambda (frame) (eq (frame-focus-state frame) t)) (frame-list))))
+
 (defun wm-report-state (&optional again)
   "Tell Hyprland whether the selected window is in meow NORMAL.
 Without AGAIN, only when that changed."
-  (let ((state (and (bound-and-true-p meow-mode) (meow--current-state))))
+  (let ((state (with-current-buffer (window-buffer (wm--focused-window))
+                 (and (bound-and-true-p meow-mode) (meow--current-state)))))
     (unless (eq state 'keypad)
       (let ((normal (and (memq state '(normal beacon)) t)))
         (when (or again (not (eq normal wm--reported-normal)))
@@ -4137,9 +4143,7 @@ Without AGAIN, only when that changed."
   "Run COMMAND in the window with the focus, without keeping the caller waiting."
   (run-at-time 0 nil
                (lambda ()
-                 (when-let* ((frame (seq-find (lambda (f) (eq (frame-focus-state f) t)) (frame-list))))
-                   (select-frame frame))
-                 (with-current-buffer (window-buffer)
+                 (with-selected-window (wm--focused-window)
                    (funcall command))))
   t)
 
