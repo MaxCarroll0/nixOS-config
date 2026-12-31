@@ -67,7 +67,7 @@ Backups and auto-saves go under the XDG state dir, where the disk ledger ages ea
 #+end_src
 
 ** Session
-Desktop state restores buffers and frames in the systemd-managed Emacs daemon.
+Desktop state restores buffers and frames in the systemd-managed Emacs daemon. An Emacs started on its own neither loads nor saves it.
 
 The daemon always runs: systemd starts it again however it ended, quitting included. Only =systemctl --user stop emacs.service= keeps it stopped.
 
@@ -87,7 +87,7 @@ For a hard hang, run =systemctl --user kill --kill-whom=all --signal=KILL emacs.
   (desktop-load-locked-desktop 'check-pid)
   :init
   (make-directory (locate-user-emacs-file "desktop/") t)
-  (desktop-save-mode 1))
+  (desktop-save-mode (if (daemonp) 1 -1)))
 
 (defun my/restart-emacs-from-profile ()
   "Save buffers and quit, after which systemd starts the daemon again."
