@@ -109,6 +109,7 @@ let
     hl.window_rule({ match = { class = "^(liana-chat)$" }, float = true, center = true, no_shadow = true, size = "(monitor_w*0.55) (monitor_h*0.75)" })
     hl.layer_rule({ match = { namespace = "caelestia-veil" }, no_anim = true })
     hl.window_rule({ match = { class = "kitty" }, focus_on_activate = false })
+    hl.window_rule({ match = { class = "fdm" }, focus_on_activate = false })
     hl.window_rule({ match = { class = ".*" }, suppress_event = "maximize" })
 
     package.path = hypr .. "/?.lua;" .. hypr .. "/?/init.lua;" .. package.path
