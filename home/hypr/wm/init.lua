@@ -6,6 +6,7 @@ local keep = require("wm.keep")
 local float = require("wm.float")
 local drag = require("wm.drag")
 local interview = require("wm.interview")
+local reopen = require("wm.reopen")
 
 local wm = {
     backend = require("wm.scrolling"),
@@ -939,7 +940,7 @@ function wm.mark_pop() step_mark(wm.marks.back, wm.marks.forward, "wm-mark-pop")
 function wm.mark_unpop() step_mark(wm.marks.forward, wm.marks.back, "wm-mark-unpop") end
 
 hl.on("window.open", function(window)
-    undo.claim(window, wm.backend)
+    if not reopen.claim(window, wm.backend) then undo.claim(window, wm.backend) end
 end)
 
 hl.on("window.minimize", function(window, minimized)
@@ -958,6 +959,8 @@ end, { timeout = 500, type = "repeat" })
 function wm.interview_enter() interview.enter() end
 
 function wm.interview_leave() interview.leave() end
+
+function wm.reopen_save() reopen.save() end
 
 function wm.interview_finish() interview.finish(wm.backend) end
 

@@ -73,6 +73,10 @@ The daemon always runs: systemd starts it again however it ended, quitting inclu
 
 There is only ever one Emacs. =emacs=, =$EDITOR= and the launcher open a frame on the daemon, =emacs -nw= a terminal frame. Any other option, such as =--batch= or =-Q=, runs a separate process.
 
+After a deploy the daemon restarts by itself into the new version, once it has been idle for five minutes, no file is unsaved and nothing runs in an eshell. However it quit, its frames come back with their windows, in the same workspaces and columns.
+
+=C-x C-c= closes a frame and ends what runs in its windows, asking about unsaved files and running programs first. =C-x 5 0= closes only the frame.
+
 Restart with =systemctl --user restart emacs.service= or =M-x my/restart-emacs-from-profile=; inspect it with =systemctl --user status emacs.service= and =journalctl --user -u emacs.service -f=.
 
 For a hard hang, run =systemctl --user kill --kill-whom=all --signal=KILL emacs.service= followed by =systemctl --user start emacs.service=.
@@ -94,6 +98,206 @@ For a hard hang, run =systemctl --user kill --kill-whom=all --signal=KILL emacs.
   (interactive)
   (save-some-buffers t)
   (kill-emacs))
+
+(defconst my/emacs-unit (expand-file-name "~/.config/systemd/user/emacs.service")
+  "The systemd unit that starts the daemon.")
+
+(defconst my/emacs-unit-running (file-truename my/emacs-unit)
+  "The version of the unit that started this Emacs.")
+
+(defvar my/emacs-update-announced nil
+  "The version of the unit already announced.")
+
+(defvar my/emacs-frames-file
+  (expand-file-name "emacs/frames.eld" (or (getenv "XDG_STATE_HOME") "~/.local/state"))
+  "Where the frames of an Emacs that quits wait for the next one.")
+
+(defun my/emacs-frames ()
+  "The frames on the screen."
+  (seq-filter (lambda (frame) (and (display-graphic-p frame) (not (frame-parent frame))))
+              (frame-list)))
+
+(defun my/emacs-frame-addresses ()
+  "Alist of the frames on the screen and their Hyprland addresses."
+  (let ((windows (seq-filter
+                  (lambda (window) (= (alist-get 'pid window) (emacs-pid)))
+                  (ignore-errors
+                    (json-parse-string
+                     (with-output-to-string
+                       (call-process "hyprctl" nil standard-output nil "clients" "-j"))
+                     :object-type 'alist :array-type 'list))))
+        (known (delq nil (mapcar (lambda (frame) (frame-parameter frame 'wm-address))
+                                 (my/emacs-frames)))))
+    (delq nil
+          (mapcar
+           (lambda (frame)
+             (when-let* ((address
+                          (or (frame-parameter frame 'wm-address)
+                              (when-let* ((window
+                                           (seq-find
+                                            (lambda (window)
+                                              (and (equal (alist-get 'title window)
+                                                          (frame-parameter frame 'name))
+                                                   (not (member (alist-get 'address window) known))))
+                                            windows)))
+                                (push (alist-get 'address window) known)
+                                (alist-get 'address window)))))
+               (cons frame address)))
+           (my/emacs-frames)))))
+
+(defun my/emacs-save-frames ()
+  "Write down the frames on the screen, their windows and their eshells for the next Emacs."
+  (when-let* (((getenv "HYPRLAND_INSTANCE_SIGNATURE"))
+              (addresses (ignore-errors (my/emacs-frame-addresses))))
+    (call-process "hyprctl" nil nil nil "eval" "wm.reopen_save()")
+    (let ((print-length nil) (print-level nil))
+      (with-temp-file my/emacs-frames-file
+        (prin1
+         (list :session (getenv "HYPRLAND_INSTANCE_SIGNATURE")
+               :time (float-time)
+               :eshells (delq nil
+                              (mapcar (lambda (buffer)
+                                        (with-current-buffer buffer
+                                          (when (derived-mode-p 'eshell-mode)
+                                            (cons (buffer-name) default-directory))))
+                                      (buffer-list)))
+               :frames (mapcar (lambda (entry)
+                                 (cons (cdr entry)
+                                       (window-state-get (frame-root-window (car entry)) t)))
+                               addresses))
+         (current-buffer))))))
+
+(defun my/emacs-reopen-frame (address state)
+  "Open a frame with the windows of STATE in the place of the one Hyprland knew by ADDRESS."
+  (let ((frame (make-frame `((window-system . pgtk)
+                             (display . ,(getenv "WAYLAND_DISPLAY"))
+                             (client . nowait)
+                             (no-focus-on-map . t)
+                             (name . ,(concat "wm-reopen:" address))))))
+    (window-state-put state (frame-root-window frame) 'safe)
+    (run-with-timer 1 nil (lambda ()
+                            (when (frame-live-p frame)
+                              (set-frame-parameter
+                               frame 'wm-address
+                               (alist-get frame (ignore-errors (my/emacs-frame-addresses))))
+                              (set-frame-parameter frame 'name nil))))))
+
+(defun my/emacs-reopen-frames ()
+  "Open the frames of the Emacs that quit a moment ago."
+  (when (file-exists-p my/emacs-frames-file)
+    (let ((saved (with-temp-buffer
+                   (insert-file-contents my/emacs-frames-file)
+                   (ignore-errors (read (current-buffer))))))
+      (delete-file my/emacs-frames-file)
+      (when (and (equal (plist-get saved :session) (getenv "HYPRLAND_INSTANCE_SIGNATURE"))
+                 (< (- (float-time) (plist-get saved :time)) 120))
+        (save-window-excursion
+          (pcase-dolist (`(,name . ,directory) (plist-get saved :eshells))
+            (when (and (not (get-buffer name)) (file-directory-p directory))
+              (let ((default-directory directory)
+                    (eshell-buffer-name name))
+                (eshell)))))
+        (pcase-dolist (`(,address . ,state) (plist-get saved :frames))
+          (with-demoted-errors "Reopening a frame: %S"
+            (my/emacs-reopen-frame address state)))))))
+
+(defun my/emacs-save-desktop ()
+  "Save the buffers, which desktop does only when Emacs quits by a command."
+  (when (and desktop-save-mode desktop-dirname
+             (memq (desktop-owner) (list nil (emacs-pid))))
+    (with-demoted-errors "Saving the desktop: %S"
+      (desktop-save desktop-dirname))))
+
+(when (daemonp)
+  (add-hook 'kill-emacs-hook #'my/emacs-save-desktop)
+  (add-hook 'kill-emacs-hook #'my/emacs-save-frames)
+  (add-hook 'emacs-startup-hook (lambda () (run-with-timer 0.5 nil #'my/emacs-reopen-frames))))
+
+(defconst my/emacs-idle-seconds 300
+  "How long Emacs is left alone before it restarts with frames open.")
+
+(defun my/emacs-busy-p ()
+  "Whether a restart now would lose something: work in a frame, an edit or a running program."
+  (or (and (my/emacs-frames)
+           (< (float-time (or (current-idle-time) 0)) my/emacs-idle-seconds))
+      (seq-some (lambda (frame) (eq (framep frame) t))
+                (seq-remove (lambda (frame)
+                              (equal (terminal-name (frame-terminal frame)) "initial_terminal"))
+                            (frame-list)))
+      (active-minibuffer-window)
+      (seq-some (lambda (buffer) (buffer-local-value 'server-buffer-clients buffer))
+                (buffer-list))
+      (seq-some (lambda (buffer) (and (buffer-file-name buffer) (buffer-modified-p buffer)))
+                (buffer-list))
+      (seq-some (lambda (buffer)
+                  (or (buffer-local-value 'eat-terminal buffer)
+                      (buffer-local-value 'eshell-process-list buffer)))
+                (seq-filter (lambda (buffer)
+                              (with-current-buffer buffer (derived-mode-p 'eshell-mode 'eat-mode)))
+                            (buffer-list)))
+      (seq-some (lambda (process)
+                  (and (process-query-on-exit-flag process)
+                       (memq (process-status process) '(run stop))))
+                (process-list))))
+
+(defun my/restart-emacs-when-updated ()
+  "Quit once a newer Emacs is deployed and nothing is lost by it."
+  (let ((deployed (file-truename my/emacs-unit)))
+    (unless (or (equal deployed my/emacs-unit-running)
+                (not (file-exists-p deployed)))
+      (if (not (my/emacs-busy-p))
+          (kill-emacs)
+        (unless (equal deployed my/emacs-update-announced)
+          (setq my/emacs-update-announced deployed)
+          (require 'notifications)
+          (ignore-errors
+            (notifications-notify
+             :app-name "Emacs" :title "New Emacs deployed"
+             :body "It starts after five idle minutes, once no file is unsaved and nothing runs in an eshell, or now with SUPER+CTRL+ALT+R.")))))))
+
+(when (and (daemonp) (file-exists-p my/emacs-unit))
+  (run-with-timer 60 60 #'my/restart-emacs-when-updated))
+
+(defun my/frame-own-buffers (frame)
+  "Buffers in the windows of FRAME that no other frame shows."
+  (seq-remove (lambda (buffer)
+                (seq-some (lambda (window)
+                            (not (memq (window-frame window) (list frame terminal-frame))))
+                          (get-buffer-window-list buffer 'nomini t)))
+              (seq-uniq (mapcar #'window-buffer (window-list frame 'nomini)))))
+
+(defun my/buffer-processes (buffer)
+  "Processes running in BUFFER."
+  (seq-filter (lambda (process)
+                (and (eq (process-buffer process) buffer) (process-live-p process)))
+              (process-list)))
+
+(defun my/quit-frame ()
+  "Save the files and end the programs shown in this frame, asking first, then close it.
+A frame opened by a program that waits for its file is finished as usual."
+  (interactive)
+  (let* ((frame (selected-frame))
+         (buffers (my/frame-own-buffers frame))
+         (running (seq-filter #'my/buffer-processes buffers)))
+    (cond
+     ((or (not (daemonp))
+          (seq-some (lambda (buffer) (buffer-local-value 'server-buffer-clients buffer)) buffers))
+      (save-buffers-kill-terminal))
+     ((progn
+        (save-some-buffers nil (lambda () (memq (current-buffer) buffers)))
+        (or (null running)
+            (y-or-n-p (format "End what runs in %s? "
+                              (mapconcat #'buffer-name running ", ")))))
+      (dolist (buffer buffers)
+        (when (or (memq buffer running)
+                  (with-current-buffer buffer (derived-mode-p 'eshell-mode 'eat-mode)))
+          (dolist (process (my/buffer-processes buffer))
+            (set-process-query-on-exit-flag process nil))
+          (kill-buffer buffer)))
+      (when (frame-live-p frame)
+        (delete-frame frame t))))))
+
+(keymap-global-set "C-x C-c" #'my/quit-frame)
 
 (defun my/reload-emacs-config ()
   "Tangle and load the complete working-tree Emacs configuration."
@@ -2962,7 +3166,8 @@ Claude Code sends pointer shapes only to terminals it knows by name."
                   (bottom (save-excursion
                             (and (re-search-forward "^ *──────" nil t)
                                  (line-beginning-position 0)))))
-        (list top bottom 2))))
+        (when (progn (goto-char top) (looking-at-p "[❯>!#&][ \u00a0]"))
+          (list top bottom 2)))))
 
   (defun my/eat-shell-prompt (cursor)
     "Return the line start of the shell prompt before CURSOR, twice, and its text column."
@@ -3023,8 +3228,9 @@ Claude Code sends pointer shapes only to terminals it knows by name."
   (defun my/eat-cursor-to-point ()
     "Join point and the program's cursor, at point when the prompt allows it."
     (when eat-terminal
-      (my/eat-send-cursor-to-point)
-      (goto-char (eat-term-display-cursor eat-terminal))))
+      (with-demoted-errors "Moving the program's cursor: %S"
+        (my/eat-send-cursor-to-point)
+        (goto-char (eat-term-display-cursor eat-terminal)))))
 
   (defun my/eat-capf ()
     "Complete from the words around the terminal's screen."
@@ -3262,6 +3468,18 @@ Call SCROLL if the program takes no mouse."
   (add-hook 'window-size-change-functions
             (lambda (frame)
               (walk-windows #'my/eat-redraw-on-resize nil frame)))
+
+  (defconst my/eat-output-piece 1024
+    "Characters of terminal output drawn at a time; looking into a longer string is slower.")
+
+  (defun my/eat-output-in-pieces (process terminal output)
+    "Have PROCESS draw OUTPUT on TERMINAL piece by piece."
+    (let ((from 0) (end (length output)))
+      (while (< from end)
+        (let ((to (min end (+ from my/eat-output-piece))))
+          (funcall process terminal (substring output from to))
+          (setq from to)))))
+  (advice-add 'eat-term-process-output :around #'my/eat-output-in-pieces)
 
   (defconst my/eat-latency-focused '(0.008 . 0.033))
   (defconst my/eat-latency-background '(0.15 . 0.5))
