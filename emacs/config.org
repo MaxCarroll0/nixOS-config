@@ -2625,6 +2625,52 @@ already selected.
   (interactive)
   (call-interactively #'project-eshell))
 
+(defun wm--process-directory (pid)
+  "Return the directory of the shell run by the terminal PID, or of PID."
+  (let* ((children (ignore-errors
+                     (with-temp-buffer
+                       (insert-file-contents (format "/proc/%d/task/%d/children" pid pid))
+                       (split-string (buffer-string)))))
+         (shell (or (car children) pid)))
+    (file-symlink-p (format "/proc/%s/cwd" shell))))
+
+(defun wm--focused-directory ()
+  "Return the working directory of the window Hyprland has focused."
+  (let* ((window (ignore-errors
+                   (json-parse-string
+                    (with-output-to-string
+                      (call-process "hyprctl" nil standard-output nil
+                                    "activewindow" "-j"))
+                    :object-type 'alist)))
+         (pid (alist-get 'pid window))
+         (directory
+          (cond ((null pid) nil)
+                ((= pid (emacs-pid))
+                 (buffer-local-value
+                  'default-directory
+                  (window-buffer (frame-selected-window (selected-frame)))))
+                ((wm--process-directory pid)))))
+    (file-name-as-directory
+     (if (and directory (file-accessible-directory-p directory)) directory "~"))))
+
+(defun wm--open-eshell-here ()
+  "Open a new eshell in its own frame, in the focused window's directory."
+  (let ((directory (wm--focused-directory)))
+    (select-frame-set-input-focus
+     (make-frame `((window-system . pgtk)
+                   (display . ,(getenv "WAYLAND_DISPLAY"))
+                   (client . nowait))))
+    (let ((default-directory directory)
+          (display-buffer-overriding-action '(display-buffer-same-window)))
+      (eshell t))
+    (delete-other-windows)
+    (meow-insert)))
+
+(defun wm-eshell-here ()
+  "Open eshell for the window manager, without keeping its key press waiting."
+  (run-at-time 0 nil #'wm--open-eshell-here)
+  t)
+
 (defun wm-project-dired ()
   "Open dired in the current project root."
   (interactive)
