@@ -668,6 +668,7 @@ through =wm-light-windows= while the window manager is in NORMAL.
 (defconst wm-popup-faces
   '((corfu-default "bg-alt" "fg") (corfu-current "sel-bg" "sel-fg")
     (corfu-border "border-inactive" nil) (vertico-current "sel-bg" nil)
+    (embark-selected "surface" "accent")
     (transient-heading nil "accent-alt") (transient-value nil "fg")
     (transient-key nil "accent") (transient-key-stay nil "accent") (transient-key-exit nil "accent")
     (transient-key-return nil "accent") (transient-key-recurse nil "accent")
@@ -684,7 +685,7 @@ through =wm-light-windows= while the window manager is in NORMAL.
         (when background (set-face-attribute face nil :background (wm-role background)))
         (when text (set-face-attribute face nil :foreground (wm-role text)))))))
 
-(dolist (library '(corfu vertico transient which-key))
+(dolist (library '(corfu vertico embark transient which-key))
   (with-eval-after-load library (wm-theme-popups)))
 
 (defconst wm-lit-strength 0.45
@@ -1039,8 +1040,8 @@ highest that fit, and shortens the buffer name last. A click opens what the segm
 diff, the list of errors. On the project or the directory it finds a file there, and a control click
 opens dired; hovering over the directory shows all of it. The tab, the mode and =C-h M= open a transient
 menu with everything, and the modes symbol, a right click, or =t= in that menu lists the minor modes
-that minions knows, to toggle: =M-SPC= marks several, and return toggles them. A right click on the symbol opens the menu of minions, and the name of a
-minor mode explains it. A mode with a lighter shows unless minions demotes it; prominent modes come
+that minions knows, to toggle: =M-SPC= marks several, and return toggles them. A right click on the
+symbol opens a menu of those that are on, and the name of a minor mode explains it. A mode with a lighter shows unless minions demotes it; prominent modes come
 first, and show even when they are on everywhere.
 
 #+begin_src emacs-lisp
@@ -1099,7 +1100,7 @@ first, and show even when they are on everywhere.
     (row wm-mode-line-branch wm-mode-line-changes)
     (wide wm-mode-line-mode)
     (stretch wm-mode-line-minor-modes)
-    (row wm-mode-line-misc wm-mode-line-words)
+    (row wm-mode-line-embark wm-mode-line-misc wm-mode-line-words)
     (row wm-mode-line-environment wm-mode-line-server wm-mode-line-flags wm-mode-line-diagnostics)
     (row wm-mode-line-line wm-mode-line-column wm-mode-line-extent))
   "Groups of segments from left to right, the buffer's tab coming after the first.
@@ -1497,8 +1498,7 @@ The menu that shows the facts, with an action beside each.
                      (add-hook 'minibuffer-exit-hook
                                (lambda () (setq marked (wm-mode-line-marked-lines))) nil t))
                  (completing-read
-                  (substitute-command-keys
-                   "Toggle minor mode (\\<vertico-map>\\[embark-select] marks several): ")
+                  "Toggle minor mode: "
                   (lambda (string predicate action)
                     (if (eq action 'metadata)
                         metadata
@@ -1514,8 +1514,8 @@ The menu that shows the facts, with an action beside each.
 *** Minor mode help
 
 One page for a minor mode: what it does, its keys, its manual, its settings with their values, and the
-introduction of its package. A click on its name in the mode line opens it, as do =Describe= in the menu of
-minions and =C-. h= on its line in the list of modes to toggle.
+introduction of its package. A click on its name in the mode line opens it, as do =?= in the menu of a
+right click on the modes symbol and =C-. h= on its line in the list of modes to toggle.
 
 #+begin_src emacs-lisp
 
@@ -1668,9 +1668,14 @@ minions and =C-. h= on its line in the list of modes to toggle.
   "Explain the minor mode on LINE of the list of minor modes."
   (wm-minor-mode-help (intern (car (last (split-string line))))))
 
+(defun wm-minor-mode-toggle-of-line (line)
+  "Toggle the minor mode on LINE of the list of minor modes."
+  (call-interactively (intern (car (last (split-string line))))))
+
 (defvar-keymap wm-minor-mode-line-map
   :doc "Actions on a line of the list of minor modes."
-  "h" #'wm-minor-mode-help-of-line)
+  "h" #'wm-minor-mode-help-of-line
+  "t" #'wm-minor-mode-toggle-of-line)
 
 (with-eval-after-load 'embark
   (add-to-list 'embark-keymap-alist '(wm-minor-mode wm-minor-mode-line-map embark-general-map)))
@@ -1680,6 +1685,75 @@ minions and =C-. h= on its line in the list of modes to toggle.
   (list 'menu-item (symbol-name mode) (lambda () (interactive) (wm-minor-mode-help mode))))
 
 (advice-add 'minions--help-item :override #'wm-minor-mode-help-item)
+
+(defvar wm-minor-mode-menu-keys nil
+  "Minor modes in the open menu, each with its key and whether it was on everywhere.")
+
+(defun wm-minor-mode-free-key (mode taken)
+  "A key for MODE that is not in TAKEN, from its name when possible."
+  (seq-find (lambda (key) (not (member key taken)))
+            (append (mapcar #'string (replace-regexp-in-string "[^a-z]" "" (symbol-name mode)))
+                    (mapcar #'string (upcase (replace-regexp-in-string "[^a-z]" "" (symbol-name mode))))
+                    (mapcar #'string "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"))))
+
+(defun wm-minor-mode-menu-assign (modes)
+  "MODES, each with a key and whether it is on everywhere."
+  (let ((taken (list "q" "/" "?" "=")))
+    (mapcar (lambda (mode)
+              (let ((key (wm-minor-mode-free-key mode taken)))
+                (push key taken)
+                (list mode key (and (memq mode global-minor-modes) t))))
+            modes)))
+
+(defun wm-minor-mode-menu-modes (global)
+  "Minor modes that are on here, or everywhere and with a lighter when GLOBAL."
+  (let ((lit (mapcar #'car (wm-mode-line-fact-minor-modes))))
+    (mapcar #'car
+            (seq-filter (lambda (mode)
+                          (and (wm-mode-line-minor-mode-on-p mode)
+                               (eq (and (nth 2 mode) t) global)
+                               (not (string-search "--" (symbol-name (car mode))))
+                               (or (not global) (memq (car mode) lit))))
+                        (minions--modes)))))
+
+(defun wm-minor-mode-menu-row (entry)
+  "Suffix that toggles the minor mode of ENTRY and shows whether it is on."
+  (pcase-let ((`(,mode ,key ,_) entry))
+    (list key
+          (lambda () (interactive) (call-interactively mode))
+          :transient t
+          :description
+          (lambda ()
+            (let ((on (or (memq mode local-minor-modes) (memq mode global-minor-modes)
+                          (and (boundp mode) (symbol-value mode)))))
+              (concat (propertize (if on "\uf00c " "  ") 'face 'transient-key)
+                      (propertize (string-remove-suffix "-mode" (symbol-name mode))
+                                  'face (if on 'transient-value 'transient-inactive-value))))))))
+
+(defun wm-minor-mode-menu-column (global part)
+  "Function that lists the PART, first or second half, of the modes that are on, or all when nil."
+  (lambda (_)
+    (let* ((modes (seq-filter (lambda (entry) (eq (nth 2 entry) global))
+                              wm-minor-mode-menu-keys))
+           (half (/ (1+ (length modes)) 2)))
+      (transient-parse-suffixes
+       'wm-minor-mode-menu
+       (mapcar #'wm-minor-mode-menu-row
+               (pcase part ('first (seq-take modes half)) ('second (seq-drop modes half)) (_ modes)))))))
+
+(transient-define-prefix wm-minor-mode-menu ()
+  "Minor modes that are on, to turn off and on again."
+  [["On here" :class transient-column :setup-children (lambda (c) (funcall (wm-minor-mode-menu-column nil 'first) c))]
+   ["" :class transient-column :setup-children (lambda (c) (funcall (wm-minor-mode-menu-column nil 'second) c))]
+   ["On everywhere" :class transient-column
+    :setup-children (lambda (c) (funcall (wm-minor-mode-menu-column t nil) c))]
+   ["More"
+    ("/" "all minor modes" wm-mode-line-toggle-minor-mode)
+    ("?" "explain one" wm-minor-mode-help)]]
+  (interactive)
+  (setq wm-minor-mode-menu-keys
+        (wm-minor-mode-menu-assign (append (wm-minor-mode-menu-modes nil) (wm-minor-mode-menu-modes t))))
+  (transient-setup 'wm-minor-mode-menu))
 
 #+end_src
 
@@ -1780,11 +1854,27 @@ What the bar itself shows.
                                                     (wm-mode-line-with-icon 'environment "env"))
                             t)))))
 
+(defun wm-mode-line-embark-act ()
+  "Choose what to do with everything marked with `embark-select'."
+  (interactive)
+  (when-let* ((window (active-minibuffer-window)))
+    (select-window window))
+  (setq this-command #'embark-act-all)
+  (call-interactively #'embark-act-all))
+
+(defun wm-mode-line-embark ()
+  "How many things are marked with `embark-select'; a click acts on them all."
+  (when-let* ((marked (and (fboundp 'embark--selection-indicator) (embark--selection-indicator))))
+    (wm-mode-line-segment
+     60 (wm-mode-line-button #'wm-mode-line-embark-act
+                             (downcase (string-trim (substring-no-properties marked)))))))
+
 (defun wm-mode-line-misc ()
   "Whatever else packages report, such as the running clock."
   (wm-mode-line-segment
    50 (wm-mode-line-render
-       (seq-remove (lambda (item) (eq (car-safe item) 'eglot--managed-mode))
+       (seq-remove (lambda (item) (or (eq (car-safe item) 'eglot--managed-mode)
+                                      (equal item '(:eval (embark--selection-indicator)))))
                    mode-line-misc-info))))
 
 (defun wm-mode-line-words ()
@@ -1969,9 +2059,9 @@ What the bar itself shows.
 
 (defvar wm-mode-line-modes-map
   (let ((map (wm-mode-line-mouse-map #'wm-mode-line-toggle-minor-mode)))
-    (define-key map [mode-line mouse-3] (wm-mode-line-on-click #'minions-minor-modes-menu))
+    (define-key map [mode-line mouse-3] (wm-mode-line-on-click #'wm-minor-mode-menu))
     map)
-  "Mouse bindings of the modes symbol: all modes to toggle, or the menu of minions.")
+  "Mouse bindings of the modes symbol: all modes to toggle, or the menu of those that are on.")
 
 (defun wm-mode-line-minor-mode-demoted-p (mode)
   "Whether minions keeps MODE out of sight, or the bar shows it already."
