@@ -643,6 +643,9 @@ through =wm-light-windows= while the window manager is in NORMAL.
 (dolist (library '(corfu vertico transient which-key))
   (with-eval-after-load library (wm-theme-popups)))
 
+(defconst wm-lit-strength 0.45
+  "Share of the surface colour in the background while the window manager is in NORMAL.")
+
 (defvar wm-lit nil
   "Whether the window manager is in NORMAL.")
 
@@ -661,7 +664,9 @@ through =wm-light-windows= while the window manager is in NORMAL.
 
 (defun wm-paint-fill ()
   "Fill every frame with the background for the window manager's mode."
-  (let ((fill (wm-role (if wm-lit "surface" "bg"))))
+  (let ((fill (if wm-lit
+                  (wm-blend (wm-role "surface") (wm-role "bg") wm-lit-strength)
+                (wm-role "bg"))))
     (dolist (face '(default fringe scroll-bar))
       (set-face-attribute face nil :background fill))
     (wm-colour-resting fill)
@@ -712,7 +717,8 @@ through =wm-light-windows= while the window manager is in NORMAL.
 
 The selected window of the focused frame is lit in NORMAL and quieter in INSERT, as the shell's bar
 and screen frame are. Its mode line takes the colour. The minibuffer has none, so the bar above stays
-lit with its tab closed, and the minibuffer fills with a tint of the same colour.
+lit with its tab closed, and the minibuffer fills with a tint of the same colour. Its prompt hangs from
+the bar as a ribbon, only while the minibuffer has the keyboard.
 Segments of the mode line keep no colour of their own, and errors in it are inverted, so all of it
 stays legible on both shades.
 
@@ -837,13 +843,20 @@ stays legible on both shades.
 (defface wm-tint '((t))
   "Background of the selected window when no mode line of its own is lit.")
 
+(defface wm-prompt '((t))
+  "Prompt of a minibuffer that has the keyboard, a ribbon hanging from the bar above it.")
+
+(defface wm-prompt-fill '((t))
+  "Fringe beside that prompt.")
+
 (defface wm-echo-resting '((t))
   "Background of an echo area with nothing to say, a line of pixels under the mode line.")
 
 (setq-default face-remapping-alist
               '((default (:filtered (:window wm-tinted t) wm-tint)
                          (:filtered (:window wm-resting t) wm-echo-resting) default)
-                (fringe (:filtered (:window wm-tinted t) wm-tint) fringe)))
+                (fringe (:filtered (:window wm-tinted t) wm-tint) fringe)
+                (minibuffer-prompt (:filtered (:window wm-tinted t) wm-prompt) minibuffer-prompt)))
 
 (defun wm-tint-window (window colour)
   "Fill WINDOW alone in its frame with a tint of COLOUR, or nothing when it is nil."
@@ -882,6 +895,37 @@ stays legible on both shades.
 (with-eval-after-load 'moody
   (advice-add 'moody-tab :around #'wm-close-tab))
 
+(define-fringe-bitmap 'wm-prompt-fill (make-vector 8 #xffff) nil 16 '(center t))
+
+(defvar wm-prompt-overlays nil
+  "Overlays that finish the ribbon of the prompt: its fringe and its slanted end.")
+
+(defun wm-prompt-edge (from to)
+  "Slanted end of a prompt between the colours FROM and TO, as tall as its line."
+  (let ((image (copy-sequence (moody-slant 'up to to from (frame-char-height)))))
+    (setf (image-property image :scale) nil
+          (image-property image :height) (frame-char-height))
+    (propertize "|" 'face 'default 'display image)))
+
+(defun wm-prompt-ribbon (window colour)
+  "Hang the prompt of WINDOW, if it has one, from the bar above it in COLOUR."
+  (when (window-minibuffer-p window)
+    (with-selected-window window
+      (let ((frame (window-frame window))
+            (start (point-min))
+            (end (minibuffer-prompt-end)))
+        (when (> end start)
+          (set-face-attribute 'wm-prompt frame :background colour :foreground (wm-ink colour))
+          (set-face-attribute 'wm-prompt-fill frame :foreground colour :background colour)
+          (let ((fill (make-overlay start (1+ start)))
+                (edge (make-overlay (1- end) end)))
+            (overlay-put fill 'priority 100)
+            (overlay-put fill 'before-string
+                         (propertize " " 'display '(left-fringe wm-prompt-fill wm-prompt-fill)))
+            (overlay-put edge 'after-string
+                         (wm-prompt-edge colour (face-background 'wm-tint frame t)))
+            (setq wm-prompt-overlays (list fill edge))))))))
+
 (defun wm-mark-refresh-frame (frame)
   "Colour the mode line of the selected window of FRAME, and tint one without."
   (let* ((window (frame-selected-window frame))
@@ -893,10 +937,13 @@ stays legible on both shades.
                         (if (frame-parameter frame 'liana)
                             (face-background 'mode-line-active frame t)
                           (face-background 'internal-border frame t)))
-    (wm-tint-window window (and (wm-mark-modeless-p window) colour))))
+    (wm-tint-window window (and (wm-mark-modeless-p window) colour))
+    (when colour (wm-prompt-ribbon window colour))))
 
 (defun wm-mark-refresh (&rest _)
   "Mark the selected window of every frame."
+  (mapc #'delete-overlay wm-prompt-overlays)
+  (setq wm-prompt-overlays nil)
   (when wm-theme-roles
     (dolist (frame (frame-list))
       (when (and (display-graphic-p frame) (not (frame-parent frame)))
