@@ -3229,6 +3229,39 @@ Call SCROLL if the program takes no mouse."
 #+end_src
 
 * AI
+** Eshell names
+
+A shell is named by its directory and the command running in it, as in =*eshell ~/notes: claude agents*=,
+and by its directory alone when idle. Shells with other names, such as those of =project-eshell=, keep them.
+
+#+begin_src emacs-lisp
+
+(defvar eshell-last-input-start)
+(defvar eshell-last-input-end)
+
+(defconst eshell-name-command-width 40
+  "Most characters of a command shown in a shell's name.")
+
+(defun eshell-name-buffer (&optional command)
+  "Name this shell by its directory and the COMMAND running in it."
+  (when (string-prefix-p "*eshell" (buffer-name))
+    (let* ((directory (directory-file-name (abbreviate-file-name default-directory)))
+           (words (string-join (split-string (or command "")) " "))
+           (label (truncate-string-to-width words eshell-name-command-width nil nil "…"))
+           (name (concat "*eshell " directory (unless (string-empty-p label) (concat ": " label)) "*")))
+      (rename-buffer (generate-new-buffer-name name (buffer-name))))))
+
+(defun eshell-name-running ()
+  "Name this shell by the command it was just given."
+  (eshell-name-buffer
+   (buffer-substring-no-properties eshell-last-input-start eshell-last-input-end)))
+
+(add-hook 'eshell-mode-hook #'eshell-name-buffer)
+(add-hook 'eshell-pre-command-hook #'eshell-name-running)
+(add-hook 'eshell-post-command-hook #'eshell-name-buffer)
+
+#+end_src
+
 ** Agent Shell
 Interact with ACP agents in native Emacs buffers using =M-x agent-shell=.
 Claude and Codex use their existing CLI logins. =M-x my/cswap= opens the account
