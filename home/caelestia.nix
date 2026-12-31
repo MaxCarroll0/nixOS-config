@@ -171,7 +171,7 @@ let
       mode=$1
       fill=$2
       if [ "$mode" = lit ]; then lit=t; else lit=nil; fi
-      timeout 1 emacsclient --eval "(when (fboundp 'wm-light-windows) (wm-light-windows $lit))" > /dev/null 2>&1 &
+      timeout 1 emacsclient --eval "(when (fboundp 'wm-light-windows) (wm-light-windows $lit \"$fill\"))" > /dev/null 2>&1 &
       for socket in "$XDG_RUNTIME_DIR"/kitty-*; do
         [ -S "$socket" ] || continue
         timeout 1 kitten @ --to "unix:$socket" set-colors --all --configured "background=$fill" > /dev/null 2>&1 &

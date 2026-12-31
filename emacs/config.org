@@ -647,7 +647,7 @@ through =wm-light-windows= while the window manager is in NORMAL.
   "Share of the surface colour in the background while the window manager is in NORMAL.")
 
 (defvar wm-lit nil
-  "Whether the window manager is in NORMAL.")
+  "The colour of windows while the window manager is in NORMAL, t if unknown, or nil.")
 
 (defconst wm-resting-strength 0.13
   "Share of the accent in the mode line of a window that is not selected.")
@@ -664,9 +664,9 @@ through =wm-light-windows= while the window manager is in NORMAL.
 
 (defun wm-fill ()
   "Background for the window manager's mode."
-  (if wm-lit
-      (wm-blend (wm-role "surface") (wm-role "bg") wm-lit-strength)
-    (wm-role "bg")))
+  (cond ((stringp wm-lit) wm-lit)
+        (wm-lit (wm-blend (wm-role "surface") (wm-role "bg") wm-lit-strength))
+        (t (wm-role "bg"))))
 
 (defun wm-paint-fill ()
   "Fill every frame with the background for the window manager's mode."
@@ -677,9 +677,9 @@ through =wm-light-windows= while the window manager is in NORMAL.
     (wm-mark-refresh)
     (force-mode-line-update t)))
 
-(defun wm-light-windows (lit)
-  "Show whether the window manager is in NORMAL, as LIT says."
-  (setq wm-lit lit)
+(defun wm-light-windows (lit &optional fill)
+  "Show whether the window manager is in NORMAL, as LIT says, in its colour FILL."
+  (setq wm-lit (and lit (or fill t)))
   (when wm-theme-roles
     (wm-paint-fill)
     t))
@@ -693,6 +693,7 @@ through =wm-light-windows= while the window manager is in NORMAL.
             (with-temp-buffer
               (insert-file-contents file)
               (json-parse-buffer :object-type 'alist :false-object nil)))
+      (when wm-lit (setq wm-lit t))
       (set-face-attribute 'default nil :foreground (wm-role "fg"))
       (set-face-attribute 'region nil
                           :background (wm-role "sel-bg") :foreground (wm-role "sel-fg"))
@@ -994,7 +995,9 @@ highest that fit, and shortens the buffer name last. A click opens what the segm
 diff, the list of errors. On the project or the directory it finds a file there, and a control click
 opens dired; hovering over the directory shows all of it. The tab, the mode and =C-h M= open a transient
 menu with everything, and the modes symbol, a right click, or =t= in that menu lists the minor modes
-that minions knows, to toggle. The name of a minor mode opens its help.
+that minions knows, to toggle. A right click on the symbol opens the menu of minions, and the name of a
+minor mode opens its help. A mode with a lighter shows unless minions demotes it; prominent modes come
+first, and show even when they are on everywhere.
 
 #+begin_src emacs-lisp
 
@@ -1004,17 +1007,12 @@ that minions knows, to toggle. The name of a minor mode opens its help.
   :demand t
   :custom
   (minions-prominent-modes
-   '(org-tidy-mode visible-mode org-transclusion-mode hs-minor-mode outline-minor-mode
+   '(eat-eshell-mode org-tidy-mode visible-mode org-transclusion-mode hs-minor-mode outline-minor-mode
      view-mode emacs-lock-mode smerge-mode edebug-mode next-error-follow-minor-mode
-     eat--char-mode eat--line-mode eat--eshell-char-mode
      org-capture-mode org-src-mode with-editor-mode org-noter-notes-mode org-noter-doc-mode
-     orgtbl-mode org-table-follow-field-mode org-list-checkbox-radio-mode
-     magit-blame-mode liana-scratch-mode
-     auto-fill-function abbrev-mode subword-mode superword-mode electric-quote-local-mode
-     auto-save-visited-mode auto-revert-tail-mode
-     follow-mode scroll-lock-mode text-scale-mode
-     yas-minor-mode flyspell-mode gptel-mode
-     ellama-request-mode ellama-compaction-mode ellama-audio-recording-mode)))
+     auto-save-visited-mode ellama-audio-recording-mode))
+  (minions-demoted-modes
+   '(all-global-modes eldoc-mode completion-preview-mode buffer-face-mode envrc-mode)))
 
 (defun wm-mode-line-height ()
   "Pixels of a mode line, even as moody needs."
@@ -1687,13 +1685,16 @@ What the bar itself shows.
 
 (pcase-dolist (`(,mode ,lighter)
                '((org-tidy-mode (:eval (if org-tidy-toggle-state " Tidy" "")))
-                 (eat--char-mode " RawKeys")
-                 (eat--line-mode " LineEdit")
-                 (eat--eshell-char-mode " RawKeys")
+                 (dired-hide-details-mode " Brief")
+                 (eglot-inlay-hints-mode " Hints")
                  (org-noter-notes-mode " Noter")
                  (org-noter-doc-mode " Noter")
                  (auto-save-visited-mode " AutoSave")))
   (setf (alist-get mode minor-mode-alist) (list lighter)))
+
+(with-eval-after-load 'apheleia
+  (setq apheleia-mode-lighter
+        '(:eval (if (and buffer-file-name (apheleia--get-formatters)) " Apheleia" ""))))
 
 (with-eval-after-load 'subword
   (setf (alist-get 'subword-mode minor-mode-alist) '(" Subword")
@@ -1730,15 +1731,30 @@ What the bar itself shows.
     map)
   "Mouse bindings of the name of a minor mode.")
 
+(defvar wm-mode-line-modes-map
+  (let ((map (wm-mode-line-mouse-map #'wm-mode-line-toggle-minor-mode)))
+    (define-key map [mode-line mouse-3] (wm-mode-line-on-click #'minions-minor-modes-menu))
+    map)
+  "Mouse bindings of the modes symbol: all modes to toggle, or the menu of minions.")
+
+(defun wm-mode-line-minor-mode-demoted-p (mode)
+  "Whether minions keeps MODE out of sight, or the bar shows it already."
+  (or (memq mode wm-mode-line-minor-modes-shown-elsewhere)
+      (and (not (memq mode minions-prominent-modes))
+           (or (memq mode minions-demoted-modes)
+               (and (memq 'all-global-modes minions-demoted-modes)
+                    (memq mode global-minor-modes))))))
+
 (defun wm-mode-line-minor-modes ()
-  "A segment for each prominent minor mode, the first to go when space is short."
-  (let* ((modes (seq-filter (lambda (mode) (memq (car mode) minions-prominent-modes))
-                            (wm-mode-line-fact-minor-modes)))
+  "The modes symbol, then each minor mode that is not demoted, prominent ones last to go."
+  (let* ((modes (seq-sort-by (lambda (mode) (if (memq (car mode) minions-prominent-modes) 0 1)) #'<
+                             (seq-remove (lambda (mode) (wm-mode-line-minor-mode-demoted-p (car mode)))
+                                         (wm-mode-line-fact-minor-modes))))
          (acronyms (wm-mode-line-acronyms (mapcar #'car modes)))
          (rank 10))
-    (when modes
-      (cons (wm-mode-line-segment 12 (wm-mode-line-button #'wm-mode-line-toggle-minor-mode
-                                                       (alist-get 'minor wm-mode-line-icons))
+    (cons (wm-mode-line-segment 45 (propertize (alist-get 'minor wm-mode-line-icons)
+                                              'mouse-face 'mode-line-highlight
+                                              'local-map wm-mode-line-modes-map)
                                   t)
             (mapcar (pcase-lambda (`(,mode . ,lighter))
                       (wm-mode-line-segment
@@ -1751,7 +1767,7 @@ What the bar itself shows.
                                    'mouse-face 'mode-line-highlight
                                    'local-map wm-mode-line-minor-mode-map)
                        t))
-                    modes)))))
+                    modes))))
 
 #+end_src
 
@@ -1824,10 +1840,6 @@ Fit to the width of the window.
         (cons 'tight (cdr (wm-mode-line-group spec))))
     group))
 
-(defun wm-mode-line-drop-lone-icon (group)
-  "GROUP, emptied when only the icon of the minor modes is left."
-  (if (and (memq (car group) '(stretch tight)) (null (cddr group))) (list (car group)) group))
-
 (defun wm-mode-line-arrange (room)
   "Groups that fit in ROOM columns, with acronyms only when the full names do not fit."
   (let* ((groups (mapcar #'wm-mode-line-group wm-mode-line-groups))
@@ -1835,7 +1847,7 @@ Fit to the width of the window.
     (unless (equal (mapcar #'length groups) (mapcar #'length fitted))
       (setq fitted (wm-mode-line-fit
                     (cl-mapcar #'wm-mode-line-shorten-group wm-mode-line-groups groups) room)))
-    (mapcar #'wm-mode-line-drop-lone-icon fitted)))
+    fitted))
 
 (defun wm-mode-line-text (group)
   "Text of the segments of GROUP, or nil when it has none."
