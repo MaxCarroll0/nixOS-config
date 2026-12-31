@@ -9,6 +9,9 @@ Singleton {
     id: root
 
     property string submap: ""
+    property string app: ""
+    property bool appNormal
+    property bool appSheet
     property var keymap: ({})
     property var selection: []
     property var aceLabels: []
@@ -19,6 +22,8 @@ Singleton {
     readonly property bool normal: submap === "normal" || submap.startsWith("normal:")
     readonly property bool select: submap === "select"
     readonly property bool view: submap === "view"
+    readonly property var appKeys: (keymap.apps ?? {})[app] ?? []
+    readonly property bool inAppNormal: appNormal && !normal && !select && !view
     readonly property var mode: (keymap.modes ?? {})[submap] ?? null
     readonly property bool prefixActive: mode !== null && submap !== "normal" && !view
 
@@ -45,6 +50,8 @@ Singleton {
             const state = JSON.parse(payload);
             selection = state.selection ?? [];
             aceLabels = state.ace ?? [];
+            app = state.app ?? "";
+            appNormal = state.app_normal ?? false;
         } catch (e) {}
     }
 
@@ -62,6 +69,8 @@ Singleton {
             return prefix + name.toUpperCase();
         return prefix + (shifted ? "S-" : "") + name;
     }
+
+    Component.onCompleted: Hyprland.dispatch("function() wm.publish() end")
 
     Connections {
         target: Hyprland

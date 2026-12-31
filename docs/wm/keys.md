@@ -2,226 +2,158 @@
 
 Why this exists: this desktop introduces two new keymaps at once (Hyprland's and an extended
 Emacs one) and they must not drift apart. This document is the spec that
-`modules/home/wm/keys.nix` encodes; the nix attrset generates the Hyprland `binds.conf`, the
-Emacs `keys.el`, and both which-key panels from one source, so the help can never disagree with
+`home/hyprland.nix` and `home/wm-app-layers.nix` encode; they generate the Hyprland `binds.lua`, the
+Emacs `wm-keys.el`, the hint panels and the reference sheets from one source, so the help can never disagree with
 the actual bindings.
 
-Keyboard context: gb layout. Under Hyprland, Caps Lock is `caps:none` and bound by keycode as the NORMAL leader.
+Keyboard context: gb layout. Under Hyprland, Caps Lock is `caps:none` and bound by keycode as the way into NORMAL.
 `SUPER` is the WM modifier throughout and is never used by Emacs, so no key is contested.
 
 ## 1. Structure
 
-The WM keymap behaves like meow with which-key. There are two ways to reach every command, and
-both are generated from the same attrset in `home/hyprland.nix`:
+Emacs keys come first everywhere: on the desktop and in every common app. An app's own shortcut for
+something Emacs has a key for stops working, so the Emacs one gets learnt.
 
-- **Chords, from anywhere:** flat `SUPER` chords for the hot path, plus `SUPER` + a letter for
-  each prefix map. These work in apps and in NORMAL alike.
-- **NORMAL state, like meow normal:** Caps Lock (or `s-ESC`) enters a sticky `normal` submap.
-  The bar always shows the mode (`I` or `N`), and NORMAL lights the shell frame and the background of Emacs and kitty, and thickens
-  window borders. Caps Lock on a focused Emacs goes to meow's NORMAL state,
-  and from there to the desktop's. Going fullscreen leaves NORMAL, and
-  Caps `F` toggles it back. Inside it, every plain
-  `SUPER`/`SUPER SHIFT` chord also works with `SUPER` dropped (`h`, `H`, `1`, `q` ...), the
-  prefix maps open on their bare letter (`w g m .`), and `SPC` opens the **keypad**: a leader
-  holding the other prefix maps, a few keypad-only bindings (`SPC SPC` launcher, `SPC /` reference)
-  and Emacs chords, where `w` and `m` mean `C-w` and `M-`.
-  `i` or `ESC` goes back to the apps; Caps Lock inside a prefix map returns to NORMAL. Unbound keys are swallowed, as in meow; mouse
-  input passes through, and `BKSP` steps out of a prefix map.
+The grid is the same in Emacs, in apps and on the desktop: `C-` is small, `M-` is large, `C-M-` is
+semantic. A capital letter is the related form of its command: movement becomes selecting in text and
+moving windows on the desktop. `C-x` holds global commands and `C-c` the user's own.
 
-Hyprland `submap`s are the prefix maps, the direct analogue of `C-x` in Emacs. A prefix map runs
-one command and exits, back to wherever it was entered from (the apps or NORMAL), unless it is
-`sticky` (NORMAL and SELECT). Global binds are inactive inside a submap, so the
-generator copies the global chords into `normal` and emits every prefix map twice: `NAME` for
-the chord route and `normal:NAME` for the NORMAL route.
+There are three states, and the bar shows which one is on:
 
-A binding marked `insert` hands the keyboard to an application (launcher, eshell, consult, ace,
-project prompts). From NORMAL it returns to the apps after running, the way meow commands drop
-into insert state; which-key marks these with ↩.
+| Mark | State | Enter | Leave |
+|---|---|---|---|
+| `I` | typing in the app | `i` | |
+| `M` | the app's own meow NORMAL | Caps Lock or `ESC` | `i` to type, Caps Lock to `N` |
+| `N` | the desktop's NORMAL | Caps Lock again, or `s-ESC` | `i` or `ESC`, back to the window's own state |
 
-## 2. Flat hot path
+Each window remembers whether it was in `I` or `M`. Emacs reports its own state
+(`wm-report-state`), so `M` covers it too. Terminals and games have no `M`: Caps Lock goes straight to
+`N` and `ESC` stays theirs. `M` colours the window border, and `N` lights the shell frame and the
+background of Emacs and kitty.
 
-| Key | Action | Owner |
-|---|---|---|
-| `SUPER h/j/k/l` | focus left/down/up/right, crossing the Emacs boundary | bridge |
-| `SUPER H/J/K/L` | move the focused window in that direction | Hyprland |
-| `SUPER 1-9` | workspace N **on this monitor** | Hyprland |
-| `SUPER SHIFT 1-9` | move window to workspace N | Hyprland |
-| `SUPER Tab` | last workspace | Hyprland |
-| `SUPER o` | ace: jump to any visible window or Emacs split, all monitors | Hyprland |
-| `SUPER SHIFT o` | ace: add or remove a labelled window from the selection | Hyprland |
-| `SUPER b` | switch buffer, window or Chromium tab (one `consult-buffer`) | Emacs |
-| `SUPER y` | kill-ring picker inside Emacs | Emacs |
-| `SUPER [` | pop the unified mark ring (back) | Hyprland |
-| `SUPER ]` | unpop the mark ring (forward) | Hyprland |
-| `SUPER Return` | eshell at the focused window's cwd (`/proc/PID/cwd`) | bridge |
-| `SUPER SHIFT Return` | ghostty at the focused window's cwd | bridge |
-| `SUPER SPC` | application launcher | Hyprland |
-| `SUPER q` | close focused window | Hyprland |
-| `SUPER f` | fill the screen, again to restore | Hyprland |
-| `SUPER SHIFT f` | toggle real fullscreen (`F` in NORMAL) | Hyprland |
+Every desktop command has two routes, generated from one attrset in `home/hyprland.nix`: a `SUPER`
+chord from anywhere, and the same key without `SUPER` in `N`. `SPC` in `N` opens the keypad, where `x`
+and `c` are `C-x` and `C-c`; those two chords work directly there too. Unbound keys are swallowed and
+mouse input passes through.
 
-`SUPER h/j/k/l` deliberately does **not** push the mark ring. See §6.
+A binding marked `insert` hands the
+keyboard to an app (launcher, eshell, project prompts) and returns to typing after running; the hint
+panel marks these with ↩.
+
+`C-1` to `C-9` give the next command a count and `C--` reverses it, in apps and in `N`. In `M` the bare
+digits and `-` do.
+
+## 2. The desktop
+
+Commands act on the **selection** when there is one and on the focused window otherwise. Selected
+windows get a dotted outline from the shell overlay. All keys also work with `SUPER` from the apps.
+
+| Small | Large (`M-`) | Semantic (`C-M-`) | Action |
+|---|---|---|---|
+| `h` `l` `n` `p` | `M-n` `M-p` | `C-M-h` `C-M-l` | focus a window; the next or previous workspace; a monitor |
+| `H` `L` `N` `P` | `M-N` `M-P` | `C-M-H` `C-M-L` | move the targets there |
+| `a` `e` | | | first and last window of the strip |
+| `v` `b` | `M-v` `M-b` | | scroll the view a little, or a screen |
+| `m` | `M-m` | `C-M-m` | select the window, its column, the workspace |
+| `f` | `M-f` | | jump to a labelled window or Emacs split, or select it |
+
+| Key | Action |
+|---|---|
+| `k` | cut: evict the targets and remember their shape |
+| `y` / `r` | paste below the focused window / replace it |
+| `d` / `q` | close / evict to the nearer strip edge |
+| `x` / `X` | select the row / the column |
+| `g`, `Tab`, `S-Tab` | drop the selection, toggle this window in it, SELECT state |
+| `u` or `C-/`, `M-/` | undo, reopening closed apps in their slot; redo |
+| `t` / `T` | rotate the targets clockwise / anticlockwise |
+| `z` | scroll the focused column to the left edge |
+| `F` | fullscreen |
+| `-` / `=`, `S--` / `S-=` | column width, row height; with `C-` in finer steps |
+| `1`-`9`, `` ` `` | workspace on this monitor, the last one; `S-1`-`S-9` send the window |
+| `[` / `]` | pop / unpop the mark ring |
+| `o`, `RET`, `S-RET` | launcher, eshell, terminal here |
+| `?` / `/` | keys of the focused app / of the desktop |
+
+`C-x` and `C-c`, or `SPC x` and `SPC c`:
+
+| Key | Action |
+|---|---|
+| `C-x 0`, `C-x k` | close the window |
+| `C-x 1` | fill the screen, again to restore |
+| `C-x o`, `C-x b` | other window; switch buffer, window or Chromium tab |
+| `C-x c`, `C-x u` | quit the app, undo |
+| `C-x +` `^` `{` `}` | balance, taller, narrower, wider |
+| `C-x w r/c/a/f` | fill the row or column, fit the column, float |
+| `C-x p p/e/d/g` | project: switch, eshell, dired, magit |
+| `C-c n/N/c` | Liana note, scratch note, chat |
+| `C-c e/b/d/i` | Emacs, browser, dashboard, sidebar |
+| `C-c v/V` | view the wallpaper, next wallpaper |
+| `C-c g r/f/o` | screenshot a region, a frozen region, the output |
+| `C-c s l/s/r/c/R/q/x` | lock, suspend, restart Emacs, restart the shell, reload Hyprland, log out, session menu |
+
+`SPC k`, `SPC w`, `SPC y` and `SPC m y` kill, copy, yank and pop in the focused app's text.
+
+A focused floating window takes the same keys: capitals move it, `-` and `=` resize it about its
+centre. In `N`, dragging with the left button moves a window and with the right resizes it; `SUPER`
+does the same from the apps. A tiled window dropped near the side of another becomes its own column,
+and on the middle joins that column. The wheel moves focus. An app's minimise button cuts its window.
+
+## 3. App layers
+
+`home/wm-app-layers.nix` holds one layer per app, written in Emacs notation and compiled by
+`home/wm-apps.nix`; `home/hypr/wm/apps.lua` enables the right keys on every focus change. An app that
+no layer claims gets `default`: the kill ring and scrolling only. `null` gives a key back to the app.
+
+An app shortcut that a layer sends is dead unless the layer binds it to something else, so `C-t` in
+Chromium does nothing and `C-x t 2` opens the tab. More dead keys go in `dead`.
+
+| Layer | What it adds |
+|---|---|
+| `chromium` | text, tabs on `C-x t` and `C-M-h/l`, windows on `C-x 5`, `M-g h/l` history |
+| `discord` | text, conversations on `C-x b`, servers and channels on `C-M-` |
+| `okular`, `dolphin` | reading, `C-s`, files with `C-k` `C-w` `C-y` |
+| `terminal` | `C-w` or `M-w` copy, `C-y` and `M-y` yank; `C-S-c` and `C-S-v` are dead, `C-c` reaches the program |
+| `emacs`, `games` | nothing, they keep every key |
+
+Text layers move with `C-h/l/n/p`, `M-h/l/n/p`, `C-a/e`, `M-a/e`, `C-M-a/e`; with Shift they select.
+In `M` the bare letters do the small commands, with meow's `x`, `m`, `c`, `r`, `g`, `o`, `O`, `j` and
+`SPC` for the rest.
 
 ### Kill ring
 
-Text is cut, copied and pasted with Emacs's keys in every app, and `C-c` and `C-v` do nothing there.
+| Small | Large | Semantic | Action |
+|---|---|---|---|
+| `C-k` | `M-k` | `C-M-k` | kill the selection, or to the end of the line, paragraph or brackets |
+| `C-w` | `M-w` | `C-M-w` | copy the same |
+| `C-y` | `M-y` | | yank the latest kill, then older ones |
+| | `M-d` `M-DEL` | | kill a word forwards, backwards |
 
-| Key | NORMAL | Action |
-|---|---|---|
-| `C-w` | `SPC w` | `kill-region`: cut the selected text |
-| `M-w` | `SPC m w` | `kill-ring-save`: copy the selected text |
-| `C-y` | `SPC y` | `yank`: paste the latest kill |
-| `M-y` | `SPC m y` | `yank-pop`: replace the yank with the next older kill |
+Kills in a row join into one entry, as in Emacs. Any other key, a click or a focus change ends the run,
+and `M-+` lets the next kill join anyway.
 
 The system clipboard comes first: every kill, in Emacs too, goes to it and every yank takes what it
-holds. When the app that owns it closes, `wm-kill-ring.service` puts the text back.
+holds. When the app that owns it closes, `wm-kill-ring.service` puts the text back. Its history is one
+ring, Emacs's own. The service puts text copied in other apps on it, except text a password manager
+marks as sensitive. Only `M-y` needs Emacs. It replaces the yank with the app's own undo, and only
+straight after a yank.
 
-Its history is one ring, Emacs's own. The service puts text copied in other apps on it, except
-text a password manager marks as sensitive, and `M-y` rotates it. `C-w`, `M-w` and `C-y` do not
-need Emacs; `M-y` does nothing without it. `M-y` replaces the text with the app's own undo
-(`C-z`) and only straight after a yank; after any other key it yanks the older kill at the cursor.
-
-Emacs, terminals and games keep all six chords for themselves (`home/hypr/wm/kill.lua` lists them
-by class), so `C-c` still interrupts a program. kitty copies with `M-w`; the NORMAL keys work there
-too, except `SPC w` and `SPC m y`, which reach the shell as `C-w` and `M-y`.
-
-### NORMAL-only editing
-
-NORMAL edits the scrolling strip like meow edits text. Commands act on the **selection** when
-there is one and on the focused window otherwise; focus and selection are separate and may
-overlap. Selected windows get a dotted outline from the shell overlay, drawn in the focus colour
-when the window is also focused.
-
-| Key | Action |
-|---|---|
-| `s` | cut: evict the targets and remember their shape for paste |
-| `p` | paste below the focused window, keeping the cut shape |
-| `r` | replace: paste over the focused window, evicting it |
-| `q` | evict to the nearer strip edge |
-| `x` / `X` | select the row / the column |
-| `Tab` | add or remove the focused window from the selection |
-| `S-Tab` | SELECT state: hjkl move within the selection, `ESC` clears it |
-| `o` / `O` | ace jump / ace select, labelling each Emacs split separately; `o` again or `ESC` cancels |
-| `t` / `T` | rotate the targets clockwise / anticlockwise |
-| `H/J/K/L` | move the targets, keeping their shape up to the strip edges; `H`/`L` evict a window into its own column at the width of the one it left, and a lone window joins the next column |
-| `u` | undo, reopening closed apps in their slot; undos are recorded too, so after any other command `u` redoes them |
-| `z` | scroll the focused column to the left edge without changing the layout |
-| `C-h` / `C-l` | scroll the view a tenth of the screen left / right, free of columns; `z` snaps back |
-| `-` / `=` | narrower / wider column (`=` continues past full width) |
-| `S--` / `S-=` | shorter / taller row |
-| `C--` / `C-=` | finer column steps; `C-S--` / `C-S-=` for rows |
-| `` ` `` | last workspace |
-| `[` / `]` | pop / unpop the mark ring |
-| `.` | project map |
-| `SPC x c` | close the targets |
-
-A focused floating window takes the same keys: `H/J/K/L` move it by a twentieth of the work area up
-to its edges, `-` / `=` and `S--` / `S-=` resize it about its centre with the same steps, `f` fills
-and restores it, `u` undoes.
-
-In NORMAL, dragging any window with the left button moves it and with the right button resizes it
-from the nearest corner; `SUPER` does the same from the apps. A tiled window dropped near the side
-of another becomes its own column there, and dropped on the middle joins that column. A press that
-does not move is still a click for the app, sent on release.
-
-The mouse wheel moves focus like hjkl in NORMAL, horizontally too, and an app's minimise
-button cuts its window. In the window map, `r`, `c` and `f` fill the row, column or screen and
-toggle back to the previous size. A lone column opens at half width and resizes like any other;
-a lone window fills its column, so row resizing needs a second window in it.
-
-The dashboard's keybinds page lists every binding once, under its group. Boxed keys are NORMAL
-keys with no prefix; the rest show their full chord.
-)
-## 3. Submaps
-
-Entered with a `SUPER` chord, exited with `Escape` or any unbound key.
-
-### `SUPER w` — window and column
-
-| Key | Action |
-|---|---|
-| `h` / `l` | move this window left/right: a new column first, then into the next one |
-| `j` / `k` | move this window within its column stack |
-| `s` | stack a new window into this column |
-| `w` | cycle column width through presets (0.333, 0.5, 0.667, 1.0) |
-| `+` / `-` | free-form column resize |
-| `f` | fit visible columns to the screen |
-| `d` | close window |
-| `t` | toggle floating |
-
-### `SUPER s` — session and system
-
-| Key | Action |
-|---|---|
-| `l` | lock |
-| `s` | suspend |
-| `r` | restart the Emacs daemon |
-| `R` | reload Hyprland config |
-| `q` | log out |
-
-### `SUPER p` — project
-
-| Key | Action |
-|---|---|
-| `p` | switch project (workspace adopts its direnv environment) |
-| `e` | eshell in project root |
-| `d` | dired in project root |
-| `g` | magit status for project |
-
-### `SUPER g` — grab and share
-
-| Key | Action |
-|---|---|
-| `r` | screenshot region |
-| `w` | screenshot window |
-| `o` | screenshot output |
-| `s` | toggle share-safe mode (see [theme.md](theme.md) §7) |
-
-### `SUPER m` — monitor and workspace surgery
-
-| Key | Action |
-|---|---|
-| `j` | join this workspace with the adjacent monitor's into one strip |
-| `s` | split a joined strip apart again, restoring home workspaces in order |
-| `h` / `l` | move focus to the monitor left/right |
-| `H` / `L` | move this window to the monitor left/right |
+Reaching the end of a paragraph or of brackets needs the text itself, so the layer copies it through
+the clipboard and restores what was there. `wm-selection.service` tells it when text is selected.
 
 ## 4. Discoverability
 
-Learning two keymaps at once is the main usability risk, so feedback is a requirement rather
-than polish.
+- **Reference sheets:** `?` in `M` or `N`, or `C-?`, lists the focused app's keys, its boxed `M` keys and
+  the crossed-out shortcut each one replaces. In Emacs it opens `meow-cheatsheet`. Without a layer, and
+  on `/`, it lists the desktop's keys. Both are one dashboard tab with a switch.
+- **Hint panel:** a prefix, `SPC` included, raises a panel inside the **Caelestia** shell
+  (`quickshell/caelestia/modules/whichkey/`) after 400 ms, with no keyboard focus. In Emacs
+  `which-key-mode` does the same.
+- **Bar indicator:** the pill under the logo shows `I`, `M`, `N`, `S` or `V`. Hovering shows all of them and
+  a click enters one.
 
-- **Emacs:** `which-key-mode`, which is **built into Emacs 30+** — the config runs 30.2, so no
-  new package is needed. Rendered as a child frame (tier 2) to match the WM panel visually.
-  `meow-cheatsheet` already exists on `SPC ?`.
-- **Hyprland:** entering the keypad or a prefix map raises a which-key panel drawn inside the
-  **Caelestia** shell (`quickshell/caelestia/modules/whichkey/`), on the overlay layer with no
-  keyboard focus, in Caelestia's colours and fonts. It shows a breadcrumb (`NORMAL` `SPC`
-  `w`), `+prefix` entries, and ↩ on `insert` bindings.
-- **Bar indicator:** an `N` pill under the bar's logo while in NORMAL or anything entered from it,
-  so it is impossible to be in a mode without knowing.
-- **Reference:** the dashboard's Keybinds tab (`s-/`, or `SPC /` in NORMAL) lists everything in
-  Emacs key notation.
-
-All three are **built**. The panel appears after a ~400 ms idle delay, so a fast chord never
-flashes it, matching `which-key-idle-delay`; once visible it follows deeper prefixes without
-waiting again. Caelestia learns the active submap from Hyprland's `submap` event (`WmState`
-singleton) rather than the bindings pushing to it, so the keymap generator stays ignorant of the
-UI and the two cannot desynchronise. Rows come from the `modes` in the generated
-`~/.config/wm/help.json`, watched for changes.
-- **Generated from the same attrset as the bindings**, so a panel can never describe a keymap
-  that no longer exists.
-
-```
-SUPER+w  ->  +--------------------------+
-             |  window                  |
-             |  h / l   move in strip   |
-             |  j / k   move in stack   |
-             |  s stack     d close     |
-             |  w cycle width           |
-             |  ESC / any other: exit   |
-             +--------------------------+
-```
+Rows come from the generated `~/.config/wm/help.json`, so a sheet can never describe a key that no
+longer exists. Caelestia learns the submap from Hyprland's `submap` event and the app and its state
+from the `wm>>` event (`WmState`).
 
 ## 5. Escape hatches
 
@@ -255,10 +187,10 @@ already solved this: **jumps push, motion does not** — the same distinction as
 
 | Pushes | Does not push |
 |---|---|
-| `SUPER o` ace jump | `SUPER h/j/k/l` directional movement |
-| `SUPER 1-9` workspace switch | `SUPER w` submap window moves |
-| `SUPER b` buffer/tab switch | mouse click focus |
-| `SUPER p p` project switch | |
+| `SUPER f` ace jump | `SUPER h/l/n/p` directional movement |
+| `SUPER 1-9` workspace switch | `SUPER H/L/N/P` window moves |
+| `C-x b` buffer/tab switch | mouse click focus |
+| `C-x p p` project switch | |
 
 A push records the focused window. `[` focuses the newest recorded window that is still open and
 is not the focused one, and `]` retraces those pops. Once the window ring is empty, `[` and `]`

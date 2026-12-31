@@ -16,11 +16,18 @@ ColumnLayout {
             request: `function() wm.leave_view("normal") wm.leave_select("normal") end`
         },
         {
+            key: "app",
+            label: "M",
+            fill: "m3tertiary",
+            ink: "m3onTertiary",
+            request: `function() wm.apps.pick(true) end`
+        },
+        {
             key: "insert",
             label: "I",
             fill: "m3onSurface",
             ink: "m3surface",
-            request: `function() wm.leave_view("reset") wm.leave_select("reset") end`
+            request: `function() wm.apps.pick(false) end`
         },
         {
             key: "select",
@@ -37,7 +44,7 @@ ColumnLayout {
             request: `function() if not wm.peeked then wm.view() end end`
         }
     ]
-    readonly property string current: WmState.view ? "view" : WmState.select ? "select" : WmState.normal ? "normal" : "insert"
+    readonly property string current: WmState.view ? "view" : WmState.select ? "select" : WmState.normal ? "normal" : WmState.inAppNormal ? "app" : "insert"
     readonly property bool open: hover.hovered
 
     spacing: Tokens.spacing.medium

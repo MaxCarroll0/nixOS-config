@@ -75,10 +75,21 @@ hl.on("input.keyboard.key", function(code, _, state)
     end
 end)
 
+local function is_emacs(window)
+    return window ~= nil and (window.class or ""):lower() == "emacs"
+end
+
+local function show_state()
+    M.show_state()
+    wm.publish()
+end
+
+function M.focused_name() return layer_of(hl.get_active_window()).name end
+
 function M.is_normal()
     local window = hl.get_active_window()
     if not window then return false end
-    if (window.class or ""):lower() == "emacs" then return emacs_normal end
+    if is_emacs(window) then return emacs_normal end
     return M.states[window.address] == "normal" and layer_of(window).normal ~= nil
 end
 
@@ -87,7 +98,7 @@ function M.enter()
     local layer = layer_of(window)
     local normal = window and layer.normal and M.states[window.address] == "normal"
     hl.dispatch(hl.dsp.submap(normal and layer.normal or "reset"))
-    wm.publish()
+    show_state()
 end
 
 function M.insert()
@@ -112,7 +123,23 @@ end
 
 function M.report(normal)
     emacs_normal = normal
-    wm.publish()
+    show_state()
+end
+
+local function ask_emacs(call)
+    hl.dispatch(hl.dsp.exec_cmd("timeout 1 emacsclient -a false --eval \"(" .. call .. ")\""))
+end
+
+function M.pick(normal)
+    wm.leave_view("reset")
+    wm.leave_select("reset")
+    if is_emacs(hl.get_active_window()) then
+        ask_emacs(normal and "wm-enter-state 'normal" or "wm-enter-state 'insert")
+    elseif normal then
+        M.normal()
+    else
+        M.insert()
+    end
 end
 
 function M.escape()
@@ -131,13 +158,8 @@ function M.text(name)
 end
 
 function M.sheet()
-    local window = hl.get_active_window()
-    if window and (window.class or ""):lower() == "emacs" then
-        return hl.dispatch(hl.dsp.exec_cmd("timeout 1 emacsclient -a false --eval '(wm-keys-sheet)'"))
-    end
-    local layer = layer_of(window)
-    hl.dispatch(hl.dsp.event("wm-sheet>>" .. layer.name))
-    hl.dispatch(hl.dsp.global("caelestia:keybinds"))
+    if is_emacs(hl.get_active_window()) then return ask_emacs("wm-keys-sheet") end
+    hl.dispatch(hl.dsp.global("caelestia:app-keybinds"))
 end
 
 function M.digit(digit)
@@ -249,12 +271,13 @@ function M.setup(layers, names, shared_binds)
         end
     end
     update(hl.get_active_window())
+    if is_emacs(hl.get_active_window()) then ask_emacs("wm-report-state t") end
 end
 
 hl.on("window.active", function(window)
     count, reversed = nil, false
     update(window)
-    if M.in_app() then M.enter() else wm.publish() end
+    if M.in_app() then M.enter() else show_state() end
 end)
 hl.on("window.class", function() update(hl.get_active_window()) end)
 hl.on("window.destroy", function(window)

@@ -103,6 +103,7 @@ let
               ./patches/caelestia-agents.patch
               ./patches/caelestia-notif-top.patch
               ./patches/caelestia-swap.patch
+              ./patches/caelestia-app-keys.patch
             ]
             ++ cfg.caelestia.patches;
           postPatch = (old.postPatch or "") + ''

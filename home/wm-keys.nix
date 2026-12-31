@@ -335,8 +335,6 @@ let
     hl.on("window.active", insert_when_fullscreen)
   '';
 
-  toApps = desc: extra: "${submapTo "reset"}, { description = ${luaStr desc}${extra} }";
-
   wheel = {
     mouse_up = "u";
     mouse_down = "d";
@@ -385,9 +383,9 @@ let
   '';
 
   normalBlock = modeBlock "normal" normalBare ''
-    hl.bind("escape", ${toApps "back to apps" ""})
-    hl.bind("i", ${toApps "back to apps" ""})
-    hl.bind("SUPER+escape", ${toApps "back to apps" ""})
+    hl.bind("escape", function() wm.leave_select("reset") end, { description = "back to apps" })
+    hl.bind("i", function() wm.leave_select("reset") end, { description = "back to apps" })
+    hl.bind("SUPER+escape", function() wm.leave_select("reset") end, { description = "back to apps" })
   '';
 
   selectBlock = modeBlock "select" selectBare ''

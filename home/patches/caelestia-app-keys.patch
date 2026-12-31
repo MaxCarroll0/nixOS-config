@@ -1,0 +1,39 @@
+--- a/daemons/Shortcuts.qml
++++ b/daemons/Shortcuts.qml
+@@ -61,18 +61,27 @@
+         }
+     }
+ 
++    function toggleKeys(appSheet: bool): void {
++        if (root.hasFullscreen)
++            return;
++        const screenState = ShellState.forActive();
++        const tab = [Config.dashboard.showDashboard, true, Config.dashboard.showMedia, Config.dashboard.showPerformance, Config.dashboard.showWeather].filter(Boolean).length;
++        const showing = screenState.dashboard && screenState.dashboardTab === tab && WmState.appSheet === appSheet;
++        WmState.appSheet = appSheet;
++        screenState.dashboardTab = tab;
++        screenState.dashboard = !showing;
++    }
++
+     CustomShortcut {
+         name: "keybinds"
+         description: "Toggle the keybind reference"
+-        onPressed: {
+-            if (root.hasFullscreen)
+-                return;
+-            const screenState = ShellState.forActive();
+-            const tab = [Config.dashboard.showDashboard, true, Config.dashboard.showMedia, Config.dashboard.showPerformance, Config.dashboard.showWeather].filter(Boolean).length;
+-            const showing = screenState.dashboard && screenState.dashboardTab === tab;
+-            screenState.dashboardTab = tab;
+-            screenState.dashboard = !showing;
+-        }
++        onPressed: root.toggleKeys(false)
++    }
++
++    CustomShortcut {
++        name: "app-keybinds"
++        description: "Toggle the key reference of the focused app"
++        onPressed: root.toggleKeys(true)
+     }
+ 
+     // qmllint disable unresolved-type

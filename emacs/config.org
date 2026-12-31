@@ -4009,11 +4009,6 @@ versions, which reach other applications, come later with the bridge.
   (interactive)
   (call-interactively (if (fboundp 'consult-buffer) #'consult-buffer #'switch-to-buffer)))
 
-(defun wm-kill-ring ()
-  "Yank from the kill ring, preferring consult when it is loaded."
-  (interactive)
-  (call-interactively (if (fboundp 'consult-yank-pop) #'consult-yank-pop #'yank-pop)))
-
 #+end_src
 
 ** One kill ring for the desktop
@@ -4099,6 +4094,62 @@ Hyprland forwards Caps Lock to a focused Emacs as =s-<f12>=. The mode alone deci
 (keymap-global-set "s-<f12>" #'wm-leader)
 (with-eval-after-load 'meow
   (keymap-set meow-keypad-state-keymap "s-<f12>" #'wm-leader))
+
+#+end_src
+
+** Meow state on the desktop
+
+Hyprland shows =M= while the focused window is in NORMAL, Emacs included, so Emacs tells it when that changes. The desktop never waits for the answer.
+
+#+begin_src emacs-lisp
+
+(defvar wm--reported-normal 'unknown
+  "Whether Hyprland was last told that Emacs is in NORMAL.")
+
+(defun wm-report-state (&optional again)
+  "Tell Hyprland whether the selected window is in meow NORMAL.
+Without AGAIN, only when that changed."
+  (let ((state (and (bound-and-true-p meow-mode) (meow--current-state))))
+    (unless (eq state 'keypad)
+      (let ((normal (and (memq state '(normal beacon)) t)))
+        (when (or again (not (eq normal wm--reported-normal)))
+          (setq wm--reported-normal normal)
+          (call-process "hyprctl" nil 0 nil "eval"
+                        (format "wm.apps.report(%s)" (if normal "true" "false")))))))
+  t)
+
+(defun wm-report-state-on-focus ()
+  "Tell Hyprland the state again whenever an Emacs frame takes the focus."
+  (when (eq (frame-focus-state) t)
+    (wm-report-state t)))
+
+(defun wm-report-window-change (_frame)
+  "Tell Hyprland the state of a newly selected window or buffer."
+  (wm-report-state))
+
+(when (getenv "HYPRLAND_INSTANCE_SIGNATURE")
+  (add-hook 'meow-switch-state-hook (lambda (_state) (wm-report-state)))
+  (add-hook 'window-selection-change-functions #'wm-report-window-change)
+  (add-hook 'window-buffer-change-functions #'wm-report-window-change)
+  (add-function :after after-focus-change-function #'wm-report-state-on-focus))
+
+(defun wm--in-focused-window (command)
+  "Run COMMAND in the window with the focus, without keeping the caller waiting."
+  (run-at-time 0 nil
+               (lambda ()
+                 (when-let* ((frame (seq-find (lambda (f) (eq (frame-focus-state f) t)) (frame-list))))
+                   (select-frame frame))
+                 (with-current-buffer (window-buffer)
+                   (funcall command))))
+  t)
+
+(defun wm-enter-state (state)
+  "Put the focused window in the meow STATE."
+  (wm--in-focused-window (lambda () (meow--switch-state state))))
+
+(defun wm-keys-sheet ()
+  "Show meow's reference sheet in the focused window."
+  (wm--in-focused-window #'meow-cheatsheet))
 
 #+end_src
 

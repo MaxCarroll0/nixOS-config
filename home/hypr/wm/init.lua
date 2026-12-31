@@ -78,7 +78,8 @@ end
 function wm.publish()
     local list = {}
     for address in pairs(wm.selection) do list[#list + 1] = address end
-    local state = { selection = list, mode = hl.get_current_submap(), ace = wm.ace_labels or {}, app_normal = wm.apps.is_normal() }
+    local state = { selection = list, mode = hl.get_current_submap(), ace = wm.ace_labels or {},
+                    app = wm.apps.focused_name(), app_normal = wm.apps.is_normal() }
     hl.dispatch(hl.dsp.event("wm>>" .. json(state)))
 end
 
@@ -274,6 +275,12 @@ function wm.paste() paste(false) end
 
 function wm.replace() paste(true) end
 
+local function return_to(submap)
+    if wm.apps.in_app(submap) then return wm.apps.enter() end
+    hl.dispatch(hl.dsp.submap(submap))
+    wm.publish()
+end
+
 local function enter_select()
     hl.dispatch(hl.dsp.submap("select"))
     wm.publish()
@@ -290,8 +297,7 @@ end
 
 function wm.leave_select(to)
     wm.clear_selection()
-    hl.dispatch(hl.dsp.submap(to or "normal"))
-    wm.publish()
+    return_to(to or "normal")
 end
 
 function wm.toggle_select()
@@ -833,8 +839,7 @@ end
 local function ace_finish(to)
     ace = nil
     wm.ace_labels = nil
-    hl.dispatch(hl.dsp.submap(to))
-    wm.publish()
+    return_to(to)
 end
 
 function wm.ace(mode)
@@ -1156,8 +1161,7 @@ function wm.leave_view(to)
     if not wm.peeked and hl.get_current_submap() ~= "view" then return end
     local back = to or (wm.peeked and wm.peeked.from) or "reset"
     if wm.peeked then unpeek() end
-    hl.dispatch(hl.dsp.submap(back))
-    wm.publish()
+    return_to(back)
 end
 
 function wm.view()

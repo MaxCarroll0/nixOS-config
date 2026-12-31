@@ -45,19 +45,70 @@ Item {
         return out;
     }
 
-    readonly property var groupOrder: ["focus", "move", "size", "edit", "select", "launch", "shell", "session", "escape"]
+    readonly property var groupOrder: ["focus", "move", "select", "edit", "find", "scroll", "size", "launch", "shell", "session", "escape"]
     readonly property real maxHeight: Screen.height - 160
     readonly property real maxWidth: Screen.width - 220
     readonly property real fit: Math.min(1, maxHeight / Math.max(1, layout.implicitHeight), maxWidth / Math.max(1, layout.implicitWidth))
     readonly property real rowHeight: 34
     readonly property real keyWidth: 132
-    readonly property real descWidth: 206
-    readonly property real sectionWidth: keyWidth + descWidth + Tokens.spacing.small + Tokens.padding.large * 2
+    readonly property real descWidth: appSheet ? 290 : 206
+    readonly property real bareWidth: 64
+    readonly property real wasWidth: 84
+    readonly property real sectionWidth: keyWidth + descWidth + (appSheet ? bareWidth + wasWidth + Tokens.spacing.small * 2 : 0) + Tokens.spacing.small + Tokens.padding.large * 2
     readonly property int heightBudget: Math.floor(maxHeight / rowHeight) - 2
-    readonly property int widthBudget: Math.max(1, Math.floor(maxWidth / (sectionWidth + Tokens.spacing.medium)))
+    readonly property int widthBudget: Math.max(appSheet ? 3 : 1, Math.floor(maxWidth / (sectionWidth + Tokens.spacing.medium)))
 
     readonly property var keymap: WmState.keymap
-    readonly property var sections: {
+    readonly property bool appSheet: WmState.appSheet && WmState.appKeys.length > 0
+    readonly property var sections: appSheet ? appSections() : desktopSections()
+
+    function appSections(): var {
+        const rows = {};
+        const groups = {};
+        for (const key of WmState.appKeys) {
+            const digit = /\d$/.test(key.chord) && /\d/.test(key.desc);
+            const chord = digit ? key.chord.replace(/\d$/, "0..9") : key.chord;
+            const desc = digit ? key.desc.replace(/\d+/, "N") : key.desc;
+            const bare = key.group === "normal";
+            const row = rows[desc] ?? {
+                chord: "",
+                bare: "",
+                desc: desc,
+                group: key.group,
+                lone: false,
+                was: ""
+            };
+            if (!rows[desc]) {
+                rows[desc] = row;
+                (groups[row.group] = groups[row.group] ?? []).push(row);
+            }
+            if (bare)
+                row.bare = row.bare || chord;
+            else if (!row.chord.split(", ").includes(chord))
+                row.chord = row.chord ? `${row.chord}, ${chord}` : chord;
+            row.was = row.was || key.was;
+        }
+        return ordered(groups, (a, b) => gridOrder(a).localeCompare(gridOrder(b)));
+    }
+
+    function gridOrder(row: var): string {
+        const chord = row.chord || row.bare;
+        const [, mods, key] = chord.match(/^((?:C-|M-|S-)*)(.+)$/);
+        return `${key.includes(" ") ? 1 : 0}${key.toLowerCase()} ${mods.length}${mods}${key}`;
+    }
+
+    function ordered(groups: var, compare: var): var {
+        const rank = group => {
+            const i = groupOrder.indexOf(group);
+            return i < 0 ? groupOrder.length : i;
+        };
+        return Object.keys(groups).sort((a, b) => rank(a) - rank(b) || a.localeCompare(b)).map(group => ({
+                    title: group,
+                    rows: groups[group].sort(compare)
+                }));
+    }
+
+    function desktopSections(): var {
         const keypad = WmState.chord("", "space");
         const all = entries(keymap.root ?? {}, "");
         const maps = keymap.submaps ?? {};
@@ -75,14 +126,7 @@ Item {
             seen.add(row.desc);
             (groups[row.group] = groups[row.group] ?? []).push(row);
         }
-        const rank = group => {
-            const i = groupOrder.indexOf(group);
-            return i < 0 ? groupOrder.length : i;
-        };
-        return Object.keys(groups).sort((a, b) => rank(a) - rank(b) || a.localeCompare(b)).map(group => ({
-                    title: group,
-                    rows: groups[group].sort((a, b) => b.lone - a.lone || a.desc.localeCompare(b.desc))
-                }));
+        return ordered(groups, (a, b) => b.lone - a.lone || a.desc.localeCompare(b.desc));
     }
 
     function units(section: var): int {
@@ -134,10 +178,28 @@ Item {
         transformOrigin: Item.TopLeft
         spacing: Tokens.spacing.medium
 
+        RowLayout {
+            Layout.leftMargin: Tokens.padding.small
+            visible: WmState.appKeys.length > 0
+            spacing: Tokens.spacing.large
+
+            Choice {
+                text: WmState.app === "default" ? "this app" : WmState.app
+                selected: root.appSheet
+                onPicked: WmState.appSheet = true
+            }
+
+            Choice {
+                text: "desktop"
+                selected: !root.appSheet
+                onPicked: WmState.appSheet = false
+            }
+        }
+
         StyledText {
             Layout.leftMargin: Tokens.padding.small
             Layout.maximumWidth: columnsRow.implicitWidth
-            text: "boxed keys need no prefix; tap s- for NORMAL (N): the same keys without s-, SPC keypad, ESC or i back"
+            text: root.appSheet ? "boxed keys work in the app's NORMAL (M): Caps or ESC enters, i leaves; crossed out is the shortcut each key replaces" : "boxed keys need no prefix; Caps from the app's NORMAL enters the desktop's (N): the same keys without s-, SPC keypad, ESC or i back"
             font: Tokens.font.label.small
             color: Colours.palette.m3outline
             wrapMode: Text.WordWrap
@@ -172,6 +234,31 @@ Item {
                     }
                 }
             }
+        }
+    }
+
+    component Choice: StyledText {
+        id: choice
+
+        property bool selected
+        signal picked
+
+        font: Tokens.font.mono.small
+        color: selected ? Colours.palette.m3onSurface : Colours.palette.m3primary
+
+        Rectangle {
+            visible: choice.selected
+            anchors.top: parent.bottom
+            width: parent.width
+            height: 2
+            color: Colours.palette.m3primary
+        }
+
+        MouseArea {
+            anchors.fill: parent
+            anchors.margins: -4
+            cursorShape: Qt.PointingHandCursor
+            onClicked: choice.picked()
         }
     }
 
@@ -236,12 +323,35 @@ Item {
                             }
                         }
 
+                        Item {
+                            Layout.preferredWidth: root.bareWidth
+                            implicitHeight: bareCap.implicitHeight
+                            visible: root.appSheet
+
+                            KeyCap {
+                                id: bareCap
+
+                                visible: text.length > 0
+                                text: row.modelData.bare ?? ""
+                            }
+                        }
+
                         StyledText {
                             Layout.preferredWidth: root.descWidth
                             text: row.modelData.desc
                             font: Tokens.font.body.small
                             color: Colours.palette.m3onSurfaceVariant
                             elide: Text.ElideRight
+                        }
+
+                        StyledText {
+                            Layout.preferredWidth: root.wasWidth
+                            visible: root.appSheet
+                            text: (row.modelData.was ?? "").split(", ")[0]
+                            font.family: Tokens.font.mono.small.family
+                            font.pointSize: Tokens.font.mono.small.pointSize
+                            font.strikeout: true
+                            color: Colours.palette.m3outline
                         }
                     }
                 }
