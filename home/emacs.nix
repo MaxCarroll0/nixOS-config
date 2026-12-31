@@ -110,6 +110,17 @@ in
           defaultInitFile = true;
           alwaysEnsure = true;
 
+          # eat reads `CSI n H` as a column; still so upstream at c8d54d6.
+          override = _final: prev: {
+            eat = prev.eat.overrideAttrs (old: {
+              src = pkgs.runCommand old.src.name { } ''
+                tar -xf ${old.src}
+                patch -d eat-* -p1 < ${../patches/eat-cursor-row-only.patch}
+                tar -cf $out eat-*
+              '';
+            });
+          };
+
           extraEmacsPackages =
             epkgs:
             let

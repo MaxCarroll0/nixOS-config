@@ -1,0 +1,13 @@
+--- a/eat.el
++++ b/eat.el
+@@ -3542,7 +3542,9 @@
+                  ;; CSI <n> ; <m> H
+                  ;; CSI <n> ; <m> f
+                  (`((,(or ?H ?f)) nil ,(and (pred listp) params))
+-                  (eat--t-goto (caadr params) (caar params)))
++                  (if (cdr params)
++                      (eat--t-goto (caadr params) (caar params))
++                    (eat--t-goto (caar params))))
+                  ;; CSI <n> I.
+                  (`((?I) nil ((,n)))
+                   (eat--t-horizontal-tab n))
