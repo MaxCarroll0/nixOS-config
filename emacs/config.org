@@ -996,7 +996,7 @@ diff, the list of errors. On the project or the directory it finds a file there,
 opens dired; hovering over the directory shows all of it. The tab, the mode and =C-h M= open a transient
 menu with everything, and the modes symbol, a right click, or =t= in that menu lists the minor modes
 that minions knows, to toggle. A right click on the symbol opens the menu of minions, and the name of a
-minor mode opens its help. A mode with a lighter shows unless minions demotes it; prominent modes come
+minor mode opens its manual or help. A mode with a lighter shows unless minions demotes it; prominent modes come
 first, and show even when they are on everywhere.
 
 #+begin_src emacs-lisp
@@ -1071,7 +1071,7 @@ or a list of them. The spare width goes to the group that says `stretch' or `tig
 
 (defconst wm-mode-line-icons
   '((project . "\uf401") (branch . "\ue0a0") (error . "\uf057")
-    (warning . "\uf071") (clean . "\uf00c") (server . "\uf233") (environment . "\uf1bb") (minor . "\uf085")
+    (warning . "\uf071") (clean . "\uf00c") (server . "\uf233") (environment . "\uf1bb")
     (words . "\uf031") (clock . "\uf017") (state . "\uf05a"))
   "Glyphs that tell the segments apart.")
 
@@ -1718,12 +1718,21 @@ What the bar itself shows.
                               acronym)))
                modes short)))
 
+(defconst wm-mode-line-minor-mode-manuals
+  '((eat-eshell-mode . "(eat)Eshell Terminal") (org-cdlatex-mode . "(org)CDLaTeX mode")
+    (org-src-mode . "(org)Editing Source Code") (org-capture-mode . "(org)Using capture")
+    (org-transclusion-mode . "(org-transclusion)Top") (with-editor-mode . "(with-editor)Top")
+    (outline-minor-mode . "(emacs)Outline Minor Mode"))
+  "Minor modes that a manual explains better than their own help, each with its chapter.")
+
 (defun wm-mode-line-describe-minor-mode (event)
-  "Show the help of the minor mode whose name EVENT clicked."
+  "Open the manual, or else the help, of the minor mode whose name EVENT clicked."
   (interactive "e")
   (pcase-let* ((`(,text . ,position) (posn-string (event-start event)))
                (mode (get-text-property position 'wm-minor-mode text)))
-    (describe-function (if (eq mode 'auto-fill-function) 'auto-fill-mode mode))))
+    (if-let* ((chapter (alist-get mode wm-mode-line-minor-mode-manuals)))
+        (info-other-window chapter)
+      (describe-function (if (eq mode 'auto-fill-function) 'auto-fill-mode mode)))))
 
 (defvar wm-mode-line-minor-mode-map
   (let ((map (wm-mode-line-mouse-map #'wm-mode-line-describe-minor-mode)))
@@ -1752,10 +1761,9 @@ What the bar itself shows.
                                          (wm-mode-line-fact-minor-modes))))
          (acronyms (wm-mode-line-acronyms (mapcar #'car modes)))
          (rank 10))
-    (cons (wm-mode-line-segment 45 (propertize (alist-get 'minor wm-mode-line-icons)
+    (cons (wm-mode-line-segment 45 (propertize (string-trim minions-mode-line-lighter)
                                               'mouse-face 'mode-line-highlight
-                                              'local-map wm-mode-line-modes-map)
-                                  t)
+                                              'local-map wm-mode-line-modes-map))
             (mapcar (pcase-lambda (`(,mode . ,lighter))
                       (wm-mode-line-segment
                        (setq rank (- rank 0.1))
