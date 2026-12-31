@@ -636,31 +636,33 @@ Key Bindings (QWERTY)
    '("H" . meow-left-expand)
    '("i" . meow-insert)
    '("I" . meow-open-above)
-   '("j" . meow-next)
-   '("J" . meow-next-expand)
-   '("k" . meow-prev)
-   '("K" . meow-prev-expand)
+   '("j" . meow-join)
+   '("k" . meow-kill)
+   '("K" . my/kill-append)
    '("l" . meow-right)
    '("L" . meow-right-expand)
-   '("m" . meow-join)
-   '("n" . meow-search)
+   '("m" . meow-mark-word)
+   '("M" . meow-mark-symbol)
+   '("n" . meow-next)
+   '("N" . meow-next-expand)
    '("o" . meow-block)
    '("O" . meow-to-block)
-   '("p" . meow-yank)
+   '("p" . meow-prev)
+   '("P" . meow-prev-expand)
    '("q" . meow-quit)
    '("Q" . meow-goto-line)
    '("r" . meow-replace)
    '("R" . meow-swap-grab)
-   '("s" . meow-kill)
+   '("s" . meow-search)
    '("t" . meow-till)
    '("u" . meow-undo)
    '("U" . meow-undo-in-selection)
    '("v" . meow-visit)
-   '("w" . meow-mark-word)
-   '("W" . meow-mark-symbol)
+   '("w" . meow-save)
+   '("W" . my/copy-append)
    '("x" . meow-line)
    '("X" . meow-goto-line)
-   '("y" . meow-save)
+   '("y" . meow-yank)
    '("Y" . meow-sync-grab)
    '("z" . meow-pop-selection)
    '("'" . repeat)
@@ -683,7 +685,85 @@ Setup
 
 #+end_src
 
-Every buffer has NORMAL state behind =<escape>= (or Caps Lock). In buffers with their own single-key commands (Ibuffer, Dired, Magit), =i= or =a= goes back to those keys. In NORMAL =j= and =k= move through the candidates of a minibuffer and =q= quits.
+The letters are those of objed, which are Emacs's own: =k= kills, =w= copies, =y= yanks, =m= and =M= mark a word and a symbol, =n= and =p= move by lines, =s= searches again and =j= joins lines.
+
+With a selection, every kill command kills the selection and every copy command copies it. Without one, =k= kills and =w= copies as far as the modifier says: =C-= to the end of the line, =M-= to the end of the sentence, =C-M-= over the next expression, and =C-S-= to the mark. =K= and =W= add to the last entry of the kill ring instead of starting one, and =M-+= makes the next kill or copy do so. Backspace deletes back and Delete forward: a character alone, a word into the kill ring with =C-= or =M-=.
+
+#+begin_src emacs-lisp
+
+(defun my/copy-selection-or-to (end)
+  "Copy the selection, or without one the text from point to END."
+  (cond
+   ((use-region-p) (call-interactively #'kill-ring-save))
+   ((= (point) end) (user-error "Nothing to copy"))
+   (t (copy-region-as-kill (point) end)
+      (message "Copied: %s"
+               (truncate-string-to-width
+                (string-replace "\n" " " (current-kill 0 t)) 60 nil nil t)))))
+
+(defun my/copy-selection-or-line ()
+  "Copy the selection, or without one the text to the end of the line."
+  (interactive)
+  (my/copy-selection-or-to (pos-eol)))
+
+(defun my/copy-selection-or-sentence ()
+  "Copy the selection, or without one the text to the end of the sentence."
+  (interactive)
+  (my/copy-selection-or-to (save-excursion (forward-sentence) (point))))
+
+(defun my/copy-selection-or-sexp ()
+  "Copy the selection, or without one the next expression."
+  (interactive)
+  (my/copy-selection-or-to (save-excursion (forward-sexp) (point))))
+
+(defun my/copy-append ()
+  "Add the selection, or without one the text to the end of the line, to the last kill."
+  (interactive)
+  (if (and kill-ring (use-region-p))
+      (meow-save-append)
+    (let ((last-command 'kill-region))
+      (my/copy-selection-or-line))))
+
+(defun my/kill-append ()
+  "Kill the selection, or without one to the end of the line, into the last kill."
+  (interactive)
+  (if (and kill-ring (use-region-p))
+      (meow-kill-append)
+    (let ((last-command 'kill-region))
+      (meow-C-k))))
+
+(keymap-global-set "M-+" #'append-next-kill)
+(keymap-global-set "M-<delete>" #'kill-word)
+(keymap-global-set "C-w" #'my/copy-selection-or-line)
+(keymap-global-set "M-w" #'my/copy-selection-or-sentence)
+(keymap-global-set "C-M-w" #'my/copy-selection-or-sexp)
+(keymap-global-set "C-S-w" #'kill-ring-save)
+(keymap-global-set "C-S-k" #'kill-region)
+
+(defvar my/selection-first-map
+  (let ((map (make-sparse-keymap)))
+    (dolist (command '(kill-line kill-visual-line kill-whole-line org-kill-line
+                       kill-word backward-kill-word kill-sentence backward-kill-sentence
+                       org-kill-sentence org-backward-kill-sentence
+                       kill-sexp backward-kill-sexp kill-paragraph backward-kill-paragraph
+                       zap-to-char zap-up-to-char))
+      (define-key map (vector 'remap command)
+                  '(menu-item "" kill-region
+                              :filter (lambda (command) (and (use-region-p) command)))))
+    map)
+  "Kill commands that take the selection when there is one.")
+
+(add-to-list 'emulation-mode-map-alists `((t . ,my/selection-first-map)))
+
+(keymap-global-set "<my-kill-region>" #'kill-region)
+
+(with-eval-after-load 'meow
+  (setq meow--kbd-kill-region "<my-kill-region>")
+  (setf (alist-get 'meow-save meow-selection-command-fallback) #'my/copy-selection-or-line))
+
+#+end_src
+
+Every buffer has NORMAL state behind =<escape>= (or Caps Lock). In buffers with their own single-key commands (Ibuffer, Dired, Magit), =i= or =a= goes back to those keys. In NORMAL =n= and =p= move through the candidates of a minibuffer and =q= quits.
 
 The state carries over to a buffer opened in a window: from INSERT it opens in INSERT, else in NORMAL. Going between windows already open changes neither. A minibuffer opens in the state of the window it was called from, but one that asks for a single key or a password is always in INSERT.
 
@@ -3028,7 +3108,7 @@ Read EPUBs with nov.el.
 * Terminal
 ** Eat
 
-Pure-elisp terminal, with =eat-eshell-mode= upgrading eshell visual commands. Meow normal ↔ eat-emacs-mode, meow insert ↔ eat-semi-char-mode. =<escape>= in semi-char must be rebound because eat otherwise forwards it to the terminal. A second =<escape>=, from NORMAL, goes to the terminal program, so Claude can be interrupted or left. =i= moves the program's cursor to point when point is in Claude's prompt box or on a shell's prompt line, and the meow editing commands there run on a copy of the line and type the difference. BEACON needs a real buffer, so =G= in the prompt sends =C-g=, with which Claude opens it in =$EDITOR=. =S-<return>= starts a new line. The wheel, =C-v=, =M-v=, and =j= and =k= at the edge of the screen, scroll the program from NORMAL too, since a fullscreen TUI leaves Emacs no scrollback. =C-l= is resent on window-size change because fullscreen TUIs cache cells and leave restored rows blank. A TUI emits many full-screen repaints a second and eat renders each one, so output latency follows the cursor: at the default 33ms a background terminal cost 969ms of emulation per burst, and batching at 500ms brought the same burst to 37ms by collapsing the intermediate frames.
+Pure-elisp terminal, with =eat-eshell-mode= upgrading eshell visual commands. Meow normal ↔ eat-emacs-mode, meow insert ↔ eat-semi-char-mode. =<escape>= in semi-char must be rebound because eat otherwise forwards it to the terminal. A second =<escape>=, from NORMAL, goes to the terminal program, so Claude can be interrupted or left. =i= moves the program's cursor to point when point is in Claude's prompt box or on a shell's prompt line, and the meow editing commands there run on a copy of the line and type the difference. BEACON needs a real buffer, so =G= in the prompt sends =C-g=, with which Claude opens it in =$EDITOR=. =S-<return>= starts a new line. The wheel, =C-v=, =M-v=, and =n= and =p= at the edge of the screen, scroll the program from NORMAL too, since a fullscreen TUI leaves Emacs no scrollback. =C-l= is resent on window-size change because fullscreen TUIs cache cells and leave restored rows blank. A TUI emits many full-screen repaints a second and eat renders each one, so output latency follows the cursor: at the default 33ms a background terminal cost 969ms of emulation per burst, and batching at 500ms brought the same burst to 37ms by collapsing the intermediate frames.
 
 #+begin_src emacs-lisp
 
@@ -3329,9 +3409,10 @@ The command edits a copy of the line, and the program is sent the difference."
          (goto-char (eat-term-display-cursor eat-terminal))
          (when inserting
            (meow--switch-state 'insert))))))
-  (dolist (command '(meow-kill meow-change meow-delete meow-backward-delete
-                     meow-yank meow-replace))
-    (advice-add command :around #'my/eat-edit-prompt))
+  (dolist (command '(meow-kill meow-kill-append meow-change meow-delete meow-backward-delete
+                     meow-yank meow-replace kill-line kill-region
+                     kill-word backward-kill-word))
+    (advice-add command :around #'my/eat-edit-prompt '((depth . -90))))
 
   (defun my/eat-undo-prompt (undo &rest arguments)
     "Undo the last edit in a program's prompt, else call UNDO with ARGUMENTS."

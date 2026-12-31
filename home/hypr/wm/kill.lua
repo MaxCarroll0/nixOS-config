@@ -67,7 +67,7 @@ local function follows_yank()
 end
 
 function M.kill()
-    press("CTRL", focused_kind() == "app" and "x" or "w")
+    press("CTRL", ({ app = "x", own = "k", terminal = "w" })[focused_kind()])
 end
 
 function M.copy()
