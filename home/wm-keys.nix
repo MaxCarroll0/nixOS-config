@@ -290,7 +290,8 @@ let
       if window and window.class == "emacs" and not unanswered_press then
         local press = {}
         unanswered_press = press
-        hl.dispatch(hl.dsp.send_shortcut({ mods = "SUPER", key = "F12" }))
+        hl.dispatch(hl.dsp.send_key_state({ mods = "SUPER", key = "F12", state = "down" }))
+        hl.dispatch(hl.dsp.send_key_state({ mods = "SUPER", key = "F12", state = "up" }))
         hl.timer(function()
           if unanswered_press == press then
             unanswered_press = nil
