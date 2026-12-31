@@ -160,7 +160,7 @@ For a hard hang, run =systemctl --user kill --kill-whom=all --signal=KILL emacs.
 #+end_src
 
 ** Font
-Mononoki for programming
+FiraCode for programming and terminals. Claude's stars are missing from it and from Mononoki, and Unifont draws them wider than a cell.
 #+begin_src emacs-lisp
 (defun my/set-code-font ()
   (setq buffer-face-mode-face
@@ -168,6 +168,8 @@ Mononoki for programming
   (buffer-face-mode 1))
 
 (add-hook 'prog-mode-hook #'my/set-code-font)
+
+(set-fontset-font t '(?✢ . ?❋) "DejaVu Sans Mono" nil 'prepend)
 #+end_src
 
 * Packages
@@ -2419,7 +2421,7 @@ Read EPUBs with nov.el.
 * Terminal
 ** Eat
 
-Pure-elisp terminal, with =eat-eshell-mode= upgrading eshell visual commands. Meow normal ↔ eat-emacs-mode, meow insert ↔ eat-semi-char-mode. =<escape>= in semi-char must be rebound because eat otherwise forwards it to the terminal. A second =<escape>=, from NORMAL, goes to the terminal program, so Claude can be interrupted or left. =C-l= is resent on window-size change because fullscreen TUIs cache cells and leave restored rows blank. A TUI emits many full-screen repaints a second and eat renders each one, so output latency follows the cursor: at the default 33ms a background terminal cost 969ms of emulation per burst, and batching at 500ms brought the same burst to 37ms by collapsing the intermediate frames.
+Pure-elisp terminal, with =eat-eshell-mode= upgrading eshell visual commands. Meow normal ↔ eat-emacs-mode, meow insert ↔ eat-semi-char-mode. =<escape>= in semi-char must be rebound because eat otherwise forwards it to the terminal. A second =<escape>=, from NORMAL, goes to the terminal program, so Claude can be interrupted or left. =i= moves Claude's cursor to point when point is in its prompt box. =C-l= is resent on window-size change because fullscreen TUIs cache cells and leave restored rows blank. A TUI emits many full-screen repaints a second and eat renders each one, so output latency follows the cursor: at the default 33ms a background terminal cost 969ms of emulation per burst, and batching at 500ms brought the same burst to 37ms by collapsing the intermediate frames.
 
 #+begin_src emacs-lisp
 
@@ -2451,6 +2453,149 @@ Pure-elisp terminal, with =eat-eshell-mode= upgrading eshell visual commands. Me
   (define-key eat-eshell-semi-char-mode-map (kbd "<escape>") #'meow-insert-exit)
   (define-key eat-semi-char-mode-map (kbd "s-<f12>") #'wm-leader)
   (define-key eat-eshell-semi-char-mode-map (kbd "s-<f12>") #'wm-leader)
+
+  (add-hook 'eshell-mode-hook #'my/set-code-font)
+  (add-hook 'eat-mode-hook #'my/set-code-font)
+
+  (defun my/eat-meow-cursor (&rest _)
+    "Show the meow cursor in a terminal unless its program hides the cursor."
+    (when (and (bound-and-true-p meow-mode) cursor-type)
+      (eat--cursor-blink-mode -1)
+      (meow--update-cursor)))
+  (advice-add 'eat--set-cursor :after #'my/eat-meow-cursor)
+
+  (defvar my/eat-display-table
+    (let ((table (make-display-table)))
+      (pcase-dolist (`(,wide . ,narrow) '((?⏺ . ?●) (?⏵ . ?▶) (?⏸ . ?‖)))
+        (aset table wide (vector (make-glyph-code narrow))))
+      table)
+    "Stand-ins for symbols no installed font draws one cell wide.")
+
+  (defvar-local my/eat-pointer-overlay nil)
+  (defvar-local my/eat-shell-completion nil)
+
+  (defun my/eat-set-pointer (shape)
+    "Show the mouse pointer SHAPE named by the terminal program."
+    (let ((pointer (pcase shape
+                     ("pointer" 'hand)
+                     ("text" 'text)
+                     (_ 'arrow))))
+      (unless (overlayp my/eat-pointer-overlay)
+        (setq my/eat-pointer-overlay (make-overlay (point-min) (point-max) nil nil t)))
+      (move-overlay my/eat-pointer-overlay (point-min) (point-max))
+      (overlay-put my/eat-pointer-overlay 'pointer pointer)))
+  (add-hook 'eat-pointer-shape-functions #'my/eat-set-pointer)
+
+  (defun my/eat-advertise-pointer-shapes (run &rest arguments)
+    "Call RUN with ARGUMENTS, with programs told that OSC 22 works.
+Claude Code sends pointer shapes only to terminals it knows by name."
+    (let ((process-environment (cons "TERM_PROGRAM=foot" process-environment)))
+      (apply run arguments)))
+  (advice-add 'eat--eshell-adjust-make-process-args
+              :around #'my/eat-advertise-pointer-shapes)
+
+  (defun my/eat-eshell-enter-program ()
+    "Leave the screen to the terminal program."
+    (setq my/eat-shell-completion
+          (cons completion-at-point-functions completion-in-region-function))
+    (setq-local truncate-lines t
+                buffer-display-table my/eat-display-table
+                completion-at-point-functions (list #'my/eat-capf)
+                completion-in-region-function #'my/eat-complete-in-region)
+    (completion-preview-mode -1)
+    (add-hook 'meow-insert-enter-hook #'my/eat-cursor-to-point -50 t))
+
+  (defun my/eat-eshell-leave-program ()
+    "Undo `my/eat-eshell-enter-program'."
+    (kill-local-variable 'truncate-lines)
+    (kill-local-variable 'buffer-display-table)
+    (when (overlayp my/eat-pointer-overlay)
+      (delete-overlay my/eat-pointer-overlay)
+      (setq my/eat-pointer-overlay nil))
+    (remove-hook 'meow-insert-enter-hook #'my/eat-cursor-to-point t)
+    (setq-local completion-at-point-functions (car my/eat-shell-completion)
+                completion-in-region-function (cdr my/eat-shell-completion))
+    (completion-preview-mode 1))
+  (add-hook 'eat-eshell-exec-hook #'my/eat-eshell-enter-program)
+  (add-hook 'eat-eshell-exit-hook #'my/eat-eshell-leave-program)
+  (keymap-set eat-eshell-emacs-mode-map "<remap> <eshell-complete-lisp-symbol>"
+              #'my/corfu-toggle)
+
+  (defun my/eat-prompt-bounds (cursor)
+    "Return the first and last line starts of the ruled box around CURSOR."
+    (save-excursion
+      (goto-char cursor)
+      (when-let* ((top (save-excursion
+                         (and (re-search-backward "^ *──────" nil t)
+                              (line-beginning-position 2))))
+                  (bottom (save-excursion
+                            (and (re-search-forward "^ *──────" nil t)
+                                 (line-beginning-position 0)))))
+        (cons top bottom))))
+
+  (defun my/eat-prompt-placeholder-p (start)
+    "Non-nil when the prompt line at START shows only a faint hint."
+    (save-excursion
+      (goto-char start)
+      (move-to-column 2)
+      (or (eolp)
+          (memq 'eat-term-faint
+                (flatten-tree (get-text-property (point) 'face))))))
+
+  (defun my/eat-send-cursor-to-point ()
+    "Send the arrow keys that take the program's cursor to point in its prompt."
+    (when-let* ((terminal eat-terminal)
+                (cursor (marker-position (eat-term-display-cursor terminal)))
+                (target (point))
+                ((/= cursor target))
+                (bounds (my/eat-prompt-bounds cursor))
+                ((<= (car bounds) target))
+                ((<= (save-excursion (goto-char target) (pos-bol)) (cdr bounds)))
+                ((not (my/eat-prompt-placeholder-p (car bounds)))))
+      (save-excursion
+        (let* ((text-end (lambda ()
+                           (save-excursion
+                             (end-of-line)
+                             (skip-chars-backward " " (pos-bol))
+                             (max 2 (current-column)))))
+               (from (progn (goto-char cursor) (current-column)))
+               (from-row (pos-bol))
+               (to (progn (goto-char target)
+                          (max 2 (min (current-column) (funcall text-end)))))
+               (rows (* (if (< (pos-bol) from-row) -1 1)
+                        (count-lines (min (pos-bol) from-row)
+                                     (max (pos-bol) from-row))))
+               (landed (if (zerop rows) from (min from (funcall text-end))))
+               (columns (- to landed)))
+          (dotimes (_ (abs rows))
+            (eat-term-input-event terminal 1 (if (< rows 0) 'up 'down)))
+          (dotimes (_ (abs columns))
+            (eat-term-input-event terminal 1 (if (< columns 0) 'left 'right)))))))
+
+  (defun my/eat-cursor-to-point ()
+    "Join point and the program's cursor, at point when the prompt allows it."
+    (when eat-terminal
+      (my/eat-send-cursor-to-point)
+      (goto-char (eat-term-display-cursor eat-terminal))))
+
+  (defun my/eat-capf ()
+    "Complete from the words around the terminal's screen."
+    (setq my/hippie-expand-snapshot
+          (my/hippie-expand-candidates (point) (point) ""))
+    (my/completion-ranked-capf))
+
+  (defun my/eat-complete-in-region (start end table &optional predicate)
+    "Replace START to END with a completion from TABLE typed into the program."
+    (my/eat-send-cursor-to-point)
+    (let* ((typed (buffer-substring-no-properties start end))
+           (candidates (all-completions typed table predicate))
+           (choice (if (length= candidates 1)
+                       (car candidates)
+                     (completing-read "Complete: " table predicate nil typed))))
+      (eat-term-send-string eat-terminal
+                            (concat (make-string (length typed) ?\C-?)
+                                    (substring-no-properties choice)))
+      t))
 
   (defun my/eat-redraw-on-resize (window)
     "Force a full repaint of the eat program in WINDOW when its size changed."
@@ -4324,8 +4469,9 @@ Yasnippet joins Hippie Expand's own cycling on =M-/=. Hippie's try functions are
 
   (defun my/hippie-expand-schedule-snapshot (&rest _)
     "Schedule a fresh Hippie snapshot for the current buffer."
-    (unless (equal my/hippie-expand-snapshot-tick
-                   (buffer-chars-modified-tick))
+    (unless (or eat-terminal
+                (equal my/hippie-expand-snapshot-tick
+                       (buffer-chars-modified-tick)))
       (when (timerp my/hippie-expand-idle-timer)
         (cancel-timer my/hippie-expand-idle-timer))
       (setq my/hippie-expand-idle-timer
