@@ -8,9 +8,7 @@ Scope {
     id: root
 
     readonly property string mode: WmState.normal ? "lit" : "plain"
-    readonly property real litStrength: 0.45
-    readonly property color litFill: Qt.tint(Colours.palette.m3surface, Qt.alpha(Colours.palette.m3surfaceContainerHigh, litStrength))
-    readonly property string fill: `${WmState.normal ? litFill : Colours.palette.m3surface}`
+    readonly property string fill: `${WmState.normal ? WmState.litSurface : Colours.palette.m3surface}`
     property bool stale
 
     function paint(): void {
