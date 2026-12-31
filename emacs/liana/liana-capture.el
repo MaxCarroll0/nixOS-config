@@ -504,6 +504,9 @@ task, unless PLAIN."
         (cursor-color . ,(funcall hex :primary))
         (background-mode . ,(intern (plist-get scheme :mode)))))))
 
+(defconst liana-frame-padding 14
+  "Pixels between the text of a note window and its edges.")
+
 (define-minor-mode liana-window-mode
   "Show the note under one line of help."
   :lighter nil
@@ -511,10 +514,11 @@ task, unless PLAIN."
     (display-line-numbers-mode -1)
     (visual-line-mode 1)
     (setq header-line-format
-          (propertize (if liana-scratch-mode
-                          "Scratchpad for today.  C-c C-c saves and closes"
-                        "C-c C-c saves, C-c C-k discards.  C-RET: write new embedded note")
-                      'face '(:inherit shadow :height 0.9)))))
+          (concat (propertize " " 'display '(space :align-to 0))
+                  (propertize (if liana-scratch-mode
+                                  "Scratchpad for today.  C-c C-c saves and closes"
+                                "C-c C-c saves, C-c C-k discards.  C-RET: write new embedded note")
+                              'face '(:inherit shadow :height 0.9))))))
 
 (defun liana--dress-window ()
   (when (frame-parameter nil 'liana)
@@ -522,7 +526,9 @@ task, unless PLAIN."
     (liana-window-mode 1)
     (set-face-attribute 'header-line (selected-frame)
                         :background (face-background 'default nil t)
-                        :foreground (face-foreground 'default nil t) :box nil)))
+                        :foreground (face-foreground 'default nil t)
+                        :box `(:line-width (1 . ,(/ liana-frame-padding 2))
+                               :color ,(face-background 'default nil t)))))
 
 (defun liana--close-frame (&rest _)
   "Close the selected frame when it was opened for one note."
@@ -567,8 +573,8 @@ task, unless PLAIN."
                  `((title . ,liana-frame-title) (liana . ,kind)
                    (width . 90) (height . 18) (minibuffer . t)
                    (menu-bar-lines . 0) (tool-bar-lines . 0)
-                   (vertical-scroll-bars) (internal-border-width . 14)
-                   (left-fringe . 0) (right-fringe . 0)
+                   (vertical-scroll-bars) (internal-border-width . 0)
+                   (left-fringe . ,liana-frame-padding) (right-fringe . ,liana-frame-padding)
                    ,@(liana--desktop-colours)))))
     (select-frame-set-input-focus frame)
     (condition-case err

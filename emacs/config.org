@@ -837,8 +837,12 @@ stays legible on both shades.
 (defface wm-tint '((t))
   "Background of the selected window when no mode line of its own is lit.")
 
+(defface wm-echo-resting '((t))
+  "Background of an echo area with nothing to say, a line of pixels under the mode line.")
+
 (setq-default face-remapping-alist
-              '((default (:filtered (:window wm-tinted t) wm-tint) default)
+              '((default (:filtered (:window wm-tinted t) wm-tint)
+                         (:filtered (:window wm-resting t) wm-echo-resting) default)
                 (fringe (:filtered (:window wm-tinted t) wm-tint) fringe)))
 
 (defun wm-tint-window (window colour)
@@ -885,6 +889,10 @@ stays legible on both shades.
     (wm-colour-seams frame)
     (wm-clear-minibuffer-scroll-bar frame)
     (wm-mark-colour-mode-line frame colour)
+    (set-face-attribute 'wm-echo-resting frame :background
+                        (if (frame-parameter frame 'liana)
+                            (face-background 'mode-line-active frame t)
+                          (face-background 'internal-border frame t)))
     (wm-tint-window window (and (wm-mark-modeless-p window) colour))))
 
 (defun wm-mark-refresh (&rest _)
@@ -1891,6 +1899,100 @@ popup. Over a mode line it sits just above the line; elsewhere it sits above the
 
 #+end_src
 
+** Resting echo area
+
+The mode line sits at the bottom of the frame while the echo area has nothing to say. Emacs opens the
+echo area by itself for a message or a prompt; soon after it empties, it is closed to a single pixel,
+the least that Emacs allows. While it is closed =resize-mini-windows= is off, or the next redisplay would
+open it again; every message and prompt turns it back on. Errors are printed without passing through
+=set-message-functions=, so the end of each command looks for them too. Terminals at the bottom of a frame keep the size they have when it is open,
+since a program in one repaints everything whenever its size changes.
+
+#+begin_src emacs-lisp
+
+(defconst wm-echo-rest-delay 0.3
+  "Seconds an echo area stays open once empty, so that documentation at point does not make it flicker.")
+
+(defvar wm-echo-rest-timer nil
+  "Timer that will close the echo areas.")
+
+(defun wm-echo-open-p (frame)
+  "Whether the echo area of FRAME takes a line or more."
+  (>= (window-pixel-height (minibuffer-window frame)) (frame-char-height frame)))
+
+(defun wm-echo-frame-p (frame)
+  "Whether FRAME is graphical and has an echo area of its own under other windows."
+  (and (display-graphic-p frame)
+       (eq (window-frame (minibuffer-window frame)) frame)
+       (not (eq (frame-parameter frame 'minibuffer) 'only))))
+
+(defun wm-echo-close (frame)
+  "Give all but a pixel of the echo area of FRAME to its windows."
+  (let ((window (minibuffer-window frame)))
+    (window--resize-reset frame)
+    (window--resize-this-window (frame-root-window frame) (1- (window-pixel-height window)) nil nil t)
+    (set-window-new-pixel window 1)
+    (when (resize-mini-window-internal window)
+      (window--pixel-to-total frame)
+      (set-window-parameter window 'wm-resting t)
+      (force-window-update window))))
+
+(defun wm-echo-rest ()
+  "Close every echo area that has nothing to say."
+  (unless (> (minibuffer-depth) 0)
+    (setq resize-mini-windows nil)
+    (dolist (frame (frame-list))
+      (when (and (wm-echo-frame-p frame) (wm-echo-open-p frame)
+                 (not (and (current-message) (eq frame (selected-frame)))))
+        (wm-echo-close frame)))))
+
+(defun wm-echo-rest-soon (&rest _)
+  "Close the empty echo areas in a moment."
+  (when (timerp wm-echo-rest-timer) (cancel-timer wm-echo-rest-timer))
+  (setq wm-echo-rest-timer (run-with-timer wm-echo-rest-delay nil #'wm-echo-rest)))
+
+(defun wm-echo-wake (&rest _)
+  "Let the echo area of the selected frame open, in its own colours."
+  (setq resize-mini-windows t)
+  (let ((window (minibuffer-window)))
+    (when (window-parameter window 'wm-resting)
+      (set-window-parameter window 'wm-resting nil)
+      (force-window-update window)))
+  nil)
+
+(defun wm-echo-wake-for-error ()
+  "Open the echo area for text that was printed straight into it."
+  (when (and (null resize-mini-windows) (current-message))
+    (wm-echo-wake)))
+
+(defun wm-echo-opened (frame)
+  "Close the echo area of FRAME again once it is empty."
+  (when (and (wm-echo-frame-p frame) (wm-echo-open-p frame))
+    (set-window-parameter (minibuffer-window frame) 'wm-resting nil)
+    (wm-echo-rest-soon)))
+
+(defun wm-terminal-size (process windows)
+  "Columns and lines for PROCESS in WINDOWS, as if the echo area under them were open."
+  (when-let* ((size (window-adjust-process-window-size-smallest process windows)))
+    (if (seq-some (lambda (window)
+                    (and (window-at-side-p window 'bottom)
+                         (wm-echo-frame-p (window-frame window))
+                         (not (wm-echo-open-p (window-frame window)))))
+                  windows)
+        (cons (car size) (max 1 (1- (cdr size))))
+      size)))
+
+(setq window-adjust-process-window-size-function #'wm-terminal-size)
+(advice-add 'clear-minibuffer-message :before #'wm-echo-rest-soon)
+(add-hook 'set-message-functions #'wm-echo-wake)
+(add-hook 'post-command-hook #'wm-echo-wake-for-error)
+(add-hook 'minibuffer-setup-hook #'wm-echo-wake)
+(add-hook 'minibuffer-exit-hook #'wm-echo-rest-soon)
+(add-hook 'window-size-change-functions #'wm-echo-opened)
+(wm-echo-rest-soon)
+
+#+end_src
+
 ** Ace across splits
 
 Hyprland's ace jump labels each Emacs split separately. Every frame learns its Hyprland address
@@ -2212,10 +2314,13 @@ Pure-elisp terminal, with =eat-eshell-mode= upgrading eshell visual commands. Me
   (define-key eat-eshell-semi-char-mode-map (kbd "s-<f12>") #'wm-leader)
 
   (defun my/eat-redraw-on-resize (window)
-    "Force a full repaint of the eat program in WINDOW."
+    "Force a full repaint of the eat program in WINDOW when its size changed."
     (with-selected-window window
       (when (and (derived-mode-p 'eat-mode) eat-terminal)
-        (eat-term-send-string eat-terminal "\C-l"))))
+        (let ((size (wm-terminal-size nil (list window))))
+          (unless (equal size (window-parameter window 'my/eat-size))
+            (set-window-parameter window 'my/eat-size size)
+            (eat-term-send-string eat-terminal "\C-l"))))))
   (add-hook 'window-size-change-functions
             (lambda (frame)
               (walk-windows #'my/eat-redraw-on-resize nil frame)))
