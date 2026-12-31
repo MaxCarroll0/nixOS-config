@@ -165,18 +165,48 @@ let
     name = "window-fill";
     runtimeInputs = [
       pkgs.coreutils
-      pkgs.kitty
+      pkgs.socat
     ];
     text = ''
       mode=$1
       fill=$2
       if [ "$mode" = lit ]; then lit=t; else lit=nil; fi
       timeout 1 emacsclient --eval "(when (fboundp 'wm-light-windows) (wm-light-windows $lit \"$fill\"))" > /dev/null 2>&1 &
+
+      shown_file="$XDG_RUNTIME_DIR/window-fill-shown"
+      target_file="$XDG_RUNTIME_DIR/window-fill-target"
+      from=$(cat "$shown_file" 2>/dev/null || true)
+      last_mode=$(cut -d" " -f1 "$target_file" 2>/dev/null || true)
+      if [ -z "$from" ] || [ "$last_mode" = "$mode" ]; then from=$fill; fi
+      request="$mode $fill $$"
+      echo "$request" > "$target_file"
+
+      kitty_colour() {
+        printf '\eP@kitty-cmd{"cmd":"set-colors","version":[0,26,0],"no_response":true,"payload":{"all":true,"configured":true,"colors":{"background":%d}}}\e\134' "$1"
+      }
+
+      mix() {
+        echo $((($1 * (100 - $3) + $2 * $3) / 100))
+      }
+
+      fade() {
+        local a=$((16#''${from#\#})) b=$((16#''${fill#\#})) share colour
+        for share in 22 43 62 77 87 93 96 98 99 100; do
+          [ "$(cat "$target_file")" = "$request" ] || return 0
+          colour=$((($(mix $((a >> 16)) $((b >> 16)) "$share") << 16) \
+            | ($(mix $((a >> 8 & 255)) $((b >> 8 & 255)) "$share") << 8) \
+            | $(mix $((a & 255)) $((b & 255)) "$share")))
+          printf '#%06x\n' "$colour" > "$shown_file"
+          kitty_colour "$colour"
+          sleep 0.022
+        done
+      }
+
+      echo "$fill" > "$shown_file"
       for socket in "$XDG_RUNTIME_DIR"/kitty-*; do
         [ -S "$socket" ] || continue
-        timeout 1 kitten @ --to "unix:$socket" set-colors --all --configured "background=$fill" > /dev/null 2>&1 &
+        fade | timeout 2 socat -u - "UNIX-CONNECT:$socket" > /dev/null 2>&1 &
       done
-      wait
     '';
   };
 

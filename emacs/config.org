@@ -1439,7 +1439,8 @@ that was crossed, not whichever was last used. The bridge names the edge entered
 
 Colours come from the runtime palette written by =theme-set=, so a scheme change needs no
 rebuild. Faces are set from semantic roles rather than named colours. The shell lights the background
-through =wm-light-windows= while the window manager is in NORMAL.
+through =wm-light-windows= while the window manager is in NORMAL. Backgrounds fade as the shell's do. Each
+step shows the colour for the time that has passed, so a busy Emacs skips steps instead of falling behind.
 
 #+begin_src emacs-lisp
 
@@ -1520,12 +1521,86 @@ through =wm-light-windows= while the window manager is in NORMAL.
 (defconst ribbon-resting-strength 0.28
   "Share of the accent in the ribbons of a window that is not selected.")
 
+(defconst fade-seconds 0.3
+  "Time a background takes to change, as in the shell.")
+
+(defconst fade-curve [0.22 0.43 0.62 0.77 0.87 0.93 0.96 0.98 0.99 1.0]
+  "Share of the way a background has gone after each twelfth of `fade-seconds', as in the shell.")
+
+(defvar fades nil
+  "Backgrounds that are changing, each as (FACE FRAME FROM TO START), with no FRAME for all of them.")
+
+(defvar fade-timer nil
+  "Timer of the next step of `fades'.")
+
+(defvar fade-at-once nil
+  "Whether backgrounds change without a fade.")
+
+(defun fade-colour (fade)
+  "Colour of FADE at this moment."
+  (pcase-let* ((`(,_ ,_ ,from ,to ,start) fade)
+               (step (floor (* 12 (/ (- (float-time) start) fade-seconds)))))
+    (cond ((<= step 0) from)
+          ((>= step (length fade-curve)) to)
+          (t (palette-blend to from (aref fade-curve (1- step)))))))
+
+(defun fade-find (face frame)
+  "The fade of FACE on FRAME, or nil."
+  (seq-find (lambda (fade) (and (eq (car fade) face) (eq (cadr fade) frame))) fades))
+
+(defun fade-shown (face frame)
+  "Background that FACE shows on FRAME, or on all frames when nil."
+  (if-let* ((fade (fade-find face frame)))
+      (fade-colour fade)
+    (face-attribute face :background (or frame t))))
+
+(defun fade-set (face frame colour)
+  "Give FACE on FRAME, or on all frames when nil, the background COLOUR now."
+  (setq fades (delq (fade-find face frame) fades))
+  (unless (equal colour (face-attribute face :background (or frame t)))
+    (set-face-attribute face frame :background colour)))
+
+(defun fade-to (face frame colour)
+  "Change the background of FACE on FRAME, or on all frames when nil, to COLOUR over a moment."
+  (let ((shown (fade-shown face frame)))
+    (cond ((equal colour (nth 3 (fade-find face frame))))
+          ((or fade-at-once (not (stringp shown)) (equal shown colour)) (fade-set face frame colour))
+          (t (setq fades (cons (list face frame shown colour (float-time))
+                               (delq (fade-find face frame) fades)))
+             (unless (timerp fade-timer) (fade-later))))))
+
+(defun fade-later ()
+  "Take the next step of `fades' in a moment."
+  (setq fade-timer (run-with-timer 0.01 nil #'fade-step)))
+
+(defun fade-step ()
+  "Show every fade as far as it is by now."
+  (setq fade-timer nil)
+  (let ((visible (seq-filter (lambda (frame) (and (display-graphic-p frame) (frame-visible-p frame)))
+                             (frame-list))))
+    (dolist (fade fades)
+      (pcase-let ((`(,face ,frame ,_ ,to ,_) fade)
+                  (colour (fade-colour fade)))
+        (cond ((and frame (not (frame-live-p frame))) (setq fades (delq fade fades)))
+              ((equal colour to) (fade-set face frame to))
+              (frame (set-face-attribute face frame :background colour))
+              (t (dolist (frame visible)
+                   (set-face-attribute face frame :background colour)))))))
+  (focus-refresh)
+  (unless fades (focus-forget-left))
+  (force-mode-line-update t)
+  (redisplay t)
+  (when fades (fade-later)))
+
 (defun ribbon-colour-resting (fill)
   "Tint the mode lines of windows that are not selected from FILL towards the accent."
-  (set-face-attribute 'mode-line-inactive nil
-                      :background (palette-blend (palette-role "accent") fill ribbon-bar-resting-strength))
-  (set-face-attribute 'ribbon-resting nil
-                      :background (palette-blend (palette-role "accent") fill ribbon-resting-strength)))
+  (fade-to 'mode-line-inactive nil
+           (palette-blend (palette-role "accent") fill ribbon-bar-resting-strength))
+  (fade-to 'ribbon-resting nil
+           (palette-blend (palette-role "accent") fill ribbon-resting-strength)))
+
+(defface fill-base '((t))
+  "Background of windows, apart from `default', whose background wipes the frame when it changes.")
 
 (defun wm-fill ()
   "Background for the window manager's mode."
@@ -1536,8 +1611,8 @@ through =wm-light-windows= while the window manager is in NORMAL.
 (defun wm-paint-fill ()
   "Fill every frame with the background for the window manager's mode."
   (let ((fill (wm-fill)))
-    (dolist (face '(default fringe scroll-bar))
-      (set-face-attribute face nil :background fill))
+    (dolist (face '(fill-base scroll-bar))
+      (fade-to face nil fill))
     (ribbon-colour-resting fill)
     (focus-refresh)
     (force-mode-line-update t)))
@@ -1583,7 +1658,9 @@ through =wm-light-windows= while the window manager is in NORMAL.
               (insert-file-contents file)
               (json-parse-buffer :object-type 'alist :false-object nil)))
       (when wm-lit (setq wm-lit t))
-      (set-face-attribute 'default nil :foreground (palette-role "fg"))
+      (set-face-attribute 'default nil
+                          :background (palette-role "bg") :foreground (palette-role "fg"))
+      (set-face-attribute 'fringe nil :background (palette-role "bg"))
       (set-face-attribute 'mode-line nil
                           :background (palette-role "surface") :foreground (palette-role "fg")
                           :box nil)
@@ -1602,7 +1679,7 @@ through =wm-light-windows= while the window manager is in NORMAL.
       (palette-colour-selection)
       (palette-colour-terminal)
       (palette-colour-popups)
-      (wm-paint-fill)
+      (let ((fade-at-once t)) (wm-paint-fill))
       t)))
 
 #+end_src
@@ -1699,11 +1776,11 @@ stays legible on both shades.
 
 (defun ribbon-colour-bar (frame colour)
   "Fill the active mode line of FRAME with COLOUR, or rest it like the others when nil."
-  (let* ((background (or colour (face-background 'mode-line-inactive nil t)))
+  (let* ((background (or colour (face-background 'mode-line-inactive frame t)))
          (ink (if colour (palette-ink colour) (palette-role "fg")))
          (shade (if colour
                     (palette-blend colour (palette-ink ink) ribbon-shade-strength)
-                  (face-background 'ribbon-resting nil t))))
+                  (face-background 'ribbon-resting frame t))))
     (set-face-attribute 'mode-line-active frame
                         :background background :foreground ink)
     (set-face-attribute 'ribbon-dim frame
@@ -1728,7 +1805,7 @@ stays legible on both shades.
 (defun seam-colour (frame)
   "Draw the border and dividers of FRAME, unseen around a note."
   (let ((seam (if (frame-parameter frame 'liana)
-                  (face-background 'default frame t)
+                  (face-background 'fill-base frame 'default)
                 (palette-role "border-inactive"))))
     (set-face-attribute 'internal-border frame :background seam)
     (when (frame-parameter frame 'liana)
@@ -1742,6 +1819,9 @@ stays legible on both shades.
 (defface focus-background '((t))
   "Background of the window that has the cursor.")
 
+(defface focus-leaving '((t))
+  "Background of the window that the cursor has just left.")
+
 (defface prompt-ribbon '((t))
   "Prompt of a minibuffer that has the keyboard, a ribbon hanging from the bar above it.")
 
@@ -1753,24 +1833,48 @@ stays legible on both shades.
 
 (setq-default face-remapping-alist
               '((default (:filtered (:window focus-filled t) focus-background)
-                         (:filtered (:window echo-resting t) echo-resting) default)
-                (fringe (:filtered (:window focus-filled t) focus-background) fringe)
+                         (:filtered (:window echo-resting t) echo-resting)
+                         (:filtered (:window focus-left t) focus-leaving) fill-base default)
+                (fringe (:filtered (:window focus-filled t) focus-background)
+                        (:filtered (:window focus-left t) focus-leaving) fill-base fringe)
                 (minibuffer-prompt (:filtered (:window focus-filled t) prompt-ribbon) minibuffer-prompt)))
+
+(defun focus-forget-left (&optional frame)
+  "Treat the window that the cursor left, on FRAME or on every frame, like any other."
+  (dolist (frame (if frame (list frame) (frame-list)))
+    (dolist (window (window-list frame t))
+      (when (window-parameter window 'focus-left)
+        (set-window-parameter window 'focus-left nil)))))
+
+(defun focus-face (&optional window)
+  "Face of the background of WINDOW."
+  (cond ((window-parameter window 'focus-filled) 'focus-background)
+        ((window-parameter window 'focus-left) 'focus-leaving)
+        (t 'fill-base)))
 
 (defun focus-fill-window (window focused)
   "Fill WINDOW alone in its frame when FOCUSED, else no window."
-  (let ((frame (window-frame window))
-        moved)
-    (set-face-attribute 'focus-background frame :background
-                        (palette-blend (palette-role "surface") (wm-fill) focus-strength))
-    (dolist (other (window-list frame t))
-      (let ((filled (and focused (eq other window))))
-        (unless (eq filled (window-parameter other 'focus-filled))
-          (set-window-parameter other 'focus-filled filled)
-          (setq moved t))))
-    (when moved
-      (redraw-frame frame)
-      (force-mode-line-update t))))
+  (let* ((frame (window-frame window))
+         (entered (and focused window))
+         (left (seq-find (lambda (other) (window-parameter other 'focus-filled)) (window-list frame t))))
+    (unless (eq entered left)
+      (let ((entered-colour (and entered
+                                 (if (window-parameter entered 'focus-left)
+                                     (fade-shown 'focus-leaving frame)
+                                   (face-background 'fill-base frame 'default))))
+            (left-colour (fade-shown 'focus-background frame)))
+        (focus-forget-left frame)
+        (when left
+          (set-window-parameter left 'focus-filled nil)
+          (set-window-parameter left 'focus-left t)
+          (fade-set 'focus-leaving frame left-colour))
+        (when entered
+          (set-window-parameter entered 'focus-filled t)
+          (fade-set 'focus-background frame entered-colour)))
+      (force-mode-line-update t))
+    (fade-to 'focus-leaving frame (wm-fill))
+    (fade-to 'focus-background frame
+             (palette-blend (palette-role "surface") (wm-fill) focus-strength))))
 
 (defun prompt-clear-scroll-bar (frame)
   "Leave the minibuffer of FRAME without a scroll bar, so that it fills evenly."
@@ -1784,8 +1888,9 @@ stays legible on both shades.
 
 (defun ribbon-tab-filled (string)
   "STRING on a tab that joins the fill of the window above it."
-  (let* ((bar (face-attribute 'mode-line-active :background nil t))
-         (fill (face-attribute 'focus-background :background nil t))
+  (let* ((bar (face-attribute (if (mode-line-window-selected-p) 'mode-line-active 'mode-line-inactive)
+                              :background nil t))
+         (fill (face-attribute (focus-face) :background nil t))
          (face `(:underline (:color ,bar :position t) :background ,fill))
          (text (concat " " string " ")))
     (add-face-text-property 0 (length text) face nil text)
@@ -1803,7 +1908,7 @@ stays legible on both shades.
                                                                       0 'display (car parts))
                                                                      t)))))))
              (list edge (propertize (concat " " string " ") 'face 'mode-line-buffer-id) edge)))
-          ((window-parameter nil 'focus-filled) (ribbon-tab-filled string))
+          ((not (eq (focus-face) 'fill-base)) (ribbon-tab-filled string))
           (t parts))))
 
 (with-eval-after-load 'moody
@@ -3080,7 +3185,7 @@ The one numbered STRETCHED is SPARE pixels wider, LEAD of them before its text."
 (defun ribbon-tab-colour (tab)
   "Background that TAB ends in: the buffer's, or the bar's when the tab is closed."
   (face-attribute (cond ((eq (car-safe (get-text-property 0 'display (car (last tab)))) 'image)
-                         (if (window-parameter nil 'focus-filled) 'focus-background 'default))
+                         (focus-face))
                         ((mode-line-window-selected-p) 'mode-line-active)
                         (t 'mode-line-inactive))
                   :background nil t))
