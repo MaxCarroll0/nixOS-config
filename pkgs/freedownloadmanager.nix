@@ -90,7 +90,8 @@ let
       | select(.url | test("^https?://[^\\s]+$"))
       | (.name | gsub("[/\\\\:*?\"<>|[:cntrl:]]+"; " ") | gsub(" +"; " ") | gsub("^[ .]+|[ .]+$"; "") | .[0:120]) as $name
       | { id: "1", type: "handshake", handshake: { api_version: "1", browser: "Chrome" } },
-        { id: "2", type: "fdm_json_task", json: ({ type: "stream", url, name: $name } | tojson) },
+        { id: "2", type: "fdm_json_task", json: ({ type: "video", url, stream: (.stream // false),
+            name: (if $name == "" then "video" else $name end), page: (.page // .url) } | tojson) },
         { id: "3", type: "create_downloads", create_downloads: {
             downloads: [{ url, originalUrl: "", httpReferer: (.referer // ""), userAgent: (.agent // ""),
                           httpCookies: "", httpPostData: "", documentUrl: (.referer // "") }],

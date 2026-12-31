@@ -1,4 +1,5 @@
-// FDM's window, answering "The download already exists" with "Update URL", keeping the list still when links arrive and naming streams after their page.
+// FDM's window, answering "The download already exists" with "Update URL", keeping the list still when links arrive, naming streams after their page and renewing broken links by page.
+import QtCore
 import QtQuick
 import QtQuick.Controls
 import org.freedownloadmanager.fdm
@@ -10,8 +11,13 @@ FdmWindow {
 
     property var list: null
     property var anchor: null
-    property var streamNames: ({})
-    property var streams: ({})
+    property var offered: ({})
+    property var withReferer: ({})
+    property var videos: JSON.parse(store.videos)
+    property var newLinks: ({})
+    property var afterRemoval: ({})
+    property var progress: ({})
+    readonly property int stalledAfter: 20000
 
     function findList(item) {
         if (item.downloadsViewHeader !== undefined && item.contentY !== undefined) return item;
@@ -41,13 +47,73 @@ FdmWindow {
         const requests = App.downloads.newDownloadsRequests;
         while (requests.hasRequests()) {
             const request = requests.nextRequest();
-            if (!streamNames[request.downloadInfo(0).resourceUrl]) {
+            const url = String(request.downloadInfo(0).resourceUrl);
+            if (!offered[url]) {
                 buildDownloadDlg.newDownloadByRequest(request);
                 return;
             }
-            App.downloads.creator.create(request);
-            App.downloads.creator.add(request.id, false);
+            withReferer[url] = request;
         }
+    }
+
+    function begin(request) {
+        App.downloads.creator.create(request);
+        App.downloads.creator.add(request.id, false);
+    }
+
+    function beginPlain(url) {
+        begin(App.downloads.newDownloadsRequests.createRequest(url, ""));
+    }
+
+    function removeThen(id, next) {
+        afterRemoval[id] = next;
+        App.downloads.mgr.removeDownloads([id], true, false);
+    }
+
+    function saveVideos() {
+        store.videos = JSON.stringify(videos);
+    }
+
+    function offer(video) {
+        offered[video.url] = video;
+        const id = Object.keys(videos).map(Number).find(id => videos[id].page === video.page && App.downloads.infos.info(id));
+        if (id === undefined) return beginPlain(video.url);
+        const info = App.downloads.infos.info(id);
+        if (info.finished || (info.running && !isStalled(id))) return;
+        if (video.stream) removeThen(id, () => beginPlain(video.url));
+        else newLinks[id] = video.url;
+    }
+
+    function noteProgress(id, info) {
+        if (progress[id]?.bytes !== info.bytesDownloaded) progress[id] = { bytes: info.bytesDownloaded, time: Date.now() };
+    }
+
+    function isStalled(id) {
+        return Date.now() - (progress[id]?.time ?? Date.now()) > stalledAfter;
+    }
+
+    function renewLink(id, info) {
+        if (info.stopping) return;
+        if (info.running) return App.downloads.mgr.stopDownload(id, false);
+        info.resourceUrl = newLinks[id];
+        delete newLinks[id];
+        App.downloads.mgr.startDownload(id, true);
+    }
+
+    function retryWithReferer(id, url) {
+        const request = withReferer[url];
+        delete withReferer[url];
+        removeThen(id, () => begin(request));
+    }
+
+    function follow(id) {
+        const info = App.downloads.infos.info(id);
+        if (!info || afterRemoval[id]) return;
+        noteProgress(id, info);
+        const url = String(info.resourceUrl);
+        if (newLinks[id]) renewLink(id, info);
+        else if (info.finished) finish(id, info);
+        else if (info.error?.hasError && info.bytesDownloaded <= 0 && withReferer[url]) retryWithReferer(id, url);
     }
 
     function fileName(info) {
@@ -64,18 +130,18 @@ FdmWindow {
         }
     }
 
-    function finishStream(id) {
-        const info = App.downloads.infos.info(id);
-        if (info && !info.finished) return;
-        const name = streams[id];
-        delete streams[id];
-        if (!info) return;
+    function finish(id, info) {
+        const video = videos[id];
+        if (video.done) return;
+        video.done = true;
+        saveVideos();
+        if (!video.stream) return;
         const file = fileName(info);
         if (info.moduleUid.startsWith("downloadsm3u")) {
-            App.downloads.renameFilesMgr.renameFile(id, 0, unusedName(name, file.split(".").pop()));
+            App.downloads.renameFilesMgr.renameFile(id, 0, unusedName(video.name, file.split(".").pop()));
         } else if (/\.(m3u8|mpd)$/i.test(file)) {
-            App.downloads.mgr.removeDownloads([id], true, false);
-            refusal.name = name;
+            removeThen(id, () => {});
+            refusal.name = video.name;
             refusal.open();
         }
     }
@@ -98,7 +164,15 @@ FdmWindow {
         interval: 200
         repeat: true
         running: true
-        onTriggered: Object.keys(root.streams).forEach(id => root.finishStream(Number(id)))
+        onTriggered: Object.keys(root.videos).filter(id => !root.videos[id].done || root.newLinks[id]).forEach(id => root.follow(Number(id)))
+    }
+
+    Settings {
+        id: store
+
+        property string videos: "{}"
+
+        location: `${StandardPaths.writableLocation(StandardPaths.GenericDataLocation)}/Softdeluxe/videos.ini`
     }
 
     Dialog {
@@ -118,7 +192,7 @@ FdmWindow {
     Connections {
         target: App.downloads.mgr
         function onFileExistsActionRequired(id, fileIndex) {
-            if (!root.streams[id]) return;
+            if (!root.videos[id]?.stream) return;
             Qt.callLater(() => App.downloads.filesExistsActionsMgr.submitAction(id, fileIndex, AbstractDownloadsUi.DfeaRename, true));
         }
     }
@@ -127,7 +201,7 @@ FdmWindow {
         target: App.jsonRequests
         function onReceived(id, json, isRequest) {
             const message = isRequest ? JSON.parse(json) : null;
-            if (message?.type === "stream") root.streamNames[message.url] = message.name || "video";
+            if (message?.type === "video") root.offer(message);
         }
     }
 
@@ -147,11 +221,23 @@ FdmWindow {
         function onAdded(ids) {
             root.linkArrived();
             for (const id of ids) {
-                const name = root.streamNames[App.downloads.infos.info(id).resourceUrl];
-                if (name) root.streams[id] = name;
+                const video = root.offered[App.downloads.infos.info(id).resourceUrl];
+                if (video) root.videos[id] = { page: video.page, name: video.name, stream: video.stream };
             }
+            root.saveVideos();
         }
-        function onRemoved() { root.linkArrived() }
+        function onRemoved(ids) {
+            root.linkArrived();
+            for (const id of [].concat(ids)) {
+                const next = root.afterRemoval[id];
+                delete root.afterRemoval[id];
+                delete root.videos[id];
+                delete root.newLinks[id];
+                delete root.progress[id];
+                next?.();
+            }
+            root.saveVideos();
+        }
     }
 
     Connections {
