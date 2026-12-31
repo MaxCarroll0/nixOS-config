@@ -1,4 +1,4 @@
-// Lights the background of Emacs and kitty windows while the window manager is in NORMAL.
+// Lights the background of Emacs and kitty windows while the window manager is in NORMAL, and half as much in the app's.
 import QtQuick
 import Quickshell
 import Quickshell.Io
@@ -7,8 +7,8 @@ import qs.services
 Scope {
     id: root
 
-    readonly property string mode: WmState.normal ? "lit" : "plain"
-    readonly property string fill: `${WmState.normal ? WmState.litSurface : Colours.palette.m3surface}`
+    readonly property string mode: WmState.normal ? "lit" : WmState.inAppNormal ? "half" : "plain"
+    readonly property string fill: `${WmState.surface}`
     property bool stale
 
     function paint(): void {

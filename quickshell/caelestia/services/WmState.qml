@@ -16,8 +16,9 @@ Singleton {
     property var selection: []
     property var aceLabels: []
 
-    readonly property real litStrength: 0.45
-    readonly property color litSurface: Qt.tint(Colours.palette.m3surface, Qt.alpha(Colours.palette.m3surfaceContainerHigh, litStrength))
+    readonly property real litStrength: normal ? 0.45 : inAppNormal ? 0.225 : 0
+    readonly property int litDuration: 150
+    readonly property color surface: Qt.tint(Colours.palette.m3surface, Qt.alpha(Colours.palette.m3surfaceContainerHigh, litStrength))
 
     readonly property bool normal: submap === "normal" || submap.startsWith("normal:")
     readonly property bool select: submap === "select"

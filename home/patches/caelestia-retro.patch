@@ -1888,7 +1888,7 @@ index 2bda6a8..9de4428 100644
 +    readonly property real shadowOpacity: (1 - fsTransitionProg)
      readonly property real borderLayoutThickness: hasFullscreen ? 0 : contentItem.Config.border.thickness
  
-     property color surfaceColour: WmState.normal ? Qt.alpha(WmState.litSurface, Colours.tPalette.m3surface.a) : Colours.tPalette.m3surface
+     property color surfaceColour: WmState.litStrength > 0 ? Qt.alpha(WmState.surface, Colours.tPalette.m3surface.a) : Colours.tPalette.m3surface
 @@ -152,8 +152,8 @@ StyledWindow {
          layer.enabled: true
          layer.effect: MultiEffect {

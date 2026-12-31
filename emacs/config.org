@@ -2091,7 +2091,7 @@ step shows the colour for the time that has passed, so a busy Emacs skips steps 
   "Share of the surface colour in the background while the window manager is in NORMAL.")
 
 (defvar wm-lit nil
-  "The colour of windows while the window manager is in NORMAL, t if unknown, or nil.")
+  "The colour of windows while the desktop or an app is in NORMAL, t if unknown, or nil.")
 
 (defconst ribbon-bar-resting-strength 0.13
   "Share of the accent in the mode line of a window that is not selected.")
@@ -2099,7 +2099,7 @@ step shows the colour for the time that has passed, so a busy Emacs skips steps 
 (defconst ribbon-resting-strength 0.28
   "Share of the accent in the ribbons of a window that is not selected.")
 
-(defconst fade-seconds 0.3
+(defconst fade-seconds 0.15
   "Time a background takes to change, as in the shell.")
 
 (defconst fade-curve [0.22 0.43 0.62 0.77 0.87 0.93 0.96 0.98 0.99 1.0]
@@ -2196,7 +2196,7 @@ step shows the colour for the time that has passed, so a busy Emacs skips steps 
     (force-mode-line-update t)))
 
 (defun wm-light-windows (lit &optional fill)
-  "Show whether the window manager is in NORMAL, as LIT says, in its colour FILL."
+  "Show whether the desktop or an app is in NORMAL, as LIT says, in its colour FILL."
   (setq wm-lit (and lit (or fill t)))
   (when palette-roles
     (wm-paint-fill)

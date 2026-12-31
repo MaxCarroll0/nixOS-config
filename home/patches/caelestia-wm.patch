@@ -275,10 +275,10 @@ index 9f82df2..0993fda 100644
      readonly property real borderLayoutThickness: hasFullscreen ? 0 : contentItem.Config.border.thickness
  
 -    property color surfaceColour: Colours.tPalette.m3surface
-+    property color surfaceColour: WmState.normal ? Qt.alpha(WmState.litSurface, Colours.tPalette.m3surface.a) : Colours.tPalette.m3surface
++    property color surfaceColour: WmState.litStrength > 0 ? Qt.alpha(WmState.surface, Colours.tPalette.m3surface.a) : Colours.tPalette.m3surface
 +
 +    Behavior on surfaceColour {
-+        CAnim {}
++        CAnim { duration: WmState.litDuration }
 +    }
  
      readonly property int dragMaskPadding: {

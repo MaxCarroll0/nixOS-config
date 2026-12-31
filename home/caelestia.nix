@@ -171,7 +171,7 @@ let
     text = ''
       mode=$1
       fill=$2
-      if [ "$mode" = lit ]; then lit=t; else lit=nil; fi
+      if [ "$mode" = plain ]; then lit=nil; else lit=t; fi
       timeout 1 emacsclient --eval "(when (fboundp 'wm-light-windows) (wm-light-windows $lit \"$fill\"))" > /dev/null 2>&1 &
 
       shown_file="$XDG_RUNTIME_DIR/window-fill-shown"
@@ -192,7 +192,7 @@ let
 
       fade() {
         local a=$((16#''${from#\#})) b=$((16#''${fill#\#})) share colour
-        for share in 22 43 62 77 87 93 96 98 99 100; do
+        for share in 43 77 93 98 100; do
           [ "$(cat "$target_file")" = "$request" ] || return 0
           colour=$((($(mix $((a >> 16)) $((b >> 16)) "$share") << 16) \
             | ($(mix $((a >> 8 & 255)) $((b >> 8 & 255)) "$share") << 8) \
