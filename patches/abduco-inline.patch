@@ -1,0 +1,80 @@
+--- a/client.c
++++ b/client.c
+@@ -48,11 +48,6 @@
+ 	cur_term.c_cc[VTIME] = 0;
+ 	tcsetattr(STDIN_FILENO, TCSANOW, &cur_term);
+ 
+-	if (!alternate_buffer) {
+-		printf("\033[?1049h\033[H");
+-		fflush(stdout);
+-		alternate_buffer = true;
+-	}
+ }
+ 
+ static int client_mainloop(void) {
+@@ -117,7 +112,7 @@
+ 				pkt.len = len;
+ 				if (KEY_REDRAW && pkt.u.msg[0] == KEY_REDRAW) {
+ 					client.need_resize = true;
+-				} else if (pkt.u.msg[0] == KEY_DETACH) {
++				} else if (KEY_DETACH && pkt.u.msg[0] == KEY_DETACH) {
+ 					pkt.type = MSG_DETACH;
+ 					pkt.len = 0;
+ 					client_send_packet(&pkt);
+--- a/server.c
++++ b/server.c
+@@ -124,7 +124,8 @@
+ 	while ((pid = waitpid(-1, &server.exit_status, WNOHANG)) != 0) {
+ 		if (pid == -1)
+ 			break;
+-		server.exit_status = WEXITSTATUS(server.exit_status);
++		server.exit_status = WIFSIGNALED(server.exit_status) ?
++			128 + WTERMSIG(server.exit_status) : WEXITSTATUS(server.exit_status);
+ 		server_mark_socket_exec(true, false);
+ 	}
+ 
+@@ -178,6 +179,14 @@
+ 	unlink(sockaddr.sun_path);
+ }
+ 
++static bool server_attached(void) {
++	for (Client *c = server.clients; c; c = c->next) {
++		if (c->state == STATE_ATTACHED)
++			return true;
++	}
++	return false;
++}
++
+ static void server_mainloop(void) {
+ 	atexit(server_atexit_handler);
+ 	fd_set new_readfds, new_writefds;
+@@ -253,7 +262,8 @@
+ 						ws.ws_ypixel = client_packet.u.ws.ypixels;
+ 						ioctl(server.pty, TIOCSWINSZ, &ws);
+ 					}
+-					kill(-server.pid, SIGWINCH);
++					if (tcgetpgrp(server.pty) > 0)
++						kill(-tcgetpgrp(server.pty), SIGWINCH);
+ 					break;
+ 				case MSG_EXIT:
+ 					exit_packet_delivered = true;
+@@ -304,7 +314,7 @@
+ 			c = c->next;
+ 		}
+ 
+-		if (server.running && server.read_pty)
++		if (server.running && server.read_pty && server_attached())
+ 			FD_SET_MAX(server.pty, &new_readfds, new_fdmax);
+ 	}
+ 
+--- a/config.def.h
++++ b/config.def.h
+@@ -1,7 +1,7 @@
+ /* default command to execute if non is given and $ABDUCO_CMD is unset */
+ #define ABDUCO_CMD "dvtm"
+ /* default detach key, can be overriden at run time using -e option */
+-static char KEY_DETACH = CTRL('\\');
++static char KEY_DETACH = 0;
+ /* redraw key to send a SIGWINCH signal to underlying process
+  * (set to 0 to disable the redraw key) */
+ static char KEY_REDRAW = 0;

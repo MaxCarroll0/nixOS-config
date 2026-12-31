@@ -106,6 +106,9 @@ in
         d.en-computers
         d.en-science
       ]))
+      (pkgs.abduco.overrideAttrs (old: {
+        patches = (old.patches or [ ]) ++ [ ../patches/abduco-inline.patch ];
+      }))
       (pointedAt (pkgs-unstable.claude-agent-acp.override {
         claude-code = pkgs.writeShellScriptBin "claude" "exit 127";
       }) "CLAUDE_CODE_EXECUTABLE" claude-code)
@@ -124,7 +127,10 @@ in
     # `systemctl --user restart emacs.service`, which needs this unit to exist.
     services.emacs.enable = true;
     services.emacs.startWithUserSession = "graphical";
-    systemd.user.services.emacs.Service.Restart = lib.mkForce "always";
+    systemd.user.services.emacs.Service = {
+      Restart = lib.mkForce "always";
+      KillMode = "process";
+    };
 
     programs.emacs = {
       enable = true;

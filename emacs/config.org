@@ -73,13 +73,13 @@ The daemon always runs: systemd starts it again however it ended, quitting inclu
 
 There is only ever one Emacs. =emacs=, =$EDITOR= and the launcher open a frame on the daemon, =emacs -nw= a terminal frame. Any other option, such as =--batch= or =-Q=, runs a separate process.
 
-After a deploy the daemon restarts by itself into the new version, once it has been idle for five minutes, no file is unsaved and nothing runs in an eshell. However it quit, its frames come back with their windows, in the same workspaces and columns.
+After a deploy the daemon restarts by itself into the new version, once it has been idle for five minutes, and no file is unsaved. Programs in its eshells go on running and are attached again. However it quit, its frames come back with their windows, in the same workspaces and columns.
 
 =C-x C-c= closes a frame and ends what runs in its windows, asking about unsaved files and running programs first. =C-x 5 0= closes only the frame.
 
 Restart with =systemctl --user restart emacs.service= or =M-x my/restart-emacs-from-profile=; inspect it with =systemctl --user status emacs.service= and =journalctl --user -u emacs.service -f=.
 
-For a hard hang, run =systemctl --user kill --kill-whom=all --signal=KILL emacs.service= followed by =systemctl --user start emacs.service=.
+For a hard hang, run =systemctl --user kill --kill-whom=main --signal=KILL emacs.service=; systemd starts it again, and programs in eshells survive.
 
 #+begin_src emacs-lisp
 
@@ -93,10 +93,13 @@ For a hard hang, run =systemctl --user kill --kill-whom=all --signal=KILL emacs.
   (make-directory (locate-user-emacs-file "desktop/") t)
   (desktop-save-mode (if (daemonp) 1 -1)))
 
+(defvar eshell-programs-kept)
+
 (defun my/restart-emacs-from-profile ()
   "Save buffers and quit, after which systemd starts the daemon again."
   (interactive)
   (save-some-buffers t)
+  (setq eshell-programs-kept t)
   (kill-emacs))
 
 (defconst my/emacs-unit (expand-file-name "~/.config/systemd/user/emacs.service")
@@ -146,7 +149,7 @@ For a hard hang, run =systemctl --user kill --kill-whom=all --signal=KILL emacs.
            (my/emacs-frames)))))
 
 (defun my/emacs-save-frames ()
-  "Write down the frames on the screen, their windows and their eshells for the next Emacs."
+  "Write down the frames on the screen, and their windows for the next Emacs."
   (when-let* (((getenv "HYPRLAND_INSTANCE_SIGNATURE"))
               (addresses (ignore-errors (my/emacs-frame-addresses))))
     (call-process "hyprctl" nil nil nil "eval" "wm.reopen_save()")
@@ -155,12 +158,6 @@ For a hard hang, run =systemctl --user kill --kill-whom=all --signal=KILL emacs.
         (prin1
          (list :session (getenv "HYPRLAND_INSTANCE_SIGNATURE")
                :time (float-time)
-               :eshells (delq nil
-                              (mapcar (lambda (buffer)
-                                        (with-current-buffer buffer
-                                          (when (derived-mode-p 'eshell-mode)
-                                            (cons (buffer-name) default-directory))))
-                                      (buffer-list)))
                :frames (mapcar (lambda (entry)
                                  (cons (cdr entry)
                                        (window-state-get (frame-root-window (car entry)) t)))
@@ -183,7 +180,8 @@ For a hard hang, run =systemctl --user kill --kill-whom=all --signal=KILL emacs.
                               (set-frame-parameter frame 'name nil))))))
 
 (defun my/emacs-reopen-frames ()
-  "Open the frames of the Emacs that quit a moment ago."
+  "Open the frames of the Emacs that quit a moment ago, and its eshells if it restarted."
+  (eshell-programs-reopen-all)
   (when (file-exists-p my/emacs-frames-file)
     (let ((saved (with-temp-buffer
                    (insert-file-contents my/emacs-frames-file)
@@ -191,12 +189,6 @@ For a hard hang, run =systemctl --user kill --kill-whom=all --signal=KILL emacs.
       (delete-file my/emacs-frames-file)
       (when (and (equal (plist-get saved :session) (getenv "HYPRLAND_INSTANCE_SIGNATURE"))
                  (< (- (float-time) (plist-get saved :time)) 120))
-        (save-window-excursion
-          (pcase-dolist (`(,name . ,directory) (plist-get saved :eshells))
-            (when (and (not (get-buffer name)) (file-directory-p directory))
-              (let ((default-directory directory)
-                    (eshell-buffer-name name))
-                (eshell)))))
         (pcase-dolist (`(,address . ,state) (plist-get saved :frames))
           (with-demoted-errors "Reopening a frame: %S"
             (my/emacs-reopen-frame address state)))))))
@@ -216,6 +208,8 @@ For a hard hang, run =systemctl --user kill --kill-whom=all --signal=KILL emacs.
 (defconst my/emacs-idle-seconds 300
   "How long Emacs is left alone before it restarts with frames open.")
 
+(defvar eshell-program)
+
 (defun my/emacs-busy-p ()
   "Whether a restart now would lose something: work in a frame, an edit or a running program."
   (or (and (my/emacs-frames)
@@ -230,13 +224,15 @@ For a hard hang, run =systemctl --user kill --kill-whom=all --signal=KILL emacs.
       (seq-some (lambda (buffer) (and (buffer-file-name buffer) (buffer-modified-p buffer)))
                 (buffer-list))
       (seq-some (lambda (buffer)
-                  (or (buffer-local-value 'eat-terminal buffer)
-                      (buffer-local-value 'eshell-process-list buffer)))
+                  (and (not (buffer-local-value 'eshell-program buffer))
+                       (or (buffer-local-value 'eat-terminal buffer)
+                           (buffer-local-value 'eshell-process-list buffer))))
                 (seq-filter (lambda (buffer)
                               (with-current-buffer buffer (derived-mode-p 'eshell-mode 'eat-mode)))
                             (buffer-list)))
       (seq-some (lambda (process)
                   (and (process-query-on-exit-flag process)
+                       (not (process-get process 'eshell-program))
                        (memq (process-status process) '(run stop))))
                 (process-list))))
 
@@ -246,14 +242,15 @@ For a hard hang, run =systemctl --user kill --kill-whom=all --signal=KILL emacs.
     (unless (or (equal deployed my/emacs-unit-running)
                 (not (file-exists-p deployed)))
       (if (not (my/emacs-busy-p))
-          (kill-emacs)
+          (progn (setq eshell-programs-kept t)
+                 (kill-emacs))
         (unless (equal deployed my/emacs-update-announced)
           (setq my/emacs-update-announced deployed)
           (require 'notifications)
           (ignore-errors
             (notifications-notify
              :app-name "Emacs" :title "New Emacs deployed"
-             :body "It starts after five idle minutes, once no file is unsaved and nothing runs in an eshell, or now with SUPER+CTRL+ALT+R.")))))))
+             :body "It starts after five idle minutes, once no file is unsaved, or now with SUPER+CTRL+ALT+R.")))))))
 
 (when (and (daemonp) (file-exists-p my/emacs-unit))
   (run-with-timer 60 60 #'my/restart-emacs-when-updated))
@@ -4816,15 +4813,305 @@ Call SCROLL if the program takes no mouse."
 #+end_src
 
 * AI
+** Programs that outlive Emacs
+
+A program started in an eshell runs under =abduco=, so that it goes on while Emacs restarts. The next Emacs
+brings each eshell back with its text and attaches it to its program again. What the program prints
+meanwhile waits for it. After a crash the same happens for the eshells that were running something.
+
+Only a restart leaves programs running. Killing a buffer, closing a frame with =C-x C-c=, quitting Emacs and
+=systemctl --user stop emacs.service= end them. Pipelines, background jobs, remote programs
+and those that eshell gives a buffer of their own, such as =less= and =htop=, run under Emacs itself, and an
+automatic restart waits for them. If a command line had more to do after the running program, as in
+=make && ./run=, the rest is lost in a restart. After a crash the text above the running command is lost too.
+
+#+begin_src emacs-lisp
+
+(defvar eshell-last-input-start)
+(defvar eshell-last-input-end)
+(defvar eshell-buffer-name)
+(defvar eshell-banner-message)
+
+(defconst eshell-programs-directory
+  (expand-file-name "emacs-programs/" (or (getenv "XDG_RUNTIME_DIR") temporary-file-directory))
+  "Where the sockets of running programs are, and a note about each.")
+
+(defvar eshell-programs-file
+  (expand-file-name "emacs/eshells.eld" (or (getenv "XDG_STATE_HOME") "~/.local/state"))
+  "Where the eshells of an Emacs that restarts wait for the next one.")
+
+(defconst eshell-programs-text-limit 200000
+  "Most characters of an eshell that are kept over a restart.")
+
+(defvar eshell-programs-abduco (and (daemonp) (executable-find "abduco"))
+  "The program that keeps others running, or nil.")
+
+(defvar eshell-programs-attaching nil
+  "Name of the program that is being attached, if any.")
+
+(defvar eshell-programs-output nil
+  "What the program that is being attached had printed.")
+
+(defvar eshell-programs-kept nil
+  "Whether programs go on running after this Emacs.")
+
+(defvar-local eshell-program nil
+  "Name of the program running in this eshell.")
+
+(defun eshell-programs-note (name)
+  "File that describes the program NAME."
+  (expand-file-name (concat name ".eld") eshell-programs-directory))
+
+(defun eshell-programs-environment ()
+  "Environment in which `abduco' finds its sockets."
+  (cons (concat "ABDUCO_SOCKET_DIR=" eshell-programs-directory) process-environment))
+
+(defun eshell-programs-running ()
+  "Alist of the names and process ids of running programs."
+  (when (and eshell-programs-abduco (file-directory-p eshell-programs-directory))
+    (let ((process-environment (eshell-programs-environment))
+          (default-directory "/"))
+      (delq nil
+            (mapcar (lambda (line)
+                      (pcase (split-string line "\t" t " +")
+                        (`(,_ ,_ ,pid ,name) (cons name (string-to-number pid)))))
+                    (cdr (ignore-errors (process-lines eshell-programs-abduco))))))))
+
+(defun eshell-programs-end (name)
+  "End the program NAME."
+  (ignore-errors (delete-file (eshell-programs-note name)))
+  (when-let* ((pid (alist-get name (eshell-programs-running) nil nil #'equal)))
+    (signal-process pid 'TERM)))
+
+(defun eshell-programs-command ()
+  "Text of the command that this eshell is running."
+  (string-trim (buffer-substring-no-properties eshell-last-input-start eshell-last-input-end)))
+
+(defun eshell-programs-describe (name)
+  "Note that this eshell runs the program NAME, for an Emacs that starts after a crash."
+  (let ((note (list :name (buffer-name) :directory default-directory
+                    :program name :command (eshell-programs-command)))
+        (print-length nil))
+    (with-file-modes #o600
+      (with-temp-file (eshell-programs-note name) (prin1 note (current-buffer))))))
+
+(defun eshell-programs-start (run &rest arguments)
+  "Call RUN with ARGUMENTS so that the program it starts in a terminal outlives Emacs."
+  (if (or (null eshell-programs-abduco) (file-remote-p default-directory))
+      (apply run arguments)
+    (pcase-let* ((`(,_ ,command ,options) arguments)
+                 (program (cons (file-local-name (expand-file-name command)) options))
+                 (make (symbol-function 'make-process))
+                 (name (or eshell-programs-attaching
+                           (format "%d-%s" (emacs-pid) (format-time-string "%s%6N"))))
+                 (process-environment (eshell-programs-environment)))
+      (unless (string-empty-p (or eshell-programs-output ""))
+        (eshell-interactive-print (concat eshell-programs-output "\n")))
+      (cl-letf (((symbol-function 'make-process)
+                 (lambda (&rest plist)
+                   (let* ((line (plist-get plist :command))
+                          (in-terminal (and (> (length line) (length program))
+                                            (not (memq 'pipe (flatten-tree
+                                                              (plist-get plist :connection-type))))))
+                          (before (butlast line (length program))))
+                     (if (not (and in-terminal (equal line (append before program))))
+                         (apply make plist)
+                       (unless eshell-programs-attaching
+                         (make-directory eshell-programs-directory t)
+                         (setf (plist-get plist :command)
+                               (append before (list eshell-programs-abduco "-q" "-c" name) program)))
+                       (let ((process (apply make plist)))
+                         (process-put process 'eshell-program name)
+                         (setq eshell-program name)
+                         (eshell-programs-describe name)
+                         process))))))
+        (apply run arguments)))))
+
+(defun eshell-programs-after (process _message)
+  "Forget the program of PROCESS once it has ended, and end it if only its terminal has."
+  (when-let* (((memq (process-status process) '(exit signal)))
+              ((not eshell-programs-kept))
+              (name (process-get process 'eshell-program)))
+    (if (eq (process-status process) 'signal)
+        (eshell-programs-end name)
+      (ignore-errors (delete-file (eshell-programs-note name))))
+    (when (buffer-live-p (process-buffer process))
+      (with-current-buffer (process-buffer process)
+        (when (equal eshell-program name) (setq eshell-program nil))))))
+
+(defun eshell-programs-end-here ()
+  "End the program of this eshell, whose buffer is being killed."
+  (when (and eshell-program (not eshell-programs-kept))
+    (eshell-programs-end eshell-program)))
+
+(with-eval-after-load 'eat
+  (advice-add 'eat--eshell-adjust-make-process-args :around #'eshell-programs-start)
+  (advice-add 'eat--eshell-sentinel :after #'eshell-programs-after))
+(add-hook 'eshell-mode-hook
+          (lambda () (add-hook 'kill-buffer-hook #'eshell-programs-end-here nil t)))
+
+(defun eshell-programs-text (start end)
+  "Text between START and END with its colours, and without what cannot be written down."
+  (let ((text (buffer-substring (max start (- end eshell-programs-text-limit)) end))
+        (position 0))
+    (while (< position (length text))
+      (let* ((next (or (next-property-change position text) (length text)))
+             (face (or (get-text-property position 'face text)
+                       (get-text-property position 'font-lock-face text))))
+        (set-text-properties position next (and face (list 'font-lock-face face)) text)
+        (setq position next)))
+    (if (ignore-errors (read (prin1-to-string text))) text (substring-no-properties text))))
+
+(defun eshell-programs-output-end ()
+  "End of the output to keep: without the screen of a program that fills it, which is drawn again."
+  (if (and eat-terminal (eat-term-in-alternative-display-p eat-terminal))
+      (max eshell-last-input-end (eat-term-display-beginning eat-terminal))
+    (if eat-terminal (eat-term-end eat-terminal) (point-max))))
+
+(defun eshell-programs-modes (terminal)
+  "Escape sequences that put a new terminal in the modes that a program set in TERMINAL."
+  (mapconcat
+   (lambda (mode) (format "\e[?%d%s" (abs mode) (if (> mode 0) "h" "l")))
+   (delq nil
+         (list (and (eat-term-in-alternative-display-p terminal) 1049)
+               (and (eat--t-term-keypad-mode terminal) 1)
+               (and (eat--t-term-bracketed-yank terminal) 2004)
+               (and (eat--t-term-focus-event-mode terminal) 1004)
+               (pcase (eat--t-term-mouse-mode terminal)
+                 ('x10 9) ('normal 1000) ('button-event 1002) ('any-event 1003))
+               (and (eq (eat--t-term-mouse-encoding terminal) 'sgr) 1006)
+               (and (not (eat--t-term-cur-visible-p terminal)) -25)))))
+
+(defun eshell-programs-snapshot ()
+  "Description of this eshell from which `eshell-programs-reopen' makes it again."
+  (let ((prompt (save-excursion
+                  (goto-char (if eshell-program eshell-last-input-start (point-max)))
+                  (pos-bol)))
+        (print-length nil))
+    (append
+     (list :name (buffer-name) :directory default-directory
+           :text (eshell-programs-text (point-min) prompt))
+     (when eshell-program
+       (list :program eshell-program
+             :command (eshell-programs-command)
+             :modes (and eat-terminal (eshell-programs-modes eat-terminal))
+             :output (string-trim-right
+                      (eshell-programs-text eshell-last-input-end (eshell-programs-output-end))))))))
+
+(defun eshell-programs-save ()
+  "Write down every eshell for the next Emacs."
+  (let ((eshells (delq nil (mapcar (lambda (buffer)
+                                     (with-current-buffer buffer
+                                       (when (derived-mode-p 'eshell-mode)
+                                         (with-demoted-errors "Saving an eshell: %S"
+                                           (eshell-programs-snapshot)))))
+                                   (buffer-list))))
+        (print-length nil)
+        (print-level nil))
+    (with-file-modes #o600
+      (with-temp-file eshell-programs-file
+        (prin1 (list :time (float-time) :eshells eshells) (current-buffer))))))
+
+(defun eshell-programs-attach (program command output modes)
+  "Attach this eshell to PROGRAM, as if it had just run COMMAND and printed OUTPUT.
+MODES are the escape sequences with which the program had set up its terminal."
+  (goto-char (point-max))
+  (insert command)
+  (let ((eshell-programs-attaching program)
+        (eshell-programs-output output)
+        (parse (symbol-function 'eshell-parse-command)))
+    (cl-letf (((symbol-function 'eshell-parse-command)
+               (lambda (&rest _)
+                 (funcall parse (format "%s -q -a %s" eshell-programs-abduco program) nil t))))
+      (eshell-send-input)))
+  (when-let* ((modes)
+              (process (eshell-head-process)))
+    (funcall (process-filter process) process modes))
+  (run-with-timer 0.4 nil #'eshell-programs-redraw (current-buffer)))
+
+(defun eshell-programs-redraw (buffer)
+  "Have the program in BUFFER draw its screen, which programs do when the size changes."
+  (when-let* (((buffer-live-p buffer))
+              (process (with-current-buffer buffer (eshell-head-process)))
+              ((process-live-p process))
+              (size (with-current-buffer buffer (eat-term-size eat-terminal))))
+    (set-process-window-size process (max 1 (1- (cdr size))) (car size))
+    (run-with-timer 0.2 nil (lambda ()
+                              (when (process-live-p process)
+                                (set-process-window-size process (cdr size) (car size)))))))
+
+(defun eshell-programs-reopen (eshell)
+  "Make the buffer that ESHELL describes, attached to its program if that still runs."
+  (let* ((name (plist-get eshell :name))
+         (directory (plist-get eshell :directory))
+         (default-directory (if (file-directory-p directory) directory "~/"))
+         (eshell-buffer-name name)
+         (eshell-banner-message "")
+         (running (assoc (plist-get eshell :program) (eshell-programs-running))))
+    (unless (get-buffer name)
+      (with-current-buffer (get-buffer-create name)
+        (insert (or (plist-get eshell :text) "")))
+      (with-current-buffer (save-window-excursion (eshell))
+        (when-let* ((command (plist-get eshell :command)))
+          (if running
+              (eshell-programs-attach (car running) command
+                                      (plist-get eshell :output) (plist-get eshell :modes))
+            (let ((inhibit-read-only t))
+              (save-excursion
+                (goto-char (point-max))
+                (goto-char (pos-bol))
+                (insert command "\n" (or (plist-get eshell :output) "") "\n")))))
+        (rename-buffer name t)))))
+
+(defun eshell-programs-reopen-all ()
+  "Make the eshells of the last Emacs again, and one for any program left without."
+  (require 'eshell)
+  (require 'em-banner)
+  (let ((saved (and (file-exists-p eshell-programs-file)
+                    (with-temp-buffer
+                      (insert-file-contents eshell-programs-file)
+                      (ignore-errors (read (current-buffer)))))))
+    (ignore-errors (delete-file eshell-programs-file))
+    (dolist (eshell (plist-get saved :eshells))
+      (with-demoted-errors "Reopening an eshell: %S" (eshell-programs-reopen eshell)))
+    (let ((shown (mapcar (lambda (buffer) (buffer-local-value 'eshell-program buffer)) (buffer-list)))
+          (running (eshell-programs-running)))
+      (when (file-directory-p eshell-programs-directory)
+        (dolist (note (directory-files eshell-programs-directory t "\\.eld\\'"))
+          (let ((eshell (with-temp-buffer
+                          (insert-file-contents note)
+                          (ignore-errors (read (current-buffer))))))
+            (cond ((not (assoc (plist-get eshell :program) running)) (delete-file note))
+                  ((not (member (plist-get eshell :program) shown))
+                   (with-demoted-errors "Reopening an eshell: %S" (eshell-programs-reopen eshell))))))))))
+
+(defun eshell-programs-restarting-p ()
+  "Whether systemd is restarting Emacs rather than stopping it, or cannot be asked."
+  (with-temp-buffer
+    (or (not (eql 0 (ignore-errors
+                      (call-process "systemctl" nil t nil
+                                    "--user" "list-jobs" "--no-legend" "--plain"))))
+        (string-match-p "^ *[0-9]+ +emacs\\.service +restart" (buffer-string)))))
+
+(defun eshell-programs-before-exit ()
+  "Keep the eshells and their programs if Emacs restarts, and end the programs if it does not."
+  (setq eshell-programs-kept (or eshell-programs-kept (eshell-programs-restarting-p)))
+  (if eshell-programs-kept
+      (eshell-programs-save)
+    (dolist (buffer (buffer-list))
+      (with-current-buffer buffer (eshell-programs-end-here)))))
+
+(when (daemonp)
+  (add-hook 'kill-emacs-hook #'eshell-programs-before-exit))
+
+#+end_src
+
 ** Eshell names
 
 A shell is named by its directory and the command running in it, as in =*eshell ~/notes: claude agents*=,
 and by its directory alone when idle. Shells with other names, such as those of =project-eshell=, keep them.
 
 #+begin_src emacs-lisp
-
-(defvar eshell-last-input-start)
-(defvar eshell-last-input-end)
 
 (defconst eshell-name-command-width 40
   "Most characters of a command shown in a shell's name.")
