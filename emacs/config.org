@@ -1340,50 +1340,12 @@ In BEACON the first puts cursors on the same THING elsewhere, the next on every 
 
 #+end_src
 
-Every buffer has NORMAL state behind =<escape>= (or Caps Lock). In buffers with their own single-key commands (Ibuffer, Dired, Magit), =i= or =I= goes back to those keys. In NORMAL =n= and =p= move through the candidates of a minibuffer and =q= quits.
-
-The state carries over to a buffer opened in a window: from INSERT it opens in INSERT, else in NORMAL. Going between windows already open changes neither. A minibuffer opens in the state of the window it was called from, but one that asks for a single key or a password is always in INSERT.
+Every buffer has NORMAL state behind =<escape>= (or Caps Lock). In buffers with their own single-key commands (Ibuffer, Dired, Magit), =i= or =I= goes back to those keys. A minibuffer opens in INSERT; in NORMAL =n= and =p= move through the candidates and =q= quits.
 
 #+begin_src emacs-lisp
 
-(defvar my/meow-carried-state 'normal
-  "State of the last selected window that was not a minibuffer: insert or normal.")
-
-(defun my/meow-carry-to-window ()
-  "Give a buffer just opened in the selected window the state it was opened from."
-  (let* ((window (selected-window))
-         (buffer (window-buffer window)))
-    (unless (window-minibuffer-p window)
-      (with-current-buffer buffer
-        (when (and (bound-and-true-p meow-mode)
-                   (not (eq (window-parameter window 'my/meow-buffer) buffer))
-                   (memq meow--current-state '(normal insert))
-                   (or (eq my/meow-carried-state 'normal)
-                       (not buffer-read-only)
-                       (derived-mode-p 'eat-mode 'eshell-mode)))
-          (meow--switch-state my/meow-carried-state))
-        (set-window-parameter window 'my/meow-buffer buffer)
-        (setq my/meow-carried-state
-              (if (eq (bound-and-true-p meow--current-state) 'insert) 'insert 'normal))))))
-
-(defun my/meow-single-key-prompt-p ()
-  "Whether this minibuffer gives letters a meaning of their own, or hides a password."
-  (or (bound-and-true-p read-passwd-mode)
-      (lookup-key (current-local-map) [remap self-insert-command])
-      (not (memq (lookup-key (current-local-map) "y") '(nil self-insert-command)))))
-
-(defun my/meow-calling-state ()
-  "State of the window this minibuffer was called from: insert or normal."
-  (let ((window (minibuffer-selected-window)))
-    (if (and window (not (window-minibuffer-p window)))
-        (if (eq (buffer-local-value 'meow--current-state (window-buffer window)) 'insert) 'insert 'normal)
-      my/meow-carried-state)))
-
 (defun my/meow-minibuffer-setup ()
-  "Open a minibuffer in the state it was called from, unless it asks for a single key."
-  (let ((state (if (my/meow-single-key-prompt-p) 'insert (my/meow-calling-state))))
-    (meow-mode 1)
-    (meow--switch-state state)))
+  (meow-mode 1))
 
 (defun my/meow-leave-temp-normal (&rest _)
   (setq meow--temp-normal nil))
@@ -1394,10 +1356,6 @@ The state carries over to a buffer opened in a window: from INSERT it opens in I
         (seq-remove (lambda (entry) (eq (car entry) 'minibufferp))
                     meow-update-cursor-functions-alist))
   (keymap-set minibuffer-local-map "<remap> <meow-quit>" #'abort-recursive-edit)
-  (walk-windows (lambda (window) (set-window-parameter window 'my/meow-buffer (window-buffer window)))
-                nil t)
-  (add-hook 'post-command-hook #'my/meow-carry-to-window 90)
-  (add-hook 'window-state-change-hook #'my/meow-carry-to-window)
   (add-hook 'minibuffer-setup-hook #'my/meow-minibuffer-setup 90)
   (advice-add 'meow--switch-to-normal :before #'my/meow-leave-temp-normal))
 
@@ -3387,10 +3345,13 @@ versions, which reach other applications, come later with the bridge.
 
 The window manager gives every app =C-w=, =M-w=, =C-y= and =M-y= over the clipboard. A watcher passes text copied elsewhere to =wm-kill-ring-add=, and =M-y= in an app takes the next older kill from =wm-kill-ring-pop=, so Emacs and the desktop rotate the same ring.
 
+The system clipboard comes first: every kill in Emacs goes to it, meow's =s= and =y= included, and every yank takes what it holds. The ring is its history.
+
 #+begin_src emacs-lisp
 
 (setq kill-do-not-save-duplicates t
-      yank-pop-change-selection t)
+      yank-pop-change-selection t
+      meow-use-clipboard t)
 
 (defun wm-kill-ring-seen (text)
   "Record that TEXT, now on the clipboard, is already on the kill ring."
@@ -3549,8 +3510,7 @@ already selected.
         (display-buffer-overriding-action '(display-buffer-same-window)))
     (eshell t))
   (delete-other-windows)
-  (setq my/meow-carried-state 'insert)
-  (my/meow-carry-to-window)
+  (meow--switch-state 'insert)
   (when command
     (goto-char (point-max))
     (insert (mapconcat #'eshell-quote-argument command " "))

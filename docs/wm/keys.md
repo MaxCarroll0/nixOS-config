@@ -73,7 +73,10 @@ Text is cut, copied and pasted with Emacs's keys in every app, and `C-c` and `C-
 | `C-y` | `SPC y` | `yank`: paste the latest kill |
 | `M-y` | `SPC m y` | `yank-pop`: replace the yank with the next older kill |
 
-There is one ring, Emacs's own. `wm-kill-ring.service` puts text copied in other apps on it, except
+The system clipboard comes first: every kill, in Emacs too, goes to it and every yank takes what it
+holds. When the app that owns it closes, `wm-kill-ring.service` puts the text back.
+
+Its history is one ring, Emacs's own. The service puts text copied in other apps on it, except
 text a password manager marks as sensitive, and `M-y` rotates it. `C-w`, `M-w` and `C-y` do not
 need Emacs; `M-y` does nothing without it. `M-y` replaces the text with the app's own undo
 (`C-z`) and only straight after a yank; after any other key it yanks the older kill at the cursor.

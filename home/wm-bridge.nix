@@ -42,11 +42,25 @@ let
   '';
 
   killRingAdd = pkgs.writeShellScript "wm-kill-ring-add" ''
-    [ "''${CLIPBOARD_STATE:-data}" = data ] || exit 0
     umask 077
+    latest="$XDG_RUNTIME_DIR/wm-clipboard"
+    case "''${CLIPBOARD_STATE:-data}" in
+      data) ;;
+      nil)
+        ${pkgs.coreutils}/bin/sleep 0.2
+        if [ -s "$latest" ] && ! ${pkgs.wl-clipboard}/bin/wl-paste --list-types > /dev/null 2>&1; then
+          ${pkgs.wl-clipboard}/bin/wl-copy --type text/plain < "$latest"
+        fi
+        exit 0
+        ;;
+      *) exit 0 ;;
+    esac
     text=$(${pkgs.coreutils}/bin/mktemp -p "$XDG_RUNTIME_DIR" wm-kill-ring.XXXXXX)
     trap '${pkgs.coreutils}/bin/rm -f "$text"' EXIT
     ${pkgs.coreutils}/bin/cat > "$text"
+    [ -s "$text" ] || exit 0
+    ${pkgs.coreutils}/bin/cp "$text" "$text.latest"
+    ${pkgs.coreutils}/bin/mv "$text.latest" "$latest"
     ${pkgs.coreutils}/bin/timeout 5 emacsclient -a false \
       --eval "(wm-kill-ring-add \"$text\")" > /dev/null 2>&1 || true
   '';
@@ -79,7 +93,7 @@ in
 
     systemd.user.services.wm-kill-ring = {
       Unit = {
-        Description = "Put text copied in other apps on the Emacs kill ring";
+        Description = "Keep the clipboard, and put text copied in other apps on the Emacs kill ring";
         PartOf = [ "hyprland-session.target" ];
         After = [ "hyprland-session.target" ];
       };

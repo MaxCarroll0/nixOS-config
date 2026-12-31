@@ -5,7 +5,7 @@ local M = {}
 local own_keys = {
     "^emacs$", "^minecraft", "^steam_app_", "^gamescope$", "^virt%-", "^remote%-viewer$",
 }
-local terminals = { "^kitty$", "^foot$", "ghostty$" }
+local terminals = { "^%.?kitty", "^%.?foot", "^%.?ghostty" }
 
 local modifier_codes = {
     [37] = true, [50] = true, [62] = true, [64] = true, [66] = true,
@@ -29,10 +29,18 @@ local function panel_has_keyboard()
     return false
 end
 
+local function program_of(window)
+    local file = window.pid and io.open("/proc/" .. window.pid .. "/comm")
+    if not file then return "" end
+    local name = file:read("l") or ""
+    file:close()
+    return name
+end
+
 local function kind_of(window)
-    local class = window and window.class and window.class:lower() or ""
-    if matches(class, own_keys) then return "own" end
-    if matches(class, terminals) then return "terminal" end
+    if not window then return "app" end
+    if matches((window.class or ""):lower(), own_keys) then return "own" end
+    if matches(program_of(window), terminals) then return "terminal" end
     return "app"
 end
 
