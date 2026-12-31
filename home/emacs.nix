@@ -31,13 +31,33 @@ in
   };
 
   config = {
-    home.sessionVariables.EDITOR = "emacs";
+    home.sessionVariables = {
+      EDITOR = "emacs";
+      TERMINAL = lib.mkIf config.local.emacs.guiToolkit "eshell-terminal";
+    };
+
+    xdg.terminal-exec = lib.mkIf config.local.emacs.guiToolkit {
+      enable = true;
+      settings.default = [
+        "eshell-terminal.desktop"
+        "kitty.desktop"
+      ];
+    };
 
     xdg.desktopEntries = lib.mkIf config.local.emacs.guiToolkit {
       emacsclient = {
         name = "Emacs (Client)";
         exec = "emacs %F";
         noDisplay = true;
+      };
+      eshell-terminal = {
+        name = "Eshell";
+        exec = "eshell-terminal";
+        icon = "utilities-terminal";
+        categories = [
+          "System"
+          "TerminalEmulator"
+        ];
       };
       emacs-mail = {
         name = "Emacs (Mail)";
@@ -58,6 +78,11 @@ in
           text = builtins.readFile ../pkgs/emacs-frame.sh;
         }
       ))
+      (pkgs.writeShellApplication {
+        name = "eshell-terminal";
+        runtimeEnv.EMACS_PACKAGE = config.programs.emacs.finalPackage;
+        text = builtins.readFile ../pkgs/eshell-terminal.sh;
+      })
       (pkgs.writeShellApplication {
         name = "liana-window";
         runtimeInputs = with pkgs; [

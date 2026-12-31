@@ -10,6 +10,19 @@
  (defun eat--t-handle-output (output)
    "Parse and evaluate OUTPUT."
    (let ((index 0))
+@@ -3531,10 +3534,10 @@
+                   (eat--t-cur-left n))
+                  ;; CSI <n> E.
+                  (`((?E) nil ((,n)))
+-                  (eat--t-beg-of-prev-line n))
++                  (eat--t-beg-of-next-line n))
+                  ;; CSI <n> F.
+                  (`((?F) nil ((,n)))
+-                  (eat--t-beg-of-next-line n))
++                  (eat--t-beg-of-prev-line n))
+                  ;; CSI <n> G.
+                  ;; CSI <n> `.
+                  (`((,(or ?G ?`)) nil ((,n)))
 @@ -3542,7 +3545,9 @@
                   ;; CSI <n> ; <m> H
                   ;; CSI <n> ; <m> f

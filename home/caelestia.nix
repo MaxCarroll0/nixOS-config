@@ -298,9 +298,9 @@ in
       mv "$f.tmp" "$f"
     '';
 
-    home.activation.caelestiaBatteryGuard = lib.hm.dag.entryAfter [ "caelestiaVpnIcon" ] ''
+    home.activation.caelestiaGeneral = lib.hm.dag.entryAfter [ "caelestiaVpnIcon" ] ''
       f="${config.xdg.configHome}/caelestia/shell.json"
-      ${lib.getExe pkgs.jq} '.general.battery.criticalLevel = 0' "$f" > "$f.tmp"
+      ${lib.getExe pkgs.jq} '.general.battery.criticalLevel = 0 | .general.apps.terminal = ["eshell-terminal"]' "$f" > "$f.tmp"
       mv "$f.tmp" "$f"
     '';
 

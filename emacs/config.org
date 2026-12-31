@@ -160,7 +160,7 @@ For a hard hang, run =systemctl --user kill --kill-whom=all --signal=KILL emacs.
 #+end_src
 
 ** Font
-FiraCode for programming and terminals. Claude's stars are missing from it and from Mononoki, and Unifont draws them wider than a cell.
+FiraCode for programming and terminals. Claude's stars and =⎿=, and signs such as =⚠=, are missing from it and from Mononoki, and the fonts found for them otherwise are wider or taller than a cell.
 #+begin_src emacs-lisp
 (defun my/set-code-font ()
   (setq buffer-face-mode-face
@@ -169,7 +169,8 @@ FiraCode for programming and terminals. Claude's stars are missing from it and f
 
 (add-hook 'prog-mode-hook #'my/set-code-font)
 
-(set-fontset-font t '(?✢ . ?❋) "DejaVu Sans Mono" nil 'prepend)
+(dolist (range '((?✢ . ?❋) (?⌀ . ?⏿) (?☀ . ?⛿)))
+  (set-fontset-font t range "DejaVu Sans Mono" nil 'prepend))
 #+end_src
 
 * Packages
@@ -729,6 +730,30 @@ through =wm-light-windows= while the window manager is in NORMAL.
     (wm-paint-fill)
     t))
 
+(defun palette-colour-selection ()
+  "Colour the selection, the current line and meow's cursors for the palette."
+  (let ((dark (equal (palette-role "polarity") "dark")))
+    (set-face-attribute 'region nil
+                        :background (palette-role (if dark "accent-alt" "sel-bg"))
+                        :foreground (palette-role (if dark "bg" "sel-fg")))
+    (set-face-attribute 'hl-line nil
+                        :background (if dark (palette-role "surface") 'unspecified))
+    (set-face-attribute 'secondary-selection nil
+                        :background (palette-blend (palette-role "accent-alt") (palette-role "bg") 0.35)))
+  (meow--prepare-face))
+
+(defun palette-colour-terminal ()
+  "Give terminal programs the palette's sixteen colours, as kitty does."
+  (require 'ansi-color)
+  (seq-do-indexed
+   (lambda (name index)
+     (let ((colour (palette-role (format "ansi%d" index))))
+       (set-face-attribute (intern (concat "ansi-color-" name)) nil
+                           :foreground colour :background colour)))
+   '("black" "red" "green" "yellow" "blue" "magenta" "cyan" "white"
+     "bright-black" "bright-red" "bright-green" "bright-yellow"
+     "bright-blue" "bright-magenta" "bright-cyan" "bright-white")))
+
 (defun wm-theme-reload (&optional path)
   "Load the palette at PATH and restyle faces from its roles."
   (interactive)
@@ -740,8 +765,6 @@ through =wm-light-windows= while the window manager is in NORMAL.
               (json-parse-buffer :object-type 'alist :false-object nil)))
       (when wm-lit (setq wm-lit t))
       (set-face-attribute 'default nil :foreground (palette-role "fg"))
-      (set-face-attribute 'region nil
-                          :background (palette-role "sel-bg") :foreground (palette-role "sel-fg"))
       (set-face-attribute 'mode-line nil
                           :background (palette-role "surface") :foreground (palette-role "fg")
                           :box nil)
@@ -757,6 +780,8 @@ through =wm-light-windows= while the window manager is in NORMAL.
       (set-face-attribute 'ribbon-locked nil :foreground (palette-role "info"))
       (set-face-attribute 'scroll-bar nil :foreground (palette-role "overlay"))
       (set-face-attribute 'cursor nil :background (palette-role "accent"))
+      (palette-colour-selection)
+      (palette-colour-terminal)
       (palette-colour-popups)
       (wm-paint-fill)
       t)))
@@ -2653,18 +2678,33 @@ already selected.
     (file-name-as-directory
      (if (and directory (file-accessible-directory-p directory)) directory "~"))))
 
+(defun wm--open-eshell (directory &optional command)
+  "Open a new eshell in its own frame, in DIRECTORY, running COMMAND if given."
+  (select-frame-set-input-focus
+   (make-frame `((window-system . pgtk)
+                 (display . ,(getenv "WAYLAND_DISPLAY"))
+                 (client . nowait))))
+  (let ((default-directory (file-name-as-directory directory))
+        (display-buffer-overriding-action '(display-buffer-same-window)))
+    (eshell t))
+  (delete-other-windows)
+  (meow-insert)
+  (when command
+    (goto-char (point-max))
+    (insert (mapconcat #'eshell-quote-argument command " "))
+    (eshell-send-input)))
+
+(defun my/eshell-terminal ()
+  "Open eshell for eshell-terminal, which passes a directory and a command."
+  (let ((directory (pop server-eval-args-left))
+        (command server-eval-args-left))
+    (setq server-eval-args-left nil)
+    (run-at-time 0 nil #'wm--open-eshell directory command)
+    t))
+
 (defun wm--open-eshell-here ()
-  "Open a new eshell in its own frame, in the focused window's directory."
-  (let ((directory (wm--focused-directory)))
-    (select-frame-set-input-focus
-     (make-frame `((window-system . pgtk)
-                   (display . ,(getenv "WAYLAND_DISPLAY"))
-                   (client . nowait))))
-    (let ((default-directory directory)
-          (display-buffer-overriding-action '(display-buffer-same-window)))
-      (eshell t))
-    (delete-other-windows)
-    (meow-insert)))
+  "Open eshell in the focused window's directory."
+  (wm--open-eshell (wm--focused-directory)))
 
 (defun wm-eshell-here ()
   "Open eshell for the window manager, without keeping its key press waiting."
@@ -2783,7 +2823,7 @@ Read EPUBs with nov.el.
 * Terminal
 ** Eat
 
-Pure-elisp terminal, with =eat-eshell-mode= upgrading eshell visual commands. Meow normal ↔ eat-emacs-mode, meow insert ↔ eat-semi-char-mode. =<escape>= in semi-char must be rebound because eat otherwise forwards it to the terminal. A second =<escape>=, from NORMAL, goes to the terminal program, so Claude can be interrupted or left. =i= moves Claude's cursor to point when point is in its prompt box, and the meow editing commands there run on a copy of the line and type the difference. =C-l= is resent on window-size change because fullscreen TUIs cache cells and leave restored rows blank. A TUI emits many full-screen repaints a second and eat renders each one, so output latency follows the cursor: at the default 33ms a background terminal cost 969ms of emulation per burst, and batching at 500ms brought the same burst to 37ms by collapsing the intermediate frames.
+Pure-elisp terminal, with =eat-eshell-mode= upgrading eshell visual commands. Meow normal ↔ eat-emacs-mode, meow insert ↔ eat-semi-char-mode. =<escape>= in semi-char must be rebound because eat otherwise forwards it to the terminal. A second =<escape>=, from NORMAL, goes to the terminal program, so Claude can be interrupted or left. =i= moves Claude's cursor to point when point is in its prompt box, and the meow editing commands there run on a copy of the line and type the difference. BEACON needs a real buffer, so =G= in the prompt sends =C-g=, with which Claude opens it in =$EDITOR=. =S-<return>= starts a new line. The wheel, =C-v=, =M-v=, and =j= and =k= at the edge of the screen, scroll the program from NORMAL too, since a fullscreen TUI leaves Emacs no scrollback. =C-l= is resent on window-size change because fullscreen TUIs cache cells and leave restored rows blank. A TUI emits many full-screen repaints a second and eat renders each one, so output latency follows the cursor: at the default 33ms a background terminal cost 969ms of emulation per burst, and batching at 500ms brought the same burst to 37ms by collapsing the intermediate frames.
 
 #+begin_src emacs-lisp
 
@@ -2813,18 +2853,36 @@ Pure-elisp terminal, with =eat-eshell-mode= upgrading eshell visual commands. Me
 
   (define-key eat-semi-char-mode-map (kbd "<escape>") #'meow-insert-exit)
   (define-key eat-eshell-semi-char-mode-map (kbd "<escape>") #'meow-insert-exit)
+  (defun my/eat-newline ()
+    "Send Shift+Enter as Alt+Enter, which terminal programs read as a new line."
+    (interactive)
+    (eat-term-send-string eat-terminal "\e\r"))
+  (dolist (map (list eat-semi-char-mode-map eat-char-mode-map
+                     eat-eshell-semi-char-mode-map eat-eshell-char-mode-map))
+    (define-key map (kbd "S-<return>") #'my/eat-newline))
+
   (define-key eat-semi-char-mode-map (kbd "s-<f12>") #'wm-leader)
   (define-key eat-eshell-semi-char-mode-map (kbd "s-<f12>") #'wm-leader)
 
   (add-hook 'eshell-mode-hook #'my/set-code-font)
   (add-hook 'eat-mode-hook #'my/set-code-font)
 
+  (defvar-local my/eat-cursor-hidden nil
+    "Non-nil while the terminal program hides its cursor.")
+
   (defun my/eat-meow-cursor (&rest _)
     "Show the meow cursor in a terminal unless its program hides the cursor."
-    (when (and (bound-and-true-p meow-mode) cursor-type)
+    (setq my/eat-cursor-hidden (not cursor-type))
+    (when (bound-and-true-p meow-mode)
       (eat--cursor-blink-mode -1)
       (meow--update-cursor)))
   (advice-add 'eat--set-cursor :after #'my/eat-meow-cursor)
+
+  (defun my/eat-hide-cursor (&rest _)
+    "Leave out the INSERT cursor when the terminal program hides its own."
+    (when (and eat-terminal my/eat-cursor-hidden (meow-insert-mode-p))
+      (setq cursor-type nil)))
+  (advice-add 'meow--update-cursor :after #'my/eat-hide-cursor)
 
   (defvar my/eat-display-table
     (let ((table (make-display-table)))
@@ -2860,8 +2918,12 @@ Claude Code sends pointer shapes only to terminals it knows by name."
     "Leave the screen to the terminal program."
     (setq my/eat-shell-completion
           (cons completion-at-point-functions completion-in-region-function))
-    (setq-local truncate-lines t
+    (global-hl-line-unhighlight)
+    (setq-local global-hl-line-mode nil
+                auto-hscroll-mode nil
+                truncate-lines t
                 buffer-display-table my/eat-display-table
+                buffer-undo-list t
                 completion-at-point-functions (list #'my/eat-capf)
                 completion-in-region-function #'my/eat-complete-in-region)
     (completion-preview-mode -1)
@@ -2869,8 +2931,11 @@ Claude Code sends pointer shapes only to terminals it knows by name."
 
   (defun my/eat-eshell-leave-program ()
     "Undo `my/eat-eshell-enter-program'."
-    (kill-local-variable 'truncate-lines)
+    (mapc #'kill-local-variable
+          '(global-hl-line-mode auto-hscroll-mode truncate-lines))
     (kill-local-variable 'buffer-display-table)
+    (setq buffer-undo-list nil
+          my/eat-cursor-hidden nil)
     (when (overlayp my/eat-pointer-overlay)
       (delete-overlay my/eat-pointer-overlay)
       (setq my/eat-pointer-overlay nil))
@@ -3046,6 +3111,110 @@ The command edits a copy of the line, and the program is sent the difference."
         (eat-term-send-string eat-terminal "\C-_")
       (apply undo arguments)))
   (advice-add 'meow-undo :around #'my/eat-undo-prompt)
+
+  (defun my/eat-grab-prompt (grab &rest arguments)
+    "Open a program's prompt in Emacs for BEACON, else call GRAB with ARGUMENTS."
+    (if (and eat-terminal (my/eat-prompt-row))
+        (progn
+          (meow--cancel-selection)
+          (eat-term-send-string eat-terminal "\C-g"))
+      (apply grab arguments)))
+  (advice-add 'meow-grab :around #'my/eat-grab-prompt)
+
+  (defconst my/eat-wheel-interval 0.04
+    "Seconds between the wheel messages sent to a terminal program.")
+  (defvar-local my/eat-wheel-timer nil)
+  (defvar-local my/eat-wheel-pending nil
+    "The last wheel event not yet sent, and the lines to scroll by.")
+
+  (defun my/eat-wheel-send (buffer)
+    "Send the scrolling waiting in BUFFER to its program as one message."
+    (when (buffer-live-p buffer)
+      (with-current-buffer buffer
+        (setq my/eat-wheel-timer nil)
+        (when-let* ((pending my/eat-wheel-pending)
+                    (terminal eat-terminal)
+                    (send (eat-term-parameter terminal 'input-function)))
+          (let ((event (car pending)) (reports nil))
+            (setq my/eat-wheel-pending nil
+                  my/eat-wheel-timer
+                  (run-with-timer my/eat-wheel-interval nil #'my/eat-wheel-send buffer))
+            (setf (eat-term-parameter terminal 'input-function)
+                  (lambda (_terminal report) (push report reports)))
+            (unwind-protect
+                (with-selected-window (posn-window (event-start event))
+                  (eat-term-input-event
+                   terminal (cdr pending) event
+                   (posn-at-point (eat-term-display-beginning terminal))))
+              (setf (eat-term-parameter terminal 'input-function) send))
+            (when reports
+              (funcall send terminal (apply #'concat (nreverse reports)))))))))
+
+  (defun my/eat-wheel (event)
+    "Scroll the terminal program with wheel EVENT, or the buffer if it takes no mouse."
+    (interactive "e")
+    (with-current-buffer (window-buffer (posn-window (event-start event)))
+      (if (not (and eat-terminal eat--mouse-grabbing-type))
+          (mwheel-scroll event)
+        (let ((lines (if (integerp (nth 3 event)) (max 1 (nth 3 event)) 1)))
+          (setq my/eat-wheel-pending
+                (cons event
+                      (if (eq (car event) (caar my/eat-wheel-pending))
+                          (+ lines (cdr my/eat-wheel-pending))
+                        lines))))
+        (unless my/eat-wheel-timer
+          (my/eat-wheel-send (current-buffer))))))
+
+  (defun my/eat-input-wheel (input n &optional event)
+    "Scroll for a wheel EVENT, else call INPUT with N and EVENT."
+    (if (memq (car-safe event) '(wheel-up wheel-down))
+        (my/eat-wheel event)
+      (funcall input n event)))
+  (advice-add 'eat-self-input :around #'my/eat-input-wheel)
+
+  (defun my/eat-page (direction scroll &optional lines)
+    "Turn the wheel in DIRECTION by LINES, or a third of the screen, over the terminal program.
+Call SCROLL if the program takes no mouse."
+    (if (and eat-terminal eat--mouse-grabbing-type)
+        (my/eat-wheel
+         (list direction
+               (posn-at-x-y (/ (window-body-width nil t) 2)
+                            (/ (window-body-height nil t) 3))
+               1 (or lines (max 1 (/ (cdr (eat-term-size eat-terminal)) 3)))))
+      (call-interactively scroll)))
+
+  (defun my/eat-page-up ()
+    "Scroll the terminal program back."
+    (interactive)
+    (my/eat-page 'wheel-up #'scroll-down-command))
+
+  (defun my/eat-page-down ()
+    "Scroll the terminal program on."
+    (interactive)
+    (my/eat-page 'wheel-down #'scroll-up-command))
+
+  (defun my/eat-next-line (next &rest arguments)
+    "Scroll the terminal program on from its last line, else call NEXT with ARGUMENTS."
+    (if (and eat-terminal eat--mouse-grabbing-type
+             (>= (pos-eol) (eat-term-end eat-terminal)))
+        (my/eat-page 'wheel-down next 1)
+      (apply next arguments)))
+
+  (defun my/eat-previous-line (previous &rest arguments)
+    "Scroll the terminal program back from its first line, else call PREVIOUS with ARGUMENTS."
+    (if (and eat-terminal eat--mouse-grabbing-type
+             (<= (pos-bol) (eat-term-display-beginning eat-terminal)))
+        (my/eat-page 'wheel-up previous 1)
+      (apply previous arguments)))
+
+  (advice-add 'meow-next :around #'my/eat-next-line)
+  (advice-add 'meow-prev :around #'my/eat-previous-line)
+
+  (dolist (map (list eat-mode-map eat-eshell-emacs-mode-map))
+    (define-key map [wheel-up] #'my/eat-wheel)
+    (define-key map [wheel-down] #'my/eat-wheel)
+    (define-key map [remap scroll-down-command] #'my/eat-page-up)
+    (define-key map [remap scroll-up-command] #'my/eat-page-down))
 
   (defun my/eat-redraw-on-resize (window)
     "Force a full repaint of the eat program in WINDOW when its size changed."
