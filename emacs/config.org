@@ -662,11 +662,15 @@ through =wm-light-windows= while the window manager is in NORMAL.
   (set-face-attribute 'wm-mode-line-ribbon-resting nil
                       :background (wm-blend (wm-role "accent") fill wm-resting-ribbon-strength)))
 
+(defun wm-fill ()
+  "Background for the window manager's mode."
+  (if wm-lit
+      (wm-blend (wm-role "surface") (wm-role "bg") wm-lit-strength)
+    (wm-role "bg")))
+
 (defun wm-paint-fill ()
   "Fill every frame with the background for the window manager's mode."
-  (let ((fill (if wm-lit
-                  (wm-blend (wm-role "surface") (wm-role "bg") wm-lit-strength)
-                (wm-role "bg"))))
+  (let ((fill (wm-fill)))
     (dolist (face '(default fringe scroll-bar))
       (set-face-attribute face nil :background fill))
     (wm-colour-resting fill)
@@ -716,9 +720,10 @@ through =wm-light-windows= while the window manager is in NORMAL.
 ** Selected window
 
 The selected window of the focused frame is lit in NORMAL and quieter in INSERT, as the shell's bar
-and screen frame are. Its mode line takes the colour. The minibuffer has none, so the bar above stays
-lit with its tab closed, and the minibuffer fills with a tint of the same colour. Its prompt hangs from
-the bar as a ribbon, only while the minibuffer has the keyboard.
+and screen frame are. Its mode line takes the colour, and its background is a step towards the surface
+colour: deeper on a light palette, lighter on a dark one. The minibuffer fills in the same way, and has
+no mode line, so the bar above stays lit with its tab closed. Its prompt hangs from the bar as a ribbon,
+only while the minibuffer has the keyboard.
 Segments of the mode line keep no colour of their own, and errors in it are inverted, so all of it
 stays legible on both shades.
 
@@ -733,11 +738,17 @@ stays legible on both shades.
 (defconst wm-mark-insert-strength 0.55
   "Share of the active border colour kept in INSERT.")
 
+(defun wm-rgb (colour)
+  "Red, green and blue of COLOUR from 0 to 1, exact even when no graphical frame is open."
+  (if-let* ((values (color-values-from-color-spec colour)))
+      (mapcar (lambda (value) (/ value 65535.0)) values)
+    (color-name-to-rgb colour)))
+
 (defun wm-blend (colour base share)
   "Mix SHARE of COLOUR into BASE."
   (apply #'color-rgb-to-hex
          (append (cl-mapcar (lambda (a b) (+ (* share a) (* (- 1 share) b)))
-                            (color-name-to-rgb colour) (color-name-to-rgb base))
+                            (wm-rgb colour) (wm-rgb base))
                  '(2))))
 
 (defun wm-mark-inserting-p (window)
@@ -759,7 +770,7 @@ stays legible on both shades.
                                         (/ channel 12.92)
                                       (expt (/ (+ channel 0.055) 1.055) 2.4))))
                         '(0.2126 0.7152 0.0722)
-                        (color-name-to-rgb colour))))
+                        (wm-rgb colour))))
 
 (defun wm-ink (colour)
   "Black or white, whichever contrasts more with COLOUR."
@@ -809,7 +820,7 @@ stays legible on both shades.
 
 (defun wm-legible-hue (colour ink)
   "COLOUR as light as text in INK needs to be, vivid, with its hue kept."
-  (pcase-let ((`(,hue ,saturation ,_) (apply #'color-rgb-to-hsl (color-name-to-rgb colour))))
+  (pcase-let ((`(,hue ,saturation ,_) (apply #'color-rgb-to-hsl (wm-rgb colour))))
     (apply #'color-rgb-to-hex
            (append (color-hsl-to-rgb hue (max saturation 0.65) (if (equal ink "#ffffff") 0.76 0.24))
                    '(2)))))
@@ -833,15 +844,11 @@ stays legible on both shades.
     (dolist (face '(window-divider window-divider-first-pixel window-divider-last-pixel))
       (set-face-attribute face frame :foreground seam))))
 
-(defun wm-mark-modeless-p (window)
-  "Whether WINDOW has no mode line to carry the colour."
-  (zerop (window-mode-line-height window)))
+(defconst wm-focus-strength 0.4
+  "Share of the surface colour added to the background of the window that has the cursor.")
 
-(defconst wm-tint-strength 0.22
-  "Share of the mode colour in the background of a window without a mode line.")
-
-(defface wm-tint '((t))
-  "Background of the selected window when no mode line of its own is lit.")
+(defface wm-focus '((t))
+  "Background of the window that has the cursor.")
 
 (defface wm-prompt '((t))
   "Prompt of a minibuffer that has the keyboard, a ribbon hanging from the bar above it.")
@@ -853,23 +860,25 @@ stays legible on both shades.
   "Background of an echo area with nothing to say, a line of pixels under the mode line.")
 
 (setq-default face-remapping-alist
-              '((default (:filtered (:window wm-tinted t) wm-tint)
+              '((default (:filtered (:window wm-focused t) wm-focus)
                          (:filtered (:window wm-resting t) wm-echo-resting) default)
-                (fringe (:filtered (:window wm-tinted t) wm-tint) fringe)
-                (minibuffer-prompt (:filtered (:window wm-tinted t) wm-prompt) minibuffer-prompt)))
+                (fringe (:filtered (:window wm-focused t) wm-focus) fringe)
+                (minibuffer-prompt (:filtered (:window wm-focused t) wm-prompt) minibuffer-prompt)))
 
-(defun wm-tint-window (window colour)
-  "Fill WINDOW alone in its frame with a tint of COLOUR, or nothing when it is nil."
-  (let ((frame (window-frame window)))
-    (when colour
-      (set-face-attribute 'wm-tint frame :background
-                          (wm-blend colour (wm-role "bg") wm-tint-strength)))
+(defun wm-focus-window (window focused)
+  "Fill WINDOW alone in its frame when FOCUSED, else no window."
+  (let ((frame (window-frame window))
+        moved)
+    (set-face-attribute 'wm-focus frame :background
+                        (wm-blend (wm-role "surface") (wm-fill) wm-focus-strength))
     (dolist (other (window-list frame t))
-      (let ((tinted (and colour (eq other window))))
-        (unless (eq tinted (window-parameter other 'wm-tinted))
-          (set-window-parameter other 'wm-tinted tinted)
-          (force-window-update other)
-          (force-mode-line-update t))))))
+      (let ((filled (and focused (eq other window))))
+        (unless (eq filled (window-parameter other 'wm-focused))
+          (set-window-parameter other 'wm-focused filled)
+          (setq moved t))))
+    (when moved
+      (redraw-frame frame)
+      (force-mode-line-update t))))
 
 (defun wm-clear-minibuffer-scroll-bar (frame)
   "Leave the minibuffer of FRAME without a scroll bar, so that it fills evenly."
@@ -879,21 +888,34 @@ stays legible on both shades.
 
 (defun wm-tab-closed-p ()
   "Whether the window being drawn has handed the keyboard to the minibuffer."
-  (window-parameter (minibuffer-window (window-frame (selected-window))) 'wm-tinted))
+  (window-parameter (minibuffer-window (window-frame (selected-window))) 'wm-focused))
 
-(defun wm-close-tab (tab string &rest arguments)
-  "Draw STRING flat on the bar when its tab is closed, else as TAB does with ARGUMENTS."
+(defun wm-filled-tab (string)
+  "STRING on a tab that joins the fill of the window above it."
+  (let* ((bar (face-attribute 'mode-line-active :background nil t))
+         (fill (face-attribute 'wm-focus :background nil t))
+         (face `(:underline (:color ,bar :position t) :background ,fill))
+         (text (concat " " string " ")))
+    (add-face-text-property 0 (length text) face nil text)
+    (cl-flet ((edge (direction)
+                (propertize moody-slant-placeholder 'face face
+                            'display (funcall moody-slant-function direction bar bar fill))))
+      (list (edge 'down) text (edge 'up)))))
+
+(defun wm-join-tab (tab string &rest arguments)
+  "Draw STRING flat on the bar when its tab is closed, on the fill of a focused window, or as TAB does."
   (let ((parts (apply tab string arguments)))
-    (if (and (mode-line-window-selected-p) (wm-tab-closed-p))
-        (let ((edge (propertize " " 'display
-                                `(space :width (,(car (image-size (get-text-property
-                                                                   0 'display (car parts))
-                                                                  t)))))))
-          (list edge (propertize (concat " " string " ") 'face 'mode-line-buffer-id) edge))
-      parts)))
+    (cond ((and (mode-line-window-selected-p) (wm-tab-closed-p))
+           (let ((edge (propertize " " 'display
+                                   `(space :width (,(car (image-size (get-text-property
+                                                                      0 'display (car parts))
+                                                                     t)))))))
+             (list edge (propertize (concat " " string " ") 'face 'mode-line-buffer-id) edge)))
+          ((window-parameter nil 'wm-focused) (wm-filled-tab string))
+          (t parts))))
 
 (with-eval-after-load 'moody
-  (advice-add 'moody-tab :around #'wm-close-tab))
+  (advice-add 'moody-tab :around #'wm-join-tab))
 
 (define-fringe-bitmap 'wm-prompt-fill (make-vector 8 #xffff) nil 16 '(center t))
 
@@ -923,11 +945,11 @@ stays legible on both shades.
             (overlay-put fill 'before-string
                          (propertize " " 'display '(left-fringe wm-prompt-fill wm-prompt-fill)))
             (overlay-put edge 'after-string
-                         (wm-prompt-edge colour (face-background 'wm-tint frame t)))
+                         (wm-prompt-edge colour (face-background 'wm-focus frame t)))
             (setq wm-prompt-overlays (list fill edge))))))))
 
 (defun wm-mark-refresh-frame (frame)
-  "Colour the mode line of the selected window of FRAME, and tint one without."
+  "Colour the mode line of the selected window of FRAME, and fill the window."
   (let* ((window (frame-selected-window frame))
          (colour (and (frame-focus-state frame) (wm-mark-colour window))))
     (wm-colour-seams frame)
@@ -937,7 +959,7 @@ stays legible on both shades.
                         (if (frame-parameter frame 'liana)
                             (face-background 'mode-line-active frame t)
                           (face-background 'internal-border frame t)))
-    (wm-tint-window window (and (wm-mark-modeless-p window) colour))
+    (wm-focus-window window (and colour t))
     (when colour (wm-prompt-ribbon window colour))))
 
 (defun wm-mark-refresh (&rest _)
@@ -979,7 +1001,20 @@ to toggle.
 (require 'transient)
 
 (use-package minions
-  :commands minions--modes)
+  :demand t
+  :custom
+  (minions-prominent-modes
+   '(org-tidy-mode visible-mode org-transclusion-mode hs-minor-mode outline-minor-mode
+     view-mode emacs-lock-mode smerge-mode edebug-mode next-error-follow-minor-mode
+     eat--char-mode eat--line-mode eat--eshell-char-mode
+     org-capture-mode org-src-mode with-editor-mode org-noter-notes-mode org-noter-doc-mode
+     orgtbl-mode org-table-follow-field-mode org-list-checkbox-radio-mode
+     magit-blame-mode liana-scratch-mode
+     auto-fill-function abbrev-mode subword-mode superword-mode electric-quote-local-mode
+     auto-save-visited-mode auto-revert-tail-mode
+     follow-mode scroll-lock-mode text-scale-mode
+     yas-minor-mode flyspell-mode gptel-mode
+     ellama-request-mode ellama-compaction-mode ellama-audio-recording-mode)))
 
 (defun wm-mode-line-height ()
   "Pixels of a mode line, even as moody needs."
@@ -1650,6 +1685,20 @@ What the bar itself shows.
     meow-normal-mode meow-insert-mode meow-motion-mode meow-keypad-mode meow-beacon-mode)
   "Minor modes that the bar shows by a segment or its colour.")
 
+(pcase-dolist (`(,mode ,lighter)
+               '((org-tidy-mode (:eval (if org-tidy-toggle-state " Tidy" "")))
+                 (eat--char-mode " RawKeys")
+                 (eat--line-mode " LineEdit")
+                 (eat--eshell-char-mode " RawKeys")
+                 (org-noter-notes-mode " Noter")
+                 (org-noter-doc-mode " Noter")
+                 (auto-save-visited-mode " AutoSave")))
+  (setf (alist-get mode minor-mode-alist) (list lighter)))
+
+(with-eval-after-load 'subword
+  (setf (alist-get 'subword-mode minor-mode-alist) '(" Subword")
+        (alist-get 'superword-mode minor-mode-alist) '(" Superword")))
+
 (defun wm-mode-line-acronym (mode &optional longer)
   "Initials of the words in the name of MODE, or more of the first word when LONGER."
   (let* ((name (replace-regexp-in-string "-\\(?:mode\\|function\\)\\'" "" (symbol-name mode)))
@@ -1669,9 +1718,8 @@ What the bar itself shows.
                modes short)))
 
 (defun wm-mode-line-minor-modes ()
-  "A segment for each active minor mode, the first to go when space is short."
-  (let* ((modes (seq-remove (lambda (mode)
-                              (memq (car mode) wm-mode-line-minor-modes-shown-elsewhere))
+  "A segment for each prominent minor mode, the first to go when space is short."
+  (let* ((modes (seq-filter (lambda (mode) (memq (car mode) minions-prominent-modes))
                             (wm-mode-line-fact-minor-modes)))
          (acronyms (wm-mode-line-acronyms (mapcar #'car modes)))
          (rank 10))
@@ -1834,7 +1882,7 @@ The one numbered STRETCHED is SPARE pixels wider, LEAD of them before its text."
 (defun wm-mode-line-tab-colour (tab)
   "Background that TAB ends in: the buffer's, or the bar's when the tab is closed."
   (face-attribute (cond ((eq (car-safe (get-text-property 0 'display (car (last tab)))) 'image)
-                         'default)
+                         (if (window-parameter nil 'wm-focused) 'wm-focus 'default))
                         ((mode-line-window-selected-p) 'mode-line-active)
                         (t 'mode-line-inactive))
                   :background nil t))
