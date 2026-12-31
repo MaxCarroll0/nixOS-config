@@ -41,6 +41,8 @@ function M.key_typed(selects)
     selected_before_key, selected[here] = selected[here], selects or nil
 end
 
+function M.clicked() M.key_typed(false) end
+
 function M.key_was_command()
     selected[address()] = selected_before_key
 end

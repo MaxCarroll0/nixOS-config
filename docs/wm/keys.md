@@ -12,7 +12,9 @@ Keyboard context: gb layout. Under Hyprland, Caps Lock is `caps:none` and bound 
 ## 1. Structure
 
 Emacs keys come first everywhere: on the desktop and in every common app. An app's own shortcut for
-something Emacs has a key for stops working, so the Emacs one gets learnt.
+something Emacs has a key for stops working, so the Emacs one gets learnt. Only shortcuts
+that type a character with a modifier are taken: arrows, `Home`, `End`, paging, `Tab`, `RET`, function keys
+and the mouse work as usual in both `I` and `M`, with any modifier.
 
 The grid is the same in Emacs, in apps and on the desktop: `C-` is small, `M-` is large, `C-M-` is
 semantic. A capital letter is the related form of its command: movement becomes selecting in text and
@@ -28,8 +30,8 @@ There are three states, and the bar shows which one is on:
 
 Each window remembers whether it was in `I` or `M`. Emacs reports its own state
 (`wm-report-state`), so `M` covers it too. Terminals and games have no `M`: Caps Lock goes straight to
-`N` and `ESC` stays theirs. `M` colours the window border, and `N` lights the shell frame and the
-background of Emacs and kitty.
+`N` and `ESC` stays theirs. `M` colours the window border. `N` lights the shell frame and the
+background of Emacs and kitty, and `M` lights them half as much.
 
 Every desktop command has two routes, generated from one attrset in `home/hyprland.nix`: a `SUPER`
 chord from anywhere, and the same key without `SUPER` in `N`. `SPC` in `N` opens the keypad, where `x`

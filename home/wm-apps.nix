@@ -161,6 +161,20 @@ let
     };
   };
 
+  typesText =
+    notation:
+    let
+      inherit (parseChord notation) key;
+    in
+    lib.stringLength key == 1 || lib.elem key (lib.attrValues (removeAttrs keyNames unprintable));
+  unprintable = lib.filter (n: lib.hasPrefix "<" n) (lib.attrNames keyNames) ++ [
+    "RET"
+    "TAB"
+    "DEL"
+    "ESC"
+  ];
+  replaces = s: (lib.hasPrefix "C-" s || lib.hasPrefix "M-" s) && typesText s;
+
   bound = lib.filterAttrs (_: c: c != null);
   pathOf = lib.splitString " ";
 
@@ -249,10 +263,7 @@ let
       used = map (e: specOf e.notation) firstKeys;
       left = lib.attrNames (lib.filterAttrs (_: c: c == null) layer.keys);
       replaced = lib.unique (
-        layer.dead
-        ++ lib.concatMap (c: lib.filter (s: lib.hasPrefix "C-" s || lib.hasPrefix "M-" s) c.send) (
-          lib.attrValues keys
-        )
+        layer.dead ++ lib.concatMap (c: lib.filter replaces c.send) (lib.attrValues keys)
       );
       dead = lib.filter (s: !(lib.elem (specOf s) used) && !(lib.elem s left)) replaced;
       deadEntries = map (s: entry s { dead = true; }) dead;
@@ -278,6 +289,8 @@ let
         e:
         if e ? go then
           luaEntry e
+        else if e.dead or false then
+          lib.removeSuffix " }" (luaEntry e) + ", stays = true }"
         else if e.command.inserts then
           "{ key = ${luaStr (specOf e.notation)}, stays = true, desc = ${luaStr e.command.desc}, run = function(n, back) (${runOf e.command})(n, back); A.insert() end }"
         else
@@ -306,7 +319,7 @@ let
           },
           ${lib.optionalString (layer.normal != { }) ''
             normal = ${luaStr root},
-            normal_keys = ${luaList luaNormalEntry normalKeys},
+            normal_keys = ${luaList luaNormalEntry (normalKeys ++ deadEntries)},
           ''}
         }'';
       modes = lib.mapAttrs' (
@@ -325,9 +338,7 @@ let
         lib.mapAttrsToList (notation: c: {
           chord = notation;
           inherit (c) desc group;
-          was = lib.concatStringsSep ", " (
-            lib.filter (s: s != notation && (lib.hasPrefix "C-" s || lib.hasPrefix "M-" s)) c.send
-          );
+          was = lib.concatStringsSep ", " (lib.filter (s: s != notation && replaces s) c.send);
         }) keys
         ++ lib.mapAttrsToList (notation: c: {
           chord = notation;

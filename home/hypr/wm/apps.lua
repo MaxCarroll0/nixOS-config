@@ -66,11 +66,21 @@ local cursor_codes = {
     [110] = true, [111] = true, [112] = true, [113] = true, [114] = true,
     [115] = true, [116] = true, [117] = true,
 }
+local editing_codes = { [22] = true, [23] = true, [36] = true, [104] = true, [119] = true }
+local command_codes = { [37] = true, [64] = true, [105] = true, [108] = true }
 local shift_held = false
+local command_held = {}
+
+local function reaches_app(code)
+    if typing() then return true end
+    if (hl.get_current_submap() or ""):find("^app:[^:]*$") == nil then return false end
+    return cursor_codes[code] or editing_codes[code] and next(command_held) == nil
+end
 
 hl.on("input.keyboard.key", function(code, _, state)
     if shift_codes[code] then shift_held = state == 1 end
-    if state == 1 and not modifier_codes[code] and typing() then
+    if command_codes[code] then command_held[code] = state == 1 or nil end
+    if state == 1 and not modifier_codes[code] and reaches_app(code) then
         text.key_typed(shift_held and cursor_codes[code])
     end
 end)
@@ -225,6 +235,28 @@ local function update(window)
     end
 end
 
+local text_keys = {
+    "minus", "equal", "bracketleft", "bracketright", "semicolon", "apostrophe", "grave", "backslash",
+    "numbersign", "less", "comma", "period", "slash", "space",
+}
+for c in ("abcdefghijklmnopqrstuvwxyz0123456789"):gmatch(".") do text_keys[#text_keys + 1] = c end
+
+local function swallow_text(entries)
+    local taken = {}
+    for _, entry in ipairs(entries) do taken[entry.key] = true end
+    for _, key in ipairs(text_keys) do
+        for _, chord in ipairs({ key, "SHIFT+" .. key }) do
+            if not taken[chord] then hl.bind(chord, hl.dsp.no_op()) end
+        end
+    end
+end
+
+local function watch_clicks(clicked)
+    for button = 272, 274 do
+        hl.bind("mouse:" .. button, clicked, { non_consuming = true, ignore_mods = true })
+    end
+end
+
 local function define_map(name, entries, leave, extra)
     hl.define_submap(name, function()
         for _, entry in ipairs(entries) do
@@ -258,6 +290,7 @@ function M.setup(layers, names, shared_binds)
         for map, entries in pairs(layer.maps) do
             define_map(map, entries, M.enter, function()
                 for _, key in ipairs({ "escape", "CTRL+g", "BackSpace", "catchall" }) do hl.bind(key, M.enter) end
+                watch_clicks(M.enter)
                 hl.bind("code:66", function() hl.dispatch(hl.dsp.submap("normal")) end)
             end)
         end
@@ -266,10 +299,12 @@ function M.setup(layers, names, shared_binds)
                 shared_binds()
                 hl.bind("escape", M.command(text.quit), { description = "Escape" })
                 hl.bind("code:66", function() hl.dispatch(hl.dsp.submap("normal")) end, { description = "desktop NORMAL" })
-                hl.bind("catchall", hl.dsp.no_op())
+                swallow_text(layer.normal_keys)
+                watch_clicks(text.clicked)
             end)
         end
     end
+    watch_clicks(text.clicked)
     update(hl.get_active_window())
     if is_emacs(hl.get_active_window()) then ask_emacs("wm-report-state t") end
 end
