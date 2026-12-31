@@ -62,7 +62,8 @@ const IDLE_WRITE: f64 = 60.0;
 const TARGET_SECONDS: f64 = 1.0;
 const CATCH_UP: f64 = 0.25;
 const COST_FACTOR: f64 = 20.0;
-const SKIP_SECONDS: f64 = 600.0;
+const SKIP_SECONDS: f64 = 60.0;
+const UNCONFIRMED_SECONDS: f64 = 60.0;
 const PLAN_SECONDS: f64 = 5.0;
 const SLOW_STEP: f64 = 0.01;
 const DRAIN_PAUSE: f64 = 0.02;
@@ -74,6 +75,7 @@ const WATCHES: usize = 16;
 const SWEPT: usize = 40;
 const COMMIT_SECONDS: f64 = 6.0;
 const SWEPT_LOG_BYTES: u64 = 8 << 20;
+const PASSED_LOG_BYTES: u64 = 32 << 20;
 
 pub const SEGMENTS: [(&str, &str, &str, bool); 24] = [
     ("running_system", "running system", "live", false),
@@ -453,7 +455,7 @@ pub struct Ledger {
     last_done: f64,
     released: i64,
     planning: bool,
-    skipped: HashMap<String, f64>,
+    skipped: HashMap<String, (f64, String)>,
     planned_at: f64,
     store: Store,
     registered: Arc<RwLock<HashSet<String>>>,
@@ -493,6 +495,7 @@ pub struct Ledger {
     session_open: bool,
     close_sent: bool,
     cursor: (u64, usize),
+    passed: (u64, usize),
     ranking: u64,
     cut_at: f64,
     unlabelled: bool,
@@ -729,6 +732,7 @@ impl Ledger {
             session_open: false,
             close_sent: false,
             cursor: (0, 0),
+            passed: (0, 0),
             ranking: 0,
             cut_at: f64::NEG_INFINITY,
             unlabelled: false,
@@ -3741,13 +3745,19 @@ impl Ledger {
     }
 
     fn available(&self, item: &reclaim::Item) -> bool {
-        if self.skipped.contains_key(&item.path)
-            || self
-                .kinds
-                .as_ref()
-                .is_some_and(|kinds| !kinds.contains(&item.kind))
+        self.obstacle(item).is_none()
+    }
+
+    fn obstacle(&self, item: &reclaim::Item) -> Option<String> {
+        if let Some((_, reason)) = self.skipped.get(&item.path) {
+            return Some(format!("refused: {reason}"));
+        }
+        if self
+            .kinds
+            .as_ref()
+            .is_some_and(|kinds| !kinds.contains(&item.kind))
         {
-            return false;
+            return Some("kind not collected".into());
         }
         let slots = if item.kind == Kind::Dead {
             &item.targets
@@ -3755,12 +3765,63 @@ impl Ledger {
             &item.store
         };
         if slots.iter().any(|slot| self.store.is_held(*slot)) {
-            return false;
+            return Some("held by a process".into());
         }
-        if item.kind == Kind::Dead {
+        let present = if item.kind == Kind::Dead {
             item.targets.iter().any(|slot| self.store.get(*slot).alive)
         } else {
-            reclaim::lexists(&item.path)
+            item.exists()
+        };
+        (!present).then(|| "nothing left to remove".into())
+    }
+
+    fn passed_over(&self, item: &reclaim::Item) -> Option<String> {
+        if item.freed() == 0
+            || self.deleting.contains(&item.path)
+            || self.handed.contains(&item.path)
+        {
+            return None;
+        }
+        match self.lagging.get(&item.path) {
+            Some((since, _)) => (clock() - since >= UNCONFIRMED_SECONDS)
+                .then(|| "deleted but still present".into()),
+            None => self.obstacle(item),
+        }
+    }
+
+    fn log_passed(&mut self, until: usize) {
+        if self.passed.0 != self.ranking {
+            self.passed = (self.ranking, 0);
+        }
+        let from = self.passed.1;
+        self.passed.1 = from.max(until);
+        let taken = self
+            .model
+            .items
+            .get(until)
+            .map(|item| json!({"path": item.path, "kind": item.kind.name(), "bytes": item.freed(), "last_used": item.last_used, "rank": until}));
+        let at = sys::now();
+        let lines: Vec<Value> = (from..until)
+            .filter_map(|index| {
+                let item = &self.model.items[index];
+                let reason = self.passed_over(item)?;
+                Some(json!({"at": at, "ranking": self.ranking, "rank": index, "path": item.path, "kind": item.kind.name(), "bytes": item.freed(), "last_used": item.last_used, "reason": reason, "taken": taken}))
+            })
+            .collect();
+        self.append_log("passed.jsonl", PASSED_LOG_BYTES, &lines);
+    }
+
+    fn append_log(&self, name: &str, limit: u64, lines: &[Value]) {
+        if lines.is_empty() {
+            return;
+        }
+        let log = self.state.join(name);
+        if std::fs::metadata(&log).map(|meta| meta.len()).unwrap_or(0) > limit {
+            let _ = std::fs::rename(&log, self.state.join(format!("{name}.1")));
+        }
+        if let Ok(mut handle) = std::fs::OpenOptions::new().create(true).append(true).open(&log) {
+            let text: String = lines.iter().map(|line| format!("{line}\n")).collect();
+            let _ = handle.write_all(text.as_bytes());
         }
     }
 
@@ -3888,6 +3949,8 @@ impl Ledger {
         if !self.collecting {
             if self.planning && now - self.planned_at >= PLAN_SECONDS {
                 self.planned_at = now;
+                let cut = usize::try_from(self.cut_rank).unwrap_or(0);
+                self.log_passed(cut);
                 let planned = self.planned.iter().filter(|flag| **flag).count();
                 self.set_status(with(json!({"state": "planned", "items": planned, "cut": self.cut_rank, "next": self.next_rank})));
             } else if !self.planning {
@@ -3895,14 +3958,20 @@ impl Ledger {
             }
             return;
         }
-        self.skipped.retain(|_, until| *until > now);
+        let waiting = self.skipped.len();
+        self.skipped.retain(|_, (until, _)| *until > now);
+        if self.skipped.len() < waiting {
+            self.cursor.1 = 0;
+        }
         while self.handed.len() < LOOKAHEAD {
             if deficit - self.handed_bytes() <= 0 {
                 break;
             }
             let Some(index) = self.next_item() else {
+                self.log_passed(self.model.items.len());
                 break;
             };
+            self.log_passed(index);
             self.level = self.urgency(deficit, free);
             self.hand(index, self.level);
         }
@@ -3996,13 +4065,7 @@ impl Ledger {
             detail["last_used"] = json!(item.last_used);
             detail["bytes"] = json!(item.store_bytes + item.file_bytes);
         }
-        let log = self.state.join("swept.jsonl");
-        if std::fs::metadata(&log).map(|meta| meta.len()).unwrap_or(0) > SWEPT_LOG_BYTES {
-            let _ = std::fs::rename(&log, self.state.join("swept.jsonl.1"));
-        }
-        if let Ok(mut handle) = std::fs::OpenOptions::new().create(true).append(true).open(&log) {
-            let _ = writeln!(handle, "{}", detail);
-        }
+        self.append_log("swept.jsonl", SWEPT_LOG_BYTES, std::slice::from_ref(&detail));
         self.swept.push_back(detail);
         if self.swept.len() > SWEPT {
             self.swept.pop_front();
@@ -4043,10 +4106,10 @@ impl Ledger {
                     self.lagging.insert(path, (clock(), self.batch));
                 }
                 sweep::Event::Refused(path, reason) => {
-                    self.note(json!({"path": path, "refused": reason}));
+                    self.note(json!({"path": path, "refused": reason.clone()}));
                     self.deleting.remove(&path);
                     self.handed.retain(|other| *other != path);
-                    self.skipped.insert(path, clock() + SKIP_SECONDS);
+                    self.skipped.insert(path, (clock() + SKIP_SECONDS, reason));
                 }
                 sweep::Event::Closed(summary) => {
                     self.session_open = false;

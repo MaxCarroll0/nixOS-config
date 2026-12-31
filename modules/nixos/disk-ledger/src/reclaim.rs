@@ -267,6 +267,10 @@ impl Item {
         self.store_bytes + self.file_bytes
     }
 
+    pub fn exists(&self) -> bool {
+        self.links.iter().chain(&self.files).any(|path| lexists(path))
+    }
+
     pub fn score(&self, now: i64) -> f64 {
         let age = (now - self.last_used).max(0) as f64;
         age * protection(self.weight() * size_factor(self.freed()), age)
