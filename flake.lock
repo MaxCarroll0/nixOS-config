@@ -202,11 +202,11 @@
         "systems": "systems_3"
       },
       "locked": {
-        "lastModified": 1798285335,
-        "narHash": "sha256-sYEvGaoYXOkIWXI56mvU9YxWVBmesPka77itgmaxVgI=",
+        "lastModified": 1798679648,
+        "narHash": "sha256-10SIlZ3G/hhCAgP4/ckLjPBUlvpfXxPQIiNDyhXWHD0=",
         "owner": "sadjow",
         "repo": "claude-code-nix",
-        "rev": "5b23ed7550e2d6bcb9eeac9d982f8a31a76b715c",
+        "rev": "0be17a88ef43c4c9ef23846565395b1754edecb9",
         "type": "github"
       },
       "original": {
@@ -224,11 +224,11 @@
         "nixpkgs-darwin": "nixpkgs-darwin_2"
       },
       "locked": {
-        "lastModified": 1798650744,
-        "narHash": "sha256-k/SMjUG3cMUy02qsM+pENz/yuCqQIUsUydfbVURpspA=",
+        "lastModified": 1798679590,
+        "narHash": "sha256-V3gVIgMUskAzeev0vTKsRcaoI/DS4++sQZwoG7RHjdQ=",
         "owner": "sadjow",
         "repo": "codex-cli-nix",
-        "rev": "07e29040dbc93b1afa16e5c02235b0c72ffbb583",
+        "rev": "bf7b307025041cc9c29ca4924f60a74ff16ec955",
         "type": "github"
       },
       "original": {
@@ -854,11 +854,11 @@
     "microlink": {
       "flake": false,
       "locked": {
-        "lastModified": 1798670554,
-        "narHash": "sha256-R23M71QUOlmT3mgCM+Jbk2U1F0layLcr0EjdFS8jaEM=",
+        "lastModified": 1798670570,
+        "narHash": "sha256-xNdkZuGcLUbcDfrhR0E5KclF52pBijioJMIETswL5Ew=",
         "owner": "Csontikka",
         "repo": "microlink",
-        "rev": "d441c33f58cbe809cdee47681df1ef6853417c1c",
+        "rev": "f7b57b9ad13e221e189fcb4282b30304ee87c5dd",
         "type": "github"
       },
       "original": {
