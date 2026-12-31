@@ -422,6 +422,7 @@ in
           desc = "terminal at the focused window's cwd";
           insert = true;
         };
+        emacs = typing (top "e" "hl.dsp.exec_cmd(\"emacs\")" "new Emacs frame on the daemon");
         launcher = typing (shellKey "SUPER" "space" "launcher" "application launcher");
       }
       // grouped "shell" {
@@ -459,6 +460,7 @@ in
     local.wm.keypad =
       grouped "launch" {
         kp-launcher = typing (hyprKey "" "space" (shell "launcher") "application launcher");
+        kp-emacs = typing (hyprKey "" "e" "hl.dsp.exec_cmd(\"emacs\")" "new Emacs frame on the daemon");
       }
       // grouped "shell" {
         kp-keybinds = hyprKey "" "slash" (shell "keybinds") "keybind reference";

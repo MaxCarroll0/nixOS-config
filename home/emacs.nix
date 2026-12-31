@@ -33,9 +33,31 @@ in
   config = {
     home.sessionVariables.EDITOR = "emacs";
 
+    xdg.desktopEntries = lib.mkIf config.local.emacs.guiToolkit {
+      emacsclient = {
+        name = "Emacs (Client)";
+        exec = "emacs %F";
+        noDisplay = true;
+      };
+      emacs-mail = {
+        name = "Emacs (Mail)";
+        exec = ''emacsclient --create-frame --eval "(message-mailto (pop server-eval-args-left))" %u'';
+        icon = "emacs";
+        noDisplay = true;
+        mimeType = [ "x-scheme-handler/mailto" ];
+      };
+    };
+
     home.packages = [
       pkgs.fd
       pkgs.fswatch
+      (lib.hiPrio (
+        pkgs.writeShellApplication {
+          name = "emacs";
+          runtimeEnv.EMACS_PACKAGE = config.programs.emacs.finalPackage;
+          text = builtins.readFile ../pkgs/emacs-frame.sh;
+        }
+      ))
       (pkgs.writeShellApplication {
         name = "liana-window";
         runtimeInputs = with pkgs; [
