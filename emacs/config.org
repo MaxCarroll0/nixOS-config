@@ -1040,7 +1040,7 @@ diff, the list of errors. On the project or the directory it finds a file there,
 opens dired; hovering over the directory shows all of it. The tab, the mode and =C-h M= open a transient
 menu with everything, and the modes symbol, a right click, or =t= in that menu lists the minor modes
 that minions knows, to toggle: =M-SPC= marks several, and return toggles them. A right click on the symbol opens the menu of minions, and the name of a
-minor mode opens its manual or help. A mode with a lighter shows unless minions demotes it; prominent modes come
+minor mode explains it. A mode with a lighter shows unless minions demotes it; prominent modes come
 first, and show even when they are on everywhere.
 
 #+begin_src emacs-lisp
@@ -1511,6 +1511,178 @@ The menu that shows the facts, with an action beside each.
 
 #+end_src
 
+*** Minor mode help
+
+One page for a minor mode: what it does, its keys, its manual, its settings with their values, and the
+introduction of its package. A click on its name in the mode line opens it, as do =Describe= in the menu of
+minions and =C-. h= on its line in the list of modes to toggle.
+
+#+begin_src emacs-lisp
+
+(require 'info)
+(autoload 'lm-commentary "lisp-mnt")
+
+(defconst wm-minor-mode-chapters
+  '((eat-eshell-mode . "(eat)Eshell Terminal") (org-cdlatex-mode . "(org)CDLaTeX mode")
+    (org-src-mode . "(org)Editing Source Code") (org-capture-mode . "(org)Using capture")
+    (org-transclusion-mode . "(org-transclusion)Top") (with-editor-mode . "(with-editor)Top")
+    (org-edna-mode . "(org-edna)Top") (view-mode . "(emacs)View Mode")
+    (hs-minor-mode . "(emacs)Hideshow") (subword-mode . "(emacs)MixedCase Words"))
+  "Manual chapters that are each about one minor mode.")
+
+(defconst wm-minor-mode-purposes
+  '((poly-org-mode . "Source blocks in Org are edited in the major mode of their own language.\n\n"))
+  "What minor modes without documentation do.")
+
+(defconst wm-minor-mode-chapter-room 9000
+  "Characters of a manual chapter that its mode's help shows; a longer one is only linked.")
+
+(defvar wm-minor-mode-keys nil
+  "Keymap whose keys are being described.")
+
+(defun wm-minor-mode-chapter (mode)
+  "Manual node about MODE, or nil."
+  (or (alist-get mode wm-minor-mode-chapters)
+      (pcase (ignore-errors (save-window-excursion
+                              (save-current-buffer (Info-find-emacs-command-nodes mode))))
+        (`((,file ,node . ,_) . ,_) (format "(%s)%s" (file-name-nondirectory file) node)))))
+
+(defun wm-minor-mode-chapter-about-p (mode chapter)
+  "Whether all of the manual node CHAPTER is about MODE."
+  (let ((bare (lambda (text) (replace-regexp-in-string "[^a-z]" "" (downcase text)))))
+    (or (alist-get mode wm-minor-mode-chapters)
+        (string-search (funcall bare (string-remove-suffix "-mode" (symbol-name mode)))
+                       (funcall bare chapter)))))
+
+(defun wm-minor-mode-passages (mode text)
+  "Paragraphs of TEXT that name MODE, or nil."
+  (when-let* ((passages (seq-filter (lambda (paragraph) (string-search (symbol-name mode) paragraph))
+                                    (split-string text "\n\n+"))))
+    (string-join passages "\n\n")))
+
+(defun wm-minor-mode-chapter-text (chapter)
+  "Text of the manual node CHAPTER without its heading lines, or nil."
+  (ignore-errors
+    (with-temp-buffer
+      (Info-mode)
+      (let ((Info-history nil) (Info-history-list nil))
+        (Info-goto-node chapter))
+      (goto-char (point-min))
+      (forward-line 1)
+      (string-trim (buffer-substring-no-properties (point) (point-max))))))
+
+(defun wm-minor-mode-purpose (mode)
+  "What MODE's own documentation says, without the part every minor mode repeats."
+  (let ((text (or (ignore-errors (documentation mode)) "")))
+    (string-trim (replace-regexp-in-string
+                  "\\`nil$\\|^(fn .*)$" ""
+                  (substring text 0 (string-match "^This is a \\(?:global \\)?minor mode\\." text))))))
+
+(defun wm-minor-mode-library (mode)
+  "Source file that defines MODE, or nil."
+  (when-let* ((file (symbol-file mode 'defun)))
+    (ignore-errors (find-library-name (file-name-base file)))))
+
+(defun wm-minor-mode-introduction (library)
+  "Commentary at the top of LIBRARY as plain text, or nil."
+  (when-let* ((text (and library (ignore-errors (lm-commentary library)))))
+    (string-trim (replace-regexp-in-string
+                  "^;+ ?" "" (replace-regexp-in-string "\\`;+ *Commentary:.*\n" "" text)))))
+
+(defun wm-minor-mode-key-lines (mode)
+  "Table of the keys MODE adds, or nil."
+  (let ((wm-minor-mode-keys (or (alist-get mode minor-mode-map-alist)
+                                (let ((name (intern-soft (format "%s-map" mode))))
+                                  (and name (boundp name) (symbol-value name))))))
+    (when (keymapp wm-minor-mode-keys)
+      (let ((text (string-trim (substitute-command-keys "\\<global-map>\\{wm-minor-mode-keys}"))))
+        (and (string-match-p "\n[^\n]*[[:alnum:]]-[[:alnum:]]" text) text)))))
+
+(defun wm-minor-mode-options (mode)
+  "Settings that belong to MODE."
+  (let* ((file (symbol-file mode 'defun))
+         (options (seq-filter (lambda (entry) (and (symbolp entry) (custom-variable-p entry)
+                                                   (not (eq entry mode))
+                                                   (not (string-suffix-p "-hook" (symbol-name entry)))))
+                              (cdr (assoc file load-history))))
+         (stem (replace-regexp-in-string "\\(?:-minor\\)?-mode\\'" "" (symbol-name mode)))
+         (own (seq-filter (lambda (option) (string-prefix-p (concat stem "-") (symbol-name option)))
+                          options)))
+    (sort (or own (and (< (length options) 40) options)) #'string<)))
+
+(defun wm-minor-mode-heading (text)
+  "Insert the heading TEXT."
+  (insert "\n\n" (propertize text 'face 'bold) "\n\n"))
+
+(defun wm-minor-mode-insert-options (options)
+  "Insert OPTIONS, each with its value and what it is for."
+  (dolist (option options)
+    (insert-text-button (symbol-name option) 'type 'help-variable 'help-args (list option))
+    (insert " = " (truncate-string-to-width (format "%S" (symbol-value option)) 50 nil nil t) "\n    "
+            (car (split-string (or (documentation-property option 'variable-documentation) "") "\n"))
+            "\n")))
+
+(defun wm-minor-mode-help (mode)
+  "Explain the minor mode MODE: its purpose, manual, keys, settings and introduction."
+  (interactive (list (intern (completing-read "Minor mode: " minor-mode-list nil t))))
+  (let* ((mode (if (eq mode 'auto-fill-function) 'auto-fill-mode mode))
+         (on (or (memq mode local-minor-modes) (memq mode global-minor-modes)))
+         (chapter (wm-minor-mode-chapter mode))
+         (text (and chapter (wm-minor-mode-chapter-text chapter)))
+         (manual (and text (if (wm-minor-mode-chapter-about-p mode chapter)
+                               text
+                             (wm-minor-mode-passages mode text))))
+         (purpose (wm-minor-mode-purpose mode))
+         (keys (and (not (string-match-p "^Key +Binding" purpose)) (wm-minor-mode-key-lines mode)))
+         (options (wm-minor-mode-options mode))
+         (library (wm-minor-mode-library mode))
+         (introduction (wm-minor-mode-introduction library)))
+    (help-setup-xref (list #'wm-minor-mode-help mode) (called-interactively-p 'interactive))
+    (with-help-window (help-buffer)
+      (with-current-buffer standard-output
+        (insert (propertize (symbol-name mode) 'face 'bold)
+                (cond ((not on) ", off") ((memq mode global-minor-modes) ", on everywhere") (t ", on here"))
+                "    ")
+        (insert-text-button "function" 'type 'help-function 'help-args (list mode))
+        (when library
+          (insert "  ")
+          (insert-text-button "source" 'type 'help-function-def 'help-args (list mode library)))
+        (when text
+          (insert "  ")
+          (insert-text-button "manual" 'type 'help-info 'help-args (list chapter)))
+        (insert "\n\n" (or (alist-get mode wm-minor-mode-purposes) "") purpose)
+        (when keys
+          (wm-minor-mode-heading "Keys")
+          (insert keys))
+        (when (and manual (< (length manual) wm-minor-mode-chapter-room))
+          (wm-minor-mode-heading (concat "Manual: " chapter))
+          (insert manual))
+        (when options
+          (wm-minor-mode-heading "Settings")
+          (wm-minor-mode-insert-options options))
+        (when (and introduction (> (length introduction) 150))
+          (wm-minor-mode-heading (concat "About " (file-name-base library)))
+          (insert introduction))))))
+
+(defun wm-minor-mode-help-of-line (line)
+  "Explain the minor mode on LINE of the list of minor modes."
+  (wm-minor-mode-help (intern (car (last (split-string line))))))
+
+(defvar-keymap wm-minor-mode-line-map
+  :doc "Actions on a line of the list of minor modes."
+  "h" #'wm-minor-mode-help-of-line)
+
+(with-eval-after-load 'embark
+  (add-to-list 'embark-keymap-alist '(wm-minor-mode wm-minor-mode-line-map embark-general-map)))
+
+(defun wm-minor-mode-help-item (mode)
+  "Entry of the menu of minions that explains MODE."
+  (list 'menu-item (symbol-name mode) (lambda () (interactive) (wm-minor-mode-help mode))))
+
+(advice-add 'minions--help-item :override #'wm-minor-mode-help-item)
+
+#+end_src
+
 *** Segments
 
 What the bar itself shows.
@@ -1776,21 +1948,12 @@ What the bar itself shows.
                               acronym)))
                modes short)))
 
-(defconst wm-mode-line-minor-mode-manuals
-  '((eat-eshell-mode . "(eat)Eshell Terminal") (org-cdlatex-mode . "(org)CDLaTeX mode")
-    (org-src-mode . "(org)Editing Source Code") (org-capture-mode . "(org)Using capture")
-    (org-transclusion-mode . "(org-transclusion)Top") (with-editor-mode . "(with-editor)Top")
-    (outline-minor-mode . "(emacs)Outline Minor Mode"))
-  "Minor modes that a manual explains better than their own help, each with its chapter.")
-
 (defun wm-mode-line-describe-minor-mode (event)
-  "Open the manual, or else the help, of the minor mode whose name EVENT clicked."
+  "Explain the minor mode whose name EVENT clicked."
   (interactive "e")
   (pcase-let* ((`(,text . ,position) (posn-string (event-start event)))
                (mode (get-text-property position 'wm-minor-mode text)))
-    (if-let* ((chapter (alist-get mode wm-mode-line-minor-mode-manuals)))
-        (info-other-window chapter)
-      (describe-function (if (eq mode 'auto-fill-function) 'auto-fill-mode mode)))))
+    (wm-minor-mode-help mode)))
 
 (defvar wm-mode-line-minor-mode-map
   (let ((map (wm-mode-line-mouse-map #'wm-mode-line-describe-minor-mode)))
