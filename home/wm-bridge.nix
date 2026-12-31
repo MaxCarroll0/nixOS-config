@@ -1,4 +1,4 @@
-# Bridge robustness: a watchdog that restarts a wedged Emacs daemon.
+# Bridge between Emacs and the desktop: a watchdog for a wedged daemon, and copies onto the kill ring.
 
 {
   config,
@@ -40,6 +40,16 @@ let
         || true
     fi
   '';
+
+  killRingAdd = pkgs.writeShellScript "wm-kill-ring-add" ''
+    [ "''${CLIPBOARD_STATE:-data}" = data ] || exit 0
+    umask 077
+    text=$(${pkgs.coreutils}/bin/mktemp -p "$XDG_RUNTIME_DIR" wm-kill-ring.XXXXXX)
+    trap '${pkgs.coreutils}/bin/rm -f "$text"' EXIT
+    ${pkgs.coreutils}/bin/cat > "$text"
+    ${pkgs.coreutils}/bin/timeout 5 emacsclient -a false \
+      --eval "(wm-kill-ring-add \"$text\")" > /dev/null 2>&1 || true
+  '';
 in
 {
   options.local.wm = {
@@ -66,6 +76,20 @@ in
     home.packages = [ watchdog ];
 
     systemd.user.services.emacs.Service.TimeoutStopSec = "15s";
+
+    systemd.user.services.wm-kill-ring = {
+      Unit = {
+        Description = "Put text copied in other apps on the Emacs kill ring";
+        PartOf = [ "hyprland-session.target" ];
+        After = [ "hyprland-session.target" ];
+      };
+      Service = {
+        ExecStart = "${pkgs.wl-clipboard}/bin/wl-paste --type text --watch ${killRingAdd}";
+        Restart = "on-failure";
+        RestartSec = 2;
+      };
+      Install.WantedBy = [ "hyprland-session.target" ];
+    };
 
     systemd.user.services.wm-watchdog = {
       Unit.Description = "Restart a wedged Emacs daemon";

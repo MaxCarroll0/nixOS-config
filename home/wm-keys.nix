@@ -75,6 +75,11 @@ let
         default = true;
         description = "Whether a hyprland binding records an undo checkpoint first.";
       };
+      appsOnly = lib.mkOption {
+        type = lib.types.bool;
+        default = false;
+        description = "Whether the chord stays with Emacs, terminals and games when they have focus.";
+      };
       group = lib.mkOption {
         type = lib.types.str;
         default = "other";
@@ -108,6 +113,11 @@ let
         default = false;
         description = "Whether the submap is reached only from the keypad, with no chord or bare key.";
       };
+      onKeypad = lib.mkOption {
+        type = lib.types.bool;
+        default = true;
+        description = "Whether the keypad opens this submap; false leaves its key to an Emacs prefix.";
+      };
       keys = lib.mkOption {
         type = lib.types.attrsOf bindingType;
         default = { };
@@ -129,6 +139,7 @@ let
   );
 
   chordSubmaps = lib.filterAttrs (_: s: !s.keypadOnly) cfg.submaps;
+  keypadSubmaps = lib.filterAttrs (_: s: s.onKeypad) cfg.submaps;
 
   wmDispatch = pkgs.writeShellScriptBin "wm-dispatch" ''
     set -u
@@ -205,6 +216,8 @@ let
     + " })";
 
   bindLine = b: bindWith (bindTarget b) b;
+
+  globalLine = b: if b.appsOnly then "wm.kill_ring.in_apps_only(${bindLine b})" else bindLine b;
 
   submapTo = name: "hl.dsp.submap(${luaStr name})";
 
@@ -409,7 +422,7 @@ let
     path:
     let
       submapEntries = lib.optionals (path == [ ]) (
-        lib.mapAttrsToList (name: s: entryLine (withoutSuper s) (inNormal name)) cfg.submaps
+        lib.mapAttrsToList (name: s: entryLine (withoutSuper s) (inNormal name)) keypadSubmaps
       );
       childEntries = map (
         p:
@@ -425,7 +438,7 @@ let
     '';
 
   bindsLua = pkgs.writeText "binds.lua" ''
-    ${lib.concatStringsSep "\n" (map bindLine (named cfg.keys))}
+    ${lib.concatStringsSep "\n" (map globalLine (named cfg.keys))}
 
     ${lib.concatStringsSep "\n" (lib.mapAttrsToList (name: s: entryLine s name) chordSubmaps)}
 
@@ -591,7 +604,7 @@ let
           normalLabel
           keypadKey
         ];
-        entries = map prefixEntryOf (named cfg.submaps) ++ keypadEntries [ ];
+        entries = map prefixEntryOf (named keypadSubmaps) ++ keypadEntries [ ];
       };
     };
 
@@ -687,7 +700,7 @@ let
     }
   ];
 
-  prefixChords = lib.mapAttrs (_: withoutSuper) cfg.submaps;
+  prefixChords = lib.mapAttrs (_: withoutSuper) keypadSubmaps;
   keypadPathChords = lib.listToAttrs (
     map (
       p:

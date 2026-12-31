@@ -18,6 +18,7 @@ local wm = {
     scroll_ms = 120,
 }
 _G.wm = wm
+wm.kill_ring = require("wm.kill")
 
 local function workspace()
     return model.ref(hl.get_active_workspace())

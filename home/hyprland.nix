@@ -319,6 +319,44 @@ let
 
   typing = b: b // { insert = true; };
 
+  killRingKey = key: call: desc: {
+    inherit key desc;
+    owner = "hyprland";
+    dispatch = wmCall "kill_ring.${call}()";
+    checkpoint = false;
+  };
+
+  killRing = {
+    kill-region = killRingKey "w" "kill" "cut the selected text";
+    kill-ring-save = killRingKey "w" "copy" "copy the selected text";
+    yank = killRingKey "y" "yank" "paste the latest kill";
+    yank-pop = killRingKey "y" "yank_pop" "replace the yanked text with an older kill";
+  };
+  metaKeys = [
+    "kill-ring-save"
+    "yank-pop"
+  ];
+
+  killRingChords = lib.mapAttrs (
+    name: b:
+    b
+    // {
+      mods = if lib.elem name metaKeys then "ALT" else "CTRL";
+      appsOnly = true;
+    }
+  ) killRing;
+
+  killRingKeypad = lib.mapAttrs' (
+    name: b:
+    lib.nameValuePair "kp-${name}" (
+      b
+      // {
+        mods = "";
+        prefix = lib.optional (lib.elem name metaKeys) "m";
+      }
+    )
+  ) killRing;
+
   grouped = group: lib.mapAttrs (_: b: b // { inherit group; });
 in
 {
@@ -336,6 +374,7 @@ in
         allow_remote_control = "socket-only";
         listen_on = "unix:\${XDG_RUNTIME_DIR}/kitty-{kitty_pid}";
       };
+      keybindings."alt+w" = "copy_to_clipboard";
     };
 
     xdg.configFile."hypr/wm".source = ./hypr/wm;
@@ -352,10 +391,12 @@ in
             checkpoint = false;
             mark = true;
           };
-          switch-buffer = emacsKey "SUPER SHIFT" "b" "wm-switch-buffer" "switch buffer, window or browser tab" // {
-            mark = true;
-            insert = true;
-          };
+          switch-buffer =
+            emacsKey "SUPER SHIFT" "b" "wm-switch-buffer" "switch buffer, window or browser tab"
+            // {
+              mark = true;
+              insert = true;
+            };
           mark-pop = top "bracketleft" (wmCall "mark_pop()") "pop the unified mark ring" // {
             checkpoint = false;
           };
@@ -395,6 +436,7 @@ in
           checkpoint = false;
         };
       }
+      // grouped "kill ring" killRingChords
       // grouped "select" {
         select-row = top "x" (wmCall "select_row()") "select the row";
         select-column = hyprKey "SUPER SHIFT" "x" (wmCall "select_column()") "select the column";
@@ -463,9 +505,7 @@ in
       grouped "launch" {
         kp-launcher = typing (hyprKey "" "space" (shell "launcher") "application launcher");
         kp-emacs = typing (hyprKey "" "e" "hl.dsp.exec_cmd(\"emacs\")" "new Emacs frame on the daemon");
-        kp-browser = typing (
-          hyprKey "" "b" browser "new window of the default browser"
-        );
+        kp-browser = typing (hyprKey "" "b" browser "new window of the default browser");
       }
       // grouped "shell" {
         kp-keybinds = hyprKey "" "slash" (shell "keybinds") "keybind reference";
@@ -475,6 +515,7 @@ in
         kp-liana-scratch = typing (hyprKey "SHIFT" "n" (liana "scratch") "scratchpad for today");
         kp-liana-chat = typing (hyprKey "" "c" (liana "chat") "brainstorm with Claude");
       }
+      // grouped "kill ring" killRingKeypad
       // grouped "edit" {
         kp-close = sub "c" (wmCall "quit()") "quit the app, emacs frames only close" // {
           prefix = [ "x" ];
@@ -487,6 +528,7 @@ in
       window = {
         key = "w";
         desc = "window and column";
+        onKeypad = false;
         keys =
           grouped "focus" windowFocusKeys
           // grouped "move" windowMoveKeys
@@ -541,6 +583,7 @@ in
       monitor = {
         key = "m";
         desc = "monitor";
+        onKeypad = false;
         keys =
           grouped "focus" {
             mon-monitor-l = sub "h" "hl.dsp.focus({ monitor = \"l\" })" "focus monitor left";

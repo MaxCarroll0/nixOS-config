@@ -274,7 +274,7 @@ independently useful.
 6. Bridge skeleton: socket reader, state mirror, cache file.
 7. Directional movement across the boundary.
 8. Terminal tiers and log tailing.
-9. Kill-ring as system clipboard.
+9. Kill-ring as system clipboard (built, see [keys.md](keys.md) §2).
 10. Overlay engine, then unified ace on top of it.
 11. Window mark-ring.
 12. Chromium tabs as buffers.

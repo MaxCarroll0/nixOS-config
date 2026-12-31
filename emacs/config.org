@@ -2522,6 +2522,57 @@ versions, which reach other applications, come later with the bridge.
 
 #+end_src
 
+** One kill ring for the desktop
+
+The window manager gives every app =C-w=, =M-w=, =C-y= and =M-y= over the clipboard. A watcher passes text copied elsewhere to =wm-kill-ring-add=, and =M-y= in an app takes the next older kill from =wm-kill-ring-pop=, so Emacs and the desktop rotate the same ring.
+
+#+begin_src emacs-lisp
+
+(setq kill-do-not-save-duplicates t
+      yank-pop-change-selection t)
+
+(defun wm-kill-ring-seen (text)
+  "Record that TEXT, now on the clipboard, is already on the kill ring."
+  (setq gui-last-cut-in-clipboard t)
+  (gui--set-last-clipboard-selection text))
+
+(defun wm-clipboard-ours-p ()
+  "Whether Emacs itself owns the clipboard."
+  (when-let* ((frame (seq-find #'display-graphic-p (frame-list))))
+    (with-selected-frame frame
+      (gui-backend-selection-owner-p 'CLIPBOARD))))
+
+(defun wm-kill-ring-add (file)
+  "Put the text in FILE, copied in another app, on the kill ring."
+  (let ((text (with-temp-buffer
+                (let ((coding-system-for-read 'utf-8-unix))
+                  (insert-file-contents file))
+                (buffer-string))))
+    (unless (or (string-empty-p text) (wm-clipboard-ours-p))
+      (unless (equal text (car kill-ring-yank-pointer))
+        (let ((interprogram-cut-function nil)
+              (interprogram-paste-function nil))
+          (kill-new text)))
+      (wm-kill-ring-seen text))
+    t))
+
+(defun wm-kill-ring-pop ()
+  "Put the next older kill on the clipboard and have Hyprland paste it."
+  (let ((text (let ((interprogram-cut-function nil))
+                (substring-no-properties (current-kill 1))))
+        (process-connection-type nil)
+        (coding-system-for-write 'utf-8-unix))
+    (let ((copy (start-process
+                 "wm-kill-ring-pop" nil "sh" "-c"
+                 "wl-copy --type text/plain >/dev/null 2>&1 && hyprctl eval 'wm.kill_ring.rotated()' >/dev/null")))
+      (set-process-query-on-exit-flag copy nil)
+      (process-send-string copy text)
+      (process-send-eof copy))
+    (wm-kill-ring-seen text)
+    t))
+
+#+end_src
+
 ** Caps Lock leader
 
 Hyprland forwards Caps Lock to a focused Emacs as =s-<f12>=. The mode alone decides what it does: outside meow's NORMAL state it goes there, and in it the window manager's NORMAL state takes over. If Emacs has not answered a press, Hyprland takes the next itself.

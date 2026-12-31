@@ -22,8 +22,9 @@ both are generated from the same attrset in `home/hyprland.nix`:
   and from there to the desktop's. Going fullscreen leaves NORMAL, and
   Caps `F` toggles it back. Inside it, every plain
   `SUPER`/`SUPER SHIFT` chord also works with `SUPER` dropped (`h`, `H`, `1`, `q` ...), the
-  prefix maps open on their bare letter (`w s g m p`), and `SPC` opens the **keypad**: a leader
-  holding the prefix maps plus a few keypad-only bindings (`SPC SPC` launcher, `SPC /` reference).
+  prefix maps open on their bare letter (`w g m .`), and `SPC` opens the **keypad**: a leader
+  holding the other prefix maps, a few keypad-only bindings (`SPC SPC` launcher, `SPC /` reference)
+  and Emacs chords, where `w` and `m` mean `C-w` and `M-`.
   `i` or `ESC` goes back to the apps; Caps Lock inside a prefix map returns to NORMAL. Unbound keys are swallowed, as in meow; mouse
   input passes through, and `BKSP` steps out of a prefix map.
 
@@ -49,7 +50,7 @@ into insert state; which-key marks these with ↩.
 | `SUPER o` | ace: jump to any visible window or Emacs split, all monitors | Hyprland |
 | `SUPER SHIFT o` | ace: add or remove a labelled window from the selection | Hyprland |
 | `SUPER b` | switch buffer, window or Chromium tab (one `consult-buffer`) | Emacs |
-| `SUPER y` | kill-ring picker; types the selection into the focused window | bridge |
+| `SUPER y` | kill-ring picker inside Emacs | Emacs |
 | `SUPER [` | pop the unified mark ring (back) | Hyprland |
 | `SUPER ]` | unpop the mark ring (forward) | Hyprland |
 | `SUPER Return` | eshell at the focused window's cwd (`/proc/PID/cwd`) | bridge |
@@ -60,6 +61,26 @@ into insert state; which-key marks these with ↩.
 | `SUPER SHIFT f` | toggle real fullscreen (`F` in NORMAL) | Hyprland |
 
 `SUPER h/j/k/l` deliberately does **not** push the mark ring. See §6.
+
+### Kill ring
+
+Text is cut, copied and pasted with Emacs's keys in every app, and `C-c` and `C-v` do nothing there.
+
+| Key | NORMAL | Action |
+|---|---|---|
+| `C-w` | `SPC w` | `kill-region`: cut the selected text |
+| `M-w` | `SPC m w` | `kill-ring-save`: copy the selected text |
+| `C-y` | `SPC y` | `yank`: paste the latest kill |
+| `M-y` | `SPC m y` | `yank-pop`: replace the yank with the next older kill |
+
+There is one ring, Emacs's own. `wm-kill-ring.service` puts text copied in other apps on it, except
+text a password manager marks as sensitive, and `M-y` rotates it. `C-w`, `M-w` and `C-y` do not
+need Emacs; `M-y` does nothing without it. `M-y` replaces the text with the app's own undo
+(`C-z`) and only straight after a yank; after any other key it yanks the older kill at the cursor.
+
+Emacs, terminals and games keep all six chords for themselves (`home/hypr/wm/kill.lua` lists them
+by class), so `C-c` still interrupts a program. kitty copies with `M-w`; the NORMAL keys work there
+too, except `SPC w` and `SPC m y`, which reach the shell as `C-w` and `M-y`.
 
 ### NORMAL-only editing
 
