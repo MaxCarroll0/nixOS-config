@@ -1,0 +1,99 @@
+diff -ru a/modules/drawers/Interactions.qml b/modules/drawers/Interactions.qml
+--- a/modules/drawers/Interactions.qml	2026-12-31 01:10:44.375736669 +0000
++++ b/modules/drawers/Interactions.qml	2026-12-31 01:10:44.393898070 +0000
+@@ -70,7 +70,7 @@
+         }
+ 
+         if (Config.sidebar.showOnHover && Config.sidebar.enabled) {
+-            const sidebarTriggerY = Math.max(Config.sidebar.minHoverThreshold, panels.notifications.y + panels.notifications.height + borderThickness);
++            const sidebarTriggerY = Math.max(Config.sidebar.minHoverThreshold, borderThickness);
+             if (x > Math.min(width - Config.border.minThickness, bar.implicitWidth + panels.sidebar.x) && y <= sidebarTriggerY)
+                 screenState.sidebar = true;
+         }
+@@ -207,7 +207,7 @@
+             }
+ 
+             if (Config.sidebar.showOnHover && Config.sidebar.enabled && !pressed) {
+-                const sidebarTriggerY = Math.max(Config.sidebar.minHoverThreshold, panels.notifications.y + panels.notifications.height + borderThickness);
++                const sidebarTriggerY = Math.max(Config.sidebar.minHoverThreshold, borderThickness);
+                 const showSidebarHover = x > Math.min(width - Config.border.minThickness, bar.implicitWidth + panels.sidebar.x) && y <= sidebarTriggerY;
+                 if (!sidebarShortcutActive) {
+                     const inSidebarArea = inRightPanel(panels.sidebar, x, y) || inRightPanel(panels.sessionWrapper, x, y) || inRightPanel(panels.utilities, x, y);
+diff -ru a/modules/drawers/Panels.qml b/modules/drawers/Panels.qml
+--- a/modules/drawers/Panels.qml	2026-12-31 01:10:44.371550177 +0000
++++ b/modules/drawers/Panels.qml	2026-12-31 01:10:44.387201342 +0000
+@@ -61,17 +61,23 @@
+         }
+     }
+ 
++    Item {
++        id: dashboardEdge
++
++        anchors.top: parent.top
++        implicitHeight: dashboard.visible ? dashboard.height * (1 - dashboard.offsetScale) : 0
++    }
++
+     Notifications.Wrapper {
+         id: notifications
+ 
+         screenState: root.screenState
+-        sidebarPanel: sidebar
+         osdPanel: osdWrapper
+         sessionPanel: sessionWrapper
+         utilitiesPanel: utilities
+ 
+-        anchors.top: parent.top
+-        anchors.right: parent.right
++        anchors.top: dashboardEdge.bottom
++        anchors.horizontalCenter: parent.horizontalCenter
+     }
+ 
+     Item {
+@@ -147,9 +153,8 @@
+ 
+         screenState: root.screenState
+ 
+-        anchors.top: notifications.bottom
++        anchors.top: parent.top
+         anchors.bottom: utilities.top
+         anchors.right: parent.right
+-        anchors.topMargin: -notifications.anchors.topMargin
+     }
+ }
+diff -ru a/modules/notifications/Wrapper.qml b/modules/notifications/Wrapper.qml
+--- a/modules/notifications/Wrapper.qml	2026-12-31 01:10:44.379519170 +0000
++++ b/modules/notifications/Wrapper.qml	2026-12-31 01:10:44.390688117 +0000
+@@ -5,14 +5,13 @@
+     id: root
+ 
+     required property ScreenState screenState
+-    required property Item sidebarPanel
+     property alias osdPanel: content.osdPanel
+     property alias sessionPanel: content.sessionPanel
+     property alias utilitiesPanel: content.utilitiesPanel
+ 
+     visible: height > 0
+     anchors.topMargin: -5
+-    implicitWidth: Math.max(sidebarPanel.width, content.implicitWidth)
++    implicitWidth: content.implicitWidth
+     implicitHeight: content.implicitHeight
+ 
+     Content {
+diff -ru a/services/NotifData.qml b/services/NotifData.qml
+--- a/services/NotifData.qml	2026-12-31 01:10:44.383027684 +0000
++++ b/services/NotifData.qml	2026-12-31 01:10:44.396169779 +0000
+@@ -68,12 +68,8 @@
+ 
+     readonly property Timer timer: Timer {
+         running: true
+-        interval: notif.expireTimeout > 0 ? notif.expireTimeout : notif.hasFullscreen ? GlobalConfig.notifs.fullscreenExpireTimeout : GlobalConfig.notifs.defaultExpireTimeout
+-        onTriggered: {
+-            // Always expire if the active workspace has a fullscreen window
+-            if (GlobalConfig.notifs.expire || notif.hasFullscreen)
+-                notif.popup = false;
+-        }
++        interval: notif.expireTimeout > 0 ? Math.min(notif.expireTimeout, 10000) : notif.hasFullscreen ? GlobalConfig.notifs.fullscreenExpireTimeout : GlobalConfig.notifs.defaultExpireTimeout
++        onTriggered: notif.popup = false
+     }
+ 
+     readonly property LazyLoader dummyImageLoader: LazyLoader {

@@ -100,6 +100,7 @@ let
               ./patches/caelestia-lock-wallpaper.patch
               ./patches/caelestia-notif-groups.patch
               ./patches/caelestia-agents.patch
+              ./patches/caelestia-notif-top.patch
             ]
             ++ cfg.caelestia.patches;
           postPatch = (old.postPatch or "") + ''
