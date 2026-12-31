@@ -89,7 +89,7 @@ when the window is also focused.
 | `` ` `` | last workspace |
 | `[` / `]` | pop / unpop the mark ring |
 | `.` | project map |
-| `SPC x c` | close the targets |
+| `SPC x c` | quit the targets; an Emacs frame takes its buffers and their processes with it, except buffers another frame shows |
 
 A focused floating window takes the same keys: `H/J/K/L` move it by a twentieth of the work area up
 to its edges, `-` / `=` and `S--` / `S-=` resize it about its centre with the same steps, `f` fills
