@@ -1063,11 +1063,11 @@ else to the mode. State and position are on the right. Each segment has a rank: 
 the slants, shows minor modes by acronym (with their state, such as Flyspell's language), then keeps the
 highest that fit, and shortens the buffer name last. A click opens what the segment names: magit, the
 diff, the list of errors. On the project or the directory it finds a file there, and a control click
-opens dired; hovering over the directory shows all of it. The tab, the mode and =C-h M= open a transient
-menu with everything, and the modes symbol, a right click, or =t= in that menu lists the minor modes
-that minions knows, to toggle: =M-SPC= marks several, and return toggles them. A right click on the
-symbol opens a menu of those that are on, and the name of a minor mode explains it. A mode with a lighter shows unless minions demotes it; prominent modes come
-first, and show even when they are on everywhere.
+opens dired. The tab, the mode and =C-h M= open a transient menu with everything. The modes symbol,
+or a right click anywhere, opens a menu of the minor modes that are on; =/= there, or =t= in the
+other menu, lists all that minions knows: =M-SPC= marks several, and return toggles them. The name
+of a minor mode explains it. A mode with a lighter shows unless minions demotes it; prominent modes
+come first, and show even when they are on everywhere.
 
 #+begin_src emacs-lisp
 
@@ -1501,9 +1501,8 @@ The menu that shows the facts, with an action beside each.
   (mapcar (lambda (line) (substring-no-properties (if (consp line) (car line) line)))
           (and (featurep 'embark) (cdr (embark-selected-candidates)))))
 
-(defun minor-modes-toggle ()
-  "Toggle a minor mode, found by its acronym or its name, or all those marked with `embark-select'."
-  (interactive)
+(defun minor-modes-read (prompt)
+  "Ask with PROMPT for a minor mode by acronym or name, and list it, or all marked with `embark-select'."
   (let* ((choices (minor-modes-candidates))
          (metadata
           `(metadata
@@ -1523,14 +1522,19 @@ The menu that shows the facts, with an action beside each.
                      (add-hook 'minibuffer-exit-hook
                                (lambda () (setq marked (minor-modes-marked))) nil t))
                  (completing-read
-                  "Toggle minor mode: "
+                  prompt
                   (lambda (string predicate action)
                     (if (eq action 'metadata)
                         metadata
                       (complete-with-action action choices string predicate)))
                   nil t))))
-    (dolist (chosen (or marked (list line)))
-      (call-interactively (car (alist-get chosen choices nil nil #'equal))))))
+    (mapcar (lambda (chosen) (car (alist-get chosen choices nil nil #'equal)))
+            (or marked (list line)))))
+
+(defun minor-modes-toggle ()
+  "Toggle the minor modes chosen from the list."
+  (interactive)
+  (mapc #'call-interactively (minor-modes-read "Toggle minor mode: ")))
 
 (keymap-global-set "C-h M" #'ribbon-details)
 
@@ -1539,8 +1543,8 @@ The menu that shows the facts, with an action beside each.
 *** Minor mode help
 
 One page for a minor mode: what it does, its keys, its manual, its settings with their values, and the
-introduction of its package. A click on its name in the mode line opens it, as do =?= in the menu of a
-right click on the modes symbol and =C-. h= on its line in the list of modes to toggle.
+introduction of its package. A click on its name in the mode line opens it, as do =?= in the menu of
+minor modes, from the same list as =/=, and =C-. h= on a line of that list.
 
 #+begin_src emacs-lisp
 
@@ -1649,7 +1653,7 @@ right click on the modes symbol and =C-. h= on its line in the list of modes to 
 
 (defun minor-modes-help (mode)
   "Explain the minor mode MODE: its purpose, manual, keys, settings and introduction."
-  (interactive (list (intern (completing-read "Minor mode: " minor-mode-list nil t))))
+  (interactive (list (car (minor-modes-read "Explain minor mode: "))))
   (let* ((mode (if (eq mode 'auto-fill-function) 'auto-fill-mode mode))
          (on (or (memq mode local-minor-modes) (memq mode global-minor-modes)))
          (chapter (minor-modes-chapter mode))
@@ -1797,12 +1801,12 @@ What the bar itself shows.
     (call-interactively command)))
 
 (defun ribbon-mouse-map (command &optional other)
-  "Mouse bindings: a click runs COMMAND, a control click OTHER, a right click lists minor modes."
+  "Mouse bindings: a click runs COMMAND, a control click OTHER, a right click the menu of minor modes."
   (let ((map (make-sparse-keymap)))
     (define-key map [mode-line mouse-1] (ribbon-on-click command))
     (define-key map [mode-line C-down-mouse-1] #'ignore)
     (define-key map [mode-line C-mouse-1] (ribbon-on-click (or other command)))
-    (define-key map [mode-line mouse-3] (ribbon-on-click #'minor-modes-toggle))
+    (define-key map [mode-line mouse-3] (ribbon-on-click #'minor-modes-menu))
     map))
 
 (defvar ribbon-map (ribbon-mouse-map #'ribbon-details)
@@ -1975,12 +1979,10 @@ What the bar itself shows.
   "Directory of a file, sooner dropped when the file's name alone is unique."
   (when-let* ((directory (ribbon-fact-directory)))
     (ribbon-segment (if (cadr (ribbon-name)) 65 14)
-                    (propertize
-                     (ribbon-button
-                      #'ribbon-find-near
-                      (ribbon-shorten directory ribbon-directory-room)
-                      #'ribbon-open-directory)
-                     'help-echo (abbreviate-file-name (file-name-directory (ribbon-file))))
+                    (ribbon-button
+                     #'ribbon-find-near
+                     (ribbon-shorten directory ribbon-directory-room)
+                     #'ribbon-open-directory)
                     t)))
 
 (defun ribbon-project ()
@@ -2082,11 +2084,8 @@ What the bar itself shows.
 
 (advice-add 'minions--mode-menu :before-while #'minor-modes-menu-enabled-p)
 
-(defvar ribbon-modes-map
-  (let ((map (ribbon-mouse-map #'minor-modes-toggle)))
-    (define-key map [mode-line mouse-3] (ribbon-on-click #'minor-modes-menu))
-    map)
-  "Mouse bindings of the modes symbol: all modes to toggle, or the menu of those that are on.")
+(defvar ribbon-modes-map (ribbon-mouse-map #'minor-modes-menu)
+  "Mouse bindings of the modes symbol.")
 
 (defun minor-modes-demoted-p (mode)
   "Whether minions keeps MODE out of sight, or the bar shows it already."
@@ -2301,75 +2300,19 @@ The one numbered STRETCHED is SPARE pixels wider, LEAD of them before its text."
 
 (setq use-dialog-box nil
       use-file-dialog nil
-      envrc-add-to-mode-line-misc-info nil
-      mode-line-default-help-echo nil)
+      envrc-add-to-mode-line-misc-info nil)
 (setq-default mode-line-format '((:eval (ribbon-mode-line))))
 
 #+end_src
 
-** Hover text
+** No hover text
 
-Text shown on hover is drawn by posframe inside the frame, in the colours and font of the completion
-popup. Over a mode line it sits just above the line; elsewhere it sits above the pointer.
+Nothing appears for resting the pointer on something, neither as a popup nor in the echo area.
 
 #+begin_src emacs-lisp
 
-(use-package posframe
-  :commands (posframe-show posframe-hide))
-
-(defconst hover-buffer " *hover*"
-  "Buffer of the hover text.")
-
-(defconst hover-columns 90
-  "Widest the hover text gets, in columns.")
-
-(setq tooltip-delay 0.3
-      tooltip-short-delay 0.1)
-
-(defun hover-floor (frame x y)
-  "Pixel row in FRAME that text about the thing at X and Y should end above."
-  (let* ((position (ignore-errors (posn-at-x-y x y frame)))
-         (window (and position (posn-window position))))
-    (if (and (windowp window) (eq (posn-area position) 'mode-line))
-        (- (nth 3 (window-pixel-edges window))
-           (window-bottom-divider-width window)
-           (window-mode-line-height window))
-      (- y (/ (frame-char-height frame) 2)))))
-
-(defun hover-place (info)
-  "Position for the posframe described by INFO, above what the pointer is on."
-  (pcase-let* ((`(,frame ,x . ,y) (mouse-pixel-position))
-               (width (plist-get info :posframe-width))
-               (height (plist-get info :posframe-height))
-               (top (- (hover-floor frame (or x 0) (or y 0)) height)))
-    (cons (max 0 (min (- (or x 0) (* 2 (frame-char-width frame)))
-                      (- (frame-pixel-width frame) width)))
-          (if (< top 0) (+ (or y 0) (frame-char-height frame)) top))))
-
-(defun hover-show (original text &optional use-echo-area &rest faces)
-  "Show TEXT above the pointer, or by ORIGINAL outside a graphical frame."
-  (if (or use-echo-area (not (display-graphic-p)))
-      (apply original text use-echo-area faces)
-    (posframe-show hover-buffer
-                   :string (with-temp-buffer
-                             (insert (string-trim text))
-                             (let ((fill-column hover-columns))
-                               (when (> (string-width text) hover-columns)
-                                 (fill-region (point-min) (point-max))))
-                             (buffer-string))
-                   :poshandler #'hover-place
-                   :left-fringe 8 :right-fringe 8
-                   :border-width 1 :border-color (palette-role "border-inactive")
-                   :background-color (palette-role "bg-alt") :foreground-color (palette-role "fg"))
-    (redisplay t)))
-
-(defun hover-hide (&rest _)
-  "Hide the hover text."
-  (when (get-buffer hover-buffer)
-    (posframe-hide hover-buffer)))
-
-(advice-add 'tooltip-show :around #'hover-show)
-(advice-add 'tooltip-hide :after #'hover-hide)
+(tooltip-mode -1)
+(setq show-help-function nil)
 
 #+end_src
 
