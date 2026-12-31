@@ -2421,7 +2421,7 @@ Read EPUBs with nov.el.
 * Terminal
 ** Eat
 
-Pure-elisp terminal, with =eat-eshell-mode= upgrading eshell visual commands. Meow normal ↔ eat-emacs-mode, meow insert ↔ eat-semi-char-mode. =<escape>= in semi-char must be rebound because eat otherwise forwards it to the terminal. A second =<escape>=, from NORMAL, goes to the terminal program, so Claude can be interrupted or left. =i= moves Claude's cursor to point when point is in its prompt box. =C-l= is resent on window-size change because fullscreen TUIs cache cells and leave restored rows blank. A TUI emits many full-screen repaints a second and eat renders each one, so output latency follows the cursor: at the default 33ms a background terminal cost 969ms of emulation per burst, and batching at 500ms brought the same burst to 37ms by collapsing the intermediate frames.
+Pure-elisp terminal, with =eat-eshell-mode= upgrading eshell visual commands. Meow normal ↔ eat-emacs-mode, meow insert ↔ eat-semi-char-mode. =<escape>= in semi-char must be rebound because eat otherwise forwards it to the terminal. A second =<escape>=, from NORMAL, goes to the terminal program, so Claude can be interrupted or left. =i= moves Claude's cursor to point when point is in its prompt box, and the meow editing commands there run on a copy of the line and type the difference. =C-l= is resent on window-size change because fullscreen TUIs cache cells and leave restored rows blank. A TUI emits many full-screen repaints a second and eat renders each one, so output latency follows the cursor: at the default 33ms a background terminal cost 969ms of emulation per burst, and batching at 500ms brought the same burst to 37ms by collapsing the intermediate frames.
 
 #+begin_src emacs-lisp
 
@@ -2557,7 +2557,10 @@ Claude Code sends pointer shapes only to terminals it knows by name."
                            (save-excursion
                              (end-of-line)
                              (skip-chars-backward " " (pos-bol))
-                             (max 2 (current-column)))))
+                             (max 2 (current-column)
+                                  (if (<= (pos-bol) cursor (pos-eol))
+                                      (progn (goto-char cursor) (current-column))
+                                    0)))))
                (from (progn (goto-char cursor) (current-column)))
                (from-row (pos-bol))
                (to (progn (goto-char target)
@@ -2596,6 +2599,91 @@ Claude Code sends pointer shapes only to terminals it knows by name."
                             (concat (make-string (length typed) ?\C-?)
                                     (substring-no-properties choice)))
       t))
+
+  (defun my/eat-prompt-row ()
+    "Return the bounds of the prompt text on this line, or nil outside a prompt."
+    (when-let* ((cursor (marker-position (eat-term-display-cursor eat-terminal)))
+                (bounds (my/eat-prompt-bounds cursor))
+                ((<= (car bounds) (pos-bol) (cdr bounds))))
+      (save-excursion
+        (let ((point (point))
+              (start (progn (move-to-column 2) (point))))
+          (if (my/eat-prompt-placeholder-p (car bounds))
+              (cons start start)
+            (end-of-line)
+            (skip-chars-backward " " start)
+            (cons start (max (point) (min point (pos-eol))
+                             (if (<= start cursor (pos-eol)) cursor start))))))))
+
+  (defun my/eat-await-redraw (before)
+    "Wait briefly for the program to finish changing the screen from BEFORE."
+    (with-timeout (0.25)
+      (while (= before (buffer-chars-modified-tick))
+        (accept-process-output nil 0.01))
+      (while (not (= before (setq before (buffer-chars-modified-tick))))
+        (sleep-for 0.04))))
+
+  (defun my/eat-edit-prompt (command &rest arguments)
+    "Run the editing COMMAND with ARGUMENTS, by keystrokes inside a prompt.
+The command edits a copy of the line, and the program is sent the difference."
+    (pcase (and eat-terminal (meow-normal-mode-p) (my/eat-prompt-row))
+      ('nil (apply command arguments))
+      ((and `(,start . ,end)
+            (guard (and (region-active-p)
+                        (not (<= (pos-bol) (region-beginning)
+                                 (region-end) (1+ (pos-eol)))))))
+       (user-error "Edit one line here; C-g in INSERT opens the prompt in Emacs"))
+      (`(,start . ,end)
+       (let* ((old (buffer-substring-no-properties start end))
+              (at (- (min (max (point) start) end) start))
+              (mark-at (and (region-active-p)
+                            (- (min (max (mark) start) end) start)))
+              (selection meow--selection)
+              (tick (buffer-chars-modified-tick))
+              new landed inserting)
+         (with-temp-buffer
+           (insert old)
+           (goto-char (1+ at))
+           (when mark-at
+             (push-mark (1+ mark-at) t t)
+             (setq-local meow--selection selection))
+           (apply command arguments)
+           (setq new (buffer-substring-no-properties (point-min) (point-max))
+                 landed (1- (point))
+                 inserting (bound-and-true-p meow-insert-mode)))
+         (meow--cancel-selection)
+         (unless (equal old new)
+           (let* ((same (or (cl-mismatch old new) 0))
+                  (tail 0))
+             (while (and (< tail (- (min (length old) (length new)) same))
+                         (eq (aref old (- (length old) tail 1))
+                             (aref new (- (length new) tail 1))))
+               (cl-incf tail))
+             (goto-char (+ start (- (length old) tail)))
+             (my/eat-send-cursor-to-point)
+             (eat-term-send-string
+              eat-terminal (make-string (- (length old) tail same) ?\C-?))
+             (let ((added (substring new same (- (length new) tail))))
+               (if (string-search "\n" added)
+                   (eat-term-send-string-as-yank eat-terminal added)
+                 (eat-term-send-string eat-terminal added)))
+             (dotimes (_ (abs (- (length new) tail landed)))
+               (eat-term-input-event
+                eat-terminal 1 (if (< landed (- (length new) tail)) 'left 'right))))
+           (my/eat-await-redraw tick))
+         (goto-char (eat-term-display-cursor eat-terminal))
+         (when inserting
+           (meow--switch-state 'insert))))))
+  (dolist (command '(meow-kill meow-change meow-delete meow-backward-delete
+                     meow-yank meow-replace))
+    (advice-add command :around #'my/eat-edit-prompt))
+
+  (defun my/eat-undo-prompt (undo &rest arguments)
+    "Have the terminal program undo inside its prompt, else call UNDO with ARGUMENTS."
+    (if (and eat-terminal (my/eat-prompt-row))
+        (eat-term-send-string eat-terminal "\C-_")
+      (apply undo arguments)))
+  (advice-add 'meow-undo :around #'my/eat-undo-prompt)
 
   (defun my/eat-redraw-on-resize (window)
     "Force a full repaint of the eat program in WINDOW when its size changed."
