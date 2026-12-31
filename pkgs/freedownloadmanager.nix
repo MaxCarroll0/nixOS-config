@@ -10,6 +10,7 @@
   copyDesktopItems,
   writeShellScript,
   procps,
+  jq,
 }:
 
 let
@@ -68,14 +69,42 @@ let
     };
   };
   start = writeShellScript "freedownloadmanager-start" ''
+    fdm=${unwrapped}/opt/freedownloadmanager
+    if [[ -v FDM_BROWSER_HELPER ]]; then
+      LD_LIBRARY_PATH=$fdm/lib:$LD_LIBRARY_PATH QT_PLUGIN_PATH=$fdm/plugins exec "$fdm/wenativehost"
+    fi
     exec ${unwrapped}/opt/freedownloadmanager/fdm.sh --qurl file://${./freedownloadmanager-window}/main.qml "$@"
   '';
 
   addLink = writeShellScript "fdm-add" ''
-    url=''${1#fdm-add:}
-    [[ $url =~ ^https?://[^[:space:]]+$ ]] || exit 1
+    link=''${1#fdm-add:}
+    export TMPDIR=/tmp
     ${procps}/bin/pgrep -u "$UID" -x fdm >/dev/null || exit 0
-    TMPDIR=/tmp exec @out@/bin/freedownloadmanager --silent "$url"
+
+    if [[ $link =~ ^https?://[^[:space:]]+$ ]]; then
+      exec @out@/bin/freedownloadmanager --silent "$link"
+    fi
+
+    messages=$(${jq}/bin/jq -nc --arg link "$link" '
+      $link | @urid | fromjson
+      | select(.url | test("^https?://[^\\s]+$"))
+      | (.name | gsub("[/\\\\:*?\"<>|[:cntrl:]]+"; " ") | gsub(" +"; " ") | gsub("^[ .]+|[ .]+$"; "") | .[0:120]) as $name
+      | { id: "1", type: "handshake", handshake: { api_version: "1", browser: "Chrome" } },
+        { id: "2", type: "fdm_json_task", json: ({ type: "stream", url, name: $name } | tojson) },
+        { id: "3", type: "create_downloads", create_downloads: {
+            downloads: [{ url, originalUrl: "", httpReferer: (.referer // ""), userAgent: (.agent // ""),
+                          httpCookies: "", httpPostData: "", documentUrl: (.referer // "") }],
+            catchedDownloads: false, waitResponse: false } }') || exit 1
+
+    export LC_ALL=C
+    while IFS= read -r message; do
+      size=''${#message}
+      printf -v header '\\x%02x\\x%02x\\x%02x\\x%02x' \
+        $((size & 255)) $((size >> 8 & 255)) $((size >> 16 & 255)) $((size >> 24 & 255))
+      printf "$header"
+      printf %s "$message"
+      sleep 1
+    done <<< "$messages" | FDM_BROWSER_HELPER=1 @out@/bin/freedownloadmanager > /dev/null
   '';
 in
 
