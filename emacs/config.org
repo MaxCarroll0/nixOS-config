@@ -510,11 +510,18 @@ The state carries over to a buffer opened in a window: from INSERT it opens in I
       (lookup-key (current-local-map) [remap self-insert-command])
       (not (memq (lookup-key (current-local-map) "y") '(nil self-insert-command)))))
 
+(defun my/meow-calling-state ()
+  "State of the window this minibuffer was called from: insert or normal."
+  (let ((window (minibuffer-selected-window)))
+    (if (and window (not (window-minibuffer-p window)))
+        (if (eq (buffer-local-value 'meow--current-state (window-buffer window)) 'insert) 'insert 'normal)
+      my/meow-carried-state)))
+
 (defun my/meow-minibuffer-setup ()
   "Open a minibuffer in the state it was called from, unless it asks for a single key."
-  (let ((single (my/meow-single-key-prompt-p)))
+  (let ((state (if (my/meow-single-key-prompt-p) 'insert (my/meow-calling-state))))
     (meow-mode 1)
-    (meow--switch-state (if single 'insert my/meow-carried-state))))
+    (meow--switch-state state)))
 
 (defun my/meow-leave-temp-normal (&rest _)
   (setq meow--temp-normal nil))
@@ -1032,7 +1039,7 @@ highest that fit, and shortens the buffer name last. A click opens what the segm
 diff, the list of errors. On the project or the directory it finds a file there, and a control click
 opens dired; hovering over the directory shows all of it. The tab, the mode and =C-h M= open a transient
 menu with everything, and the modes symbol, a right click, or =t= in that menu lists the minor modes
-that minions knows, to toggle. A right click on the symbol opens the menu of minions, and the name of a
+that minions knows, to toggle: =M-SPC= marks several, and return toggles them. A right click on the symbol opens the menu of minions, and the name of a
 minor mode opens its manual or help. A mode with a lighter shows unless minions demotes it; prominent modes come
 first, and show even when they are on everywhere.
 
@@ -1431,7 +1438,9 @@ The menu that shows the facts, with an action beside each.
 
 (defun wm-mode-line-minor-mode-choices ()
   "Lines for the minor modes minions knows, acronym first, each with its mode and state."
-  (let* ((modes (seq-sort-by (lambda (mode) (if (wm-mode-line-minor-mode-on-p mode) 0 1)) #'<
+  (let* ((modes (seq-sort-by (lambda (mode) (+ (if (wm-mode-line-minor-mode-on-p mode) 0 2)
+                                               (if (nth 2 mode) 1 0)))
+                             #'<
                              (minions--modes)))
          (shown (wm-mode-line-acronyms (mapcar #'car (wm-mode-line-fact-minor-modes)))))
     (mapcar (lambda (mode)
@@ -1461,8 +1470,13 @@ The menu that shows the facts, with an action beside each.
   "First line of the documentation of MODE."
   (car (split-string (or (ignore-errors (documentation mode)) "") "\n")))
 
+(defun wm-mode-line-marked-lines ()
+  "Lines marked with `embark-select' in this minibuffer."
+  (mapcar (lambda (line) (substring-no-properties (if (consp line) (car line) line)))
+          (and (featurep 'embark) (cdr (embark-selected-candidates)))))
+
 (defun wm-mode-line-toggle-minor-mode ()
-  "Toggle a minor mode, found by its acronym or its name, active ones first."
+  "Toggle a minor mode, found by its acronym or its name, or all those marked with `embark-select'."
   (interactive)
   (let* ((choices (wm-mode-line-minor-mode-choices))
          (metadata
@@ -1477,14 +1491,21 @@ The menu that shows the facts, with an action beside each.
                                       'face 'completions-annotations))))
             (display-sort-function . ,#'wm-mode-line-sort-choices)
             (cycle-sort-function . ,#'wm-mode-line-sort-choices)))
-         (line (completing-read
-                "Toggle minor mode: "
-                (lambda (string predicate action)
-                  (if (eq action 'metadata)
-                      metadata
-                    (complete-with-action action choices string predicate)))
-                nil t)))
-    (call-interactively (car (alist-get line choices nil nil #'equal)))))
+         marked
+         (line (minibuffer-with-setup-hook
+                   (lambda ()
+                     (add-hook 'minibuffer-exit-hook
+                               (lambda () (setq marked (wm-mode-line-marked-lines))) nil t))
+                 (completing-read
+                  (substitute-command-keys
+                   "Toggle minor mode (\\<vertico-map>\\[embark-select] marks several): ")
+                  (lambda (string predicate action)
+                    (if (eq action 'metadata)
+                        metadata
+                      (complete-with-action action choices string predicate)))
+                  nil t))))
+    (dolist (chosen (or marked (list line)))
+      (call-interactively (car (alist-get chosen choices nil nil #'equal))))))
 
 (keymap-global-set "C-h M" #'wm-mode-line-details)
 
