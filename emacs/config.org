@@ -478,12 +478,43 @@ Setup
 
 #+end_src
 
-Every buffer has NORMAL state behind =<escape>= (or Caps Lock). In buffers with their own single-key commands (Ibuffer, Dired, Magit), =i= or =a= goes back to those keys. A minibuffer opens in INSERT; in NORMAL =j= and =k= move through the candidates and =q= quits.
+Every buffer has NORMAL state behind =<escape>= (or Caps Lock). In buffers with their own single-key commands (Ibuffer, Dired, Magit), =i= or =a= goes back to those keys. In NORMAL =j= and =k= move through the candidates of a minibuffer and =q= quits.
+
+The state carries over to a buffer opened in a window: from INSERT it opens in INSERT, else in NORMAL. Going between windows already open changes neither. A minibuffer opens in the state of the window it was called from, but one that asks for a single key or a password is always in INSERT.
 
 #+begin_src emacs-lisp
 
+(defvar my/meow-carried-state 'normal
+  "State of the last selected window that was not a minibuffer: insert or normal.")
+
+(defun my/meow-carry-to-window ()
+  "Give a buffer just opened in the selected window the state it was opened from."
+  (let* ((window (selected-window))
+         (buffer (window-buffer window)))
+    (unless (window-minibuffer-p window)
+      (with-current-buffer buffer
+        (when (and (bound-and-true-p meow-mode)
+                   (not (eq (window-parameter window 'my/meow-buffer) buffer))
+                   (memq meow--current-state '(normal insert))
+                   (or (eq my/meow-carried-state 'normal)
+                       (not buffer-read-only)
+                       (derived-mode-p 'eat-mode 'eshell-mode)))
+          (meow--switch-state my/meow-carried-state))
+        (set-window-parameter window 'my/meow-buffer buffer)
+        (setq my/meow-carried-state
+              (if (eq (bound-and-true-p meow--current-state) 'insert) 'insert 'normal))))))
+
+(defun my/meow-single-key-prompt-p ()
+  "Whether this minibuffer gives letters a meaning of their own, or hides a password."
+  (or (bound-and-true-p read-passwd-mode)
+      (lookup-key (current-local-map) [remap self-insert-command])
+      (not (memq (lookup-key (current-local-map) "y") '(nil self-insert-command)))))
+
 (defun my/meow-minibuffer-setup ()
-  (meow-mode 1))
+  "Open a minibuffer in the state it was called from, unless it asks for a single key."
+  (let ((single (my/meow-single-key-prompt-p)))
+    (meow-mode 1)
+    (meow--switch-state (if single 'insert my/meow-carried-state))))
 
 (defun my/meow-leave-temp-normal (&rest _)
   (setq meow--temp-normal nil))
@@ -494,6 +525,10 @@ Every buffer has NORMAL state behind =<escape>= (or Caps Lock). In buffers with 
         (seq-remove (lambda (entry) (eq (car entry) 'minibufferp))
                     meow-update-cursor-functions-alist))
   (keymap-set minibuffer-local-map "<remap> <meow-quit>" #'abort-recursive-edit)
+  (walk-windows (lambda (window) (set-window-parameter window 'my/meow-buffer (window-buffer window)))
+                nil t)
+  (add-hook 'post-command-hook #'my/meow-carry-to-window 90)
+  (add-hook 'window-state-change-hook #'my/meow-carry-to-window)
   (add-hook 'minibuffer-setup-hook #'my/meow-minibuffer-setup 90)
   (advice-add 'meow--switch-to-normal :before #'my/meow-leave-temp-normal))
 
@@ -1073,7 +1108,7 @@ or a list of them. The spare width goes to the group that says `stretch' or `tig
 
 (defconst wm-mode-line-icons
   '((project . "\uf401") (branch . "\ue0a0") (error . "\uf057")
-    (warning . "\uf071") (clean . "\uf00c") (server . "\uf233") (environment . "\uf1bb")
+    (warning . "\uf071") (clean . "\uf00c") (server . "\uf233") (environment . "\uf1bb") (minor . "\uf085")
     (words . "\uf031") (clock . "\uf017") (state . "\uf05a"))
   "Glyphs that tell the segments apart.")
 
@@ -1742,6 +1777,12 @@ What the bar itself shows.
     map)
   "Mouse bindings of the name of a minor mode.")
 
+(defun wm-mode-line-menu-of-enabled-mode (_mode variable)
+  "Whether the mode of VARIABLE is on, as RefTeX asks for a file when its menu is built elsewhere."
+  (and variable (boundp variable) (symbol-value variable)))
+
+(advice-add 'minions--mode-menu :before-while #'wm-mode-line-menu-of-enabled-mode)
+
 (defvar wm-mode-line-modes-map
   (let ((map (wm-mode-line-mouse-map #'wm-mode-line-toggle-minor-mode)))
     (define-key map [mode-line mouse-3] (wm-mode-line-on-click #'minions-minor-modes-menu))
@@ -1763,9 +1804,10 @@ What the bar itself shows.
                                          (wm-mode-line-fact-minor-modes))))
          (acronyms (wm-mode-line-acronyms (mapcar #'car modes)))
          (rank 10))
-    (cons (wm-mode-line-segment 45 (propertize (string-trim minions-mode-line-lighter)
+    (cons (wm-mode-line-segment 45 (propertize (alist-get 'minor wm-mode-line-icons)
                                               'mouse-face 'mode-line-highlight
-                                              'local-map wm-mode-line-modes-map))
+                                              'local-map wm-mode-line-modes-map)
+                                t)
             (mapcar (pcase-lambda (`(,mode . ,lighter))
                       (wm-mode-line-segment
                        (setq rank (- rank 0.1))
