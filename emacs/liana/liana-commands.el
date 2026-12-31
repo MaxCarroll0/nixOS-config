@@ -46,7 +46,7 @@
     (seq-some (lambda (group) (and (memq command (cdr group)) (liana-commands--in-p (car group))))
               liana-commands)))
 
-(defvar liana-commands-prefix "C-c C-n"
+(defvar liana-commands-prefix "C-c n"
   "Key of `liana-menu'.")
 
 (defun liana-commands--menu-key (command)

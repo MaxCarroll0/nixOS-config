@@ -601,6 +601,7 @@ Key Bindings (QWERTY)
    '("8" . meow-digit-argument)
    '("9" . meow-digit-argument)
    '("0" . meow-digit-argument)
+   '("h" . help-command)
    '("/" . meow-keypad-describe-key)
    '("?" . meow-cheatsheet))
   (meow-normal-define-key
@@ -620,33 +621,31 @@ Key Bindings (QWERTY)
    '("." . meow-bounds-of-thing)
    '("[" . meow-beginning-of-thing)
    '("]" . meow-end-of-thing)
-   '("a" . meow-append)
-   '("A" . meow-open-below)
-   '("b" . meow-back-word)
-   '("B" . meow-back-symbol)
+   '("a" . my/selection-start)
+   '("b" . my/scroll-up)
+   '("B" . my/scroll-other-up)
    '("c" . meow-change)
    '("d" . meow-delete)
    '("D" . meow-backward-delete)
-   '("e" . meow-next-word)
-   '("E" . meow-next-symbol)
+   '("e" . my/selection-end)
    '("f" . meow-find)
    '("g" . meow-cancel-selection)
    '("G" . meow-grab)
    '("h" . meow-left)
    '("H" . meow-left-expand)
    '("i" . meow-insert)
-   '("I" . meow-open-above)
+   '("I" . meow-append)
    '("j" . meow-join)
    '("k" . meow-kill)
    '("K" . my/kill-append)
    '("l" . meow-right)
    '("L" . meow-right-expand)
-   '("m" . meow-mark-word)
-   '("M" . meow-mark-symbol)
+   '("m" . my/mark-word)
+   '("M" . my/mark-symbol)
    '("n" . meow-next)
    '("N" . meow-next-expand)
-   '("o" . meow-block)
-   '("O" . meow-to-block)
+   '("o" . meow-open-below)
+   '("O" . meow-open-above)
    '("p" . meow-prev)
    '("P" . meow-prev-expand)
    '("q" . meow-quit)
@@ -654,14 +653,16 @@ Key Bindings (QWERTY)
    '("r" . meow-replace)
    '("R" . meow-swap-grab)
    '("s" . meow-search)
+   '("S" . meow-visit)
    '("t" . meow-till)
    '("u" . meow-undo)
    '("U" . meow-undo-in-selection)
-   '("v" . meow-visit)
+   '("v" . my/scroll-down)
+   '("V" . my/scroll-other-down)
    '("w" . meow-save)
    '("W" . my/copy-append)
    '("x" . meow-line)
-   '("X" . meow-goto-line)
+   '("X" . meow-block)
    '("y" . meow-yank)
    '("Y" . meow-sync-grab)
    '("z" . meow-pop-selection)
@@ -685,36 +686,321 @@ Setup
 
 #+end_src
 
-The letters are those of objed, which are Emacs's own: =k= kills, =w= copies, =y= yanks, =m= and =M= mark a word and a symbol, =n= and =p= move by lines, =s= searches again and =j= joins lines.
+*Keys.* =C-= is small, =M-= large and =C-M-= semantic. Units are the character, the word and the expression; containers the line, the paragraph and the enclosing expression.
 
-With a selection, every kill command kills the selection and every copy command copies it. Without one, =k= kills and =w= copies as far as the modifier says: =C-= to the end of the line, =M-= to the end of the sentence, =C-M-= over the next expression, and =C-S-= to the mark. =K= and =W= add to the last entry of the kill ring instead of starting one, and =M-+= makes the next kill or copy do so. Backspace deletes back and Delete forward: a character alone, a word into the kill ring with =C-= or =M-=.
+|             | =C-=                      | =M-=               | =C-M-=                            |
+|-------------+---------------------------+--------------------+-----------------------------------|
+| =h= =l=     | character                 | word               | expression at this level          |
+| =n= =p=     | line                      | paragraph          | into, out of an expression        |
+| =a= =e=     | line start, end           | paragraph          | enclosing expression, then its own |
+| =f= =g=     | =C-g= quits               | =M-g= go to        | next function, start of this one  |
+| =d=         | delete character          | kill word          | kill expression                   |
+| =k= =w=     | kill, copy to line end    | to paragraph end   | to the enclosing expression's end |
+| =v= =b=     | scroll a few lines        | a page             | cursor line to top, bottom        |
+| =z=         |                           |                    | cursor line to the centre         |
+
+Shift with a movement selects, with =v= and =b= scrolls the other window, and with =C-k= and =C-w= goes to the mark. A selection wins over the distance for =d=, =k= and =w=. =-= first reverses, so =C-- C-k= kills back to the start of the line. =M-+= makes the next kill or copy add to the last. =C-/= undoes and =M-/= redoes, =C-?= and =F1= are help, =M-c= changes case and =C-r= and =C-S-r= go through history in prompts. Typing after scrolling goes back to where the cursor was.
+
+In NORMAL a letter does what it does with =C-= and a capital selects, except that =a= and =e= go to the start and end of the selection when there is one, =m= and =M= select the word and the symbol at the cursor and then the next, so that =s= finds its other occurrences, =K= and =W= add to the last kill, =f= finds a character, =i= and =I= insert before and after the selection, and =o= and =O= open a line below and above.
+
+Code with a tree-sitter parser is walked by its syntax tree, and other code by its brackets.
 
 #+begin_src emacs-lisp
 
-(defun my/copy-selection-or-to (end)
-  "Copy the selection, or without one the text from point to END."
+(defun my/reversed-p ()
+  "Whether the prefix argument asks for the opposite direction."
+  (< (prefix-numeric-value (or prefix-arg current-prefix-arg)) 0))
+
+(defun my/call (command &rest arguments)
+  "Call COMMAND, or what the major mode has in its place, with ARGUMENTS."
+  (apply (or (command-remapping command) command) arguments))
+
+(defun my/keep-selection-when-extending (handle)
+  "Have a movement key with Shift extend a selection made another way, else call HANDLE."
+  (unless (and this-command-keys-shift-translated (region-active-p))
+    (funcall handle)))
+(advice-add 'handle-shift-selection :around #'my/keep-selection-when-extending)
+
+(defmacro my/define-pair (forth back documentation on off)
+  "Define commands FORTH and BACK, each the other with a negative argument.
+DOCUMENTATION names where they go; ON and OFF take one step."
+  (declare (indent 2))
+  `(progn
+     (defun ,forth (&optional n)
+       ,(format "Go %s N times." (car documentation))
+       (interactive "^p")
+       (dotimes (_ (abs (or n 1))) (if (< (or n 1) 0) ,off ,on)))
+     (defun ,back (&optional n)
+       ,(format "Go %s N times." (cadr documentation))
+       (interactive "^p")
+       (,forth (- (or n 1))))))
+
+(defun my/syntax-tree-p ()
+  "Whether this buffer's code has a syntax tree."
+  (and (derived-mode-p 'prog-mode)
+       (fboundp 'treesit-parser-list)
+       (treesit-parser-list)))
+
+(defun my/tree-node-at (position edge)
+  "Smallest named node whose EDGE, `start' or `end', is POSITION, unless it is the root.
+At a keyword, the largest: the whole construct it opens or closes."
+  (let* ((at (if (eq edge 'start) position (1- position)))
+         (bound (if (eq edge 'start) #'treesit-node-start #'treesit-node-end))
+         (node (treesit-node-at at))
+         (keyword (and node (not (treesit-node-check node 'named))
+                       (eq (char-syntax (char-after at)) ?w))))
+    (while (and node (not (treesit-node-check node 'named))
+                (= (funcall bound node) position))
+      (setq node (treesit-node-parent node)))
+    (when keyword
+      (while (when-let* ((parent (and node (treesit-node-parent node)))
+                         ((treesit-node-parent parent))
+                         ((= (funcall bound parent) position)))
+               (setq node parent))))
+    (and node (treesit-node-parent node)
+         (= (funcall bound node) position)
+         node)))
+
+(defun my/tree-step (position edge)
+  "Far end of the expression next to POSITION; EDGE is `start' going forward, `end' going back."
+  (save-excursion
+    (goto-char position)
+    (let ((forward (eq edge 'start)) (far nil))
+      (while (not far)
+        (if forward (forward-comment (buffer-size)) (forward-comment (- (buffer-size))))
+        (when (if forward (eobp) (bobp)) (user-error "No more expressions here"))
+        (let ((token (treesit-node-at (if forward (point) (1- (point)))))
+              (node (my/tree-node-at (point) edge)))
+          (cond
+           (node (setq far (if forward (treesit-node-end node) (treesit-node-start node))))
+           ((and (treesit-node-check token 'named)
+                 (< (treesit-node-start token) (point) (treesit-node-end token)))
+            (setq far (if forward (treesit-node-end token) (treesit-node-start token))))
+           ((memq (char-syntax (if forward (char-after) (char-before)))
+                  (if forward '(?\)) '(?\()))
+            (user-error "No more expressions at this level"))
+           (forward (goto-char (max (1+ (point)) (treesit-node-end token))))
+           (t (goto-char (min (1- (point)) (treesit-node-start token)))))))
+      far)))
+
+(defun my/tree-ancestor (position test)
+  "Innermost node around POSITION, short of the root, that passes TEST."
+  (let ((node (treesit-node-on position position)))
+    (while (and node (or (null (treesit-node-parent node)) (not (funcall test node))))
+      (setq node (treesit-node-parent node)))
+    node))
+
+(defun my/tree-into (position)
+  "Start of the first expression inside the one after POSITION."
+  (let ((node (save-excursion
+                (goto-char position)
+                (forward-comment (buffer-size))
+                (setq position (point))
+                (my/tree-node-at position 'start)))
+        found)
+    (let ((inside (lambda (node)
+                    (treesit-search-subtree
+                     node (lambda (part) (> (treesit-node-start part) position))))))
+      (setq found (and node (funcall inside node)))
+      (while (and node (not found))
+        (let ((next (treesit-node-next-sibling node t)))
+          (setq node next)
+          (when (and next (> (treesit-node-child-count next t) 0))
+            (setq position (treesit-node-start next)
+                  found (funcall inside next)))))
+      (if found (treesit-node-start found)
+        (user-error "Nothing to go into")))))
+
+(defun my/expression-forward ()
+  "Go past the next expression at this level."
+  (if (my/syntax-tree-p)
+      (goto-char (my/tree-step (point) 'start))
+    (forward-sexp)))
+
+(defun my/expression-backward ()
+  "Go back over the previous expression at this level."
+  (if (my/syntax-tree-p)
+      (goto-char (my/tree-step (point) 'end))
+    (backward-sexp)))
+
+(defun my/expression-into ()
+  "Go inside the next expression that has something inside."
+  (if (my/syntax-tree-p)
+      (goto-char (my/tree-into (point)))
+    (down-list)))
+
+(defun my/expression-out ()
+  "Go before the expression around point."
+  (if (my/syntax-tree-p)
+      (let* ((from (point))
+             (node (my/tree-ancestor from (lambda (node) (< (treesit-node-start node) from)))))
+        (if node (goto-char (treesit-node-start node))
+          (user-error "Nothing further out")))
+    (backward-up-list 1 t t)))
+
+(defun my/enclosing-insides ()
+  "Starts and ends of what each expression around point holds, innermost first."
+  (if (my/syntax-tree-p)
+      (let ((node (treesit-node-on (point) (point))) insides)
+        (while (and node (treesit-node-parent node))
+          (when (> (treesit-node-child-count node) 1)
+            (let* ((start (treesit-node-start node)) (end (treesit-node-end node))
+                   (bracketed (and (eq (char-syntax (char-after start)) ?\()
+                                   (eq (char-syntax (char-before end)) ?\)))))
+              (push (if bracketed (cons (1+ start) (1- end)) (cons start end)) insides)))
+          (setq node (treesit-node-parent node)))
+        (nreverse insides))
+    (let* ((state (syntax-ppss))
+           (insides
+            (mapcar (lambda (open)
+                      (cons (1+ open) (1- (or (ignore-errors (scan-lists open 1 0)) (1+ (point-max))))))
+                    (reverse (nth 9 state)))))
+      (if-let* (((nth 3 state))
+                (open (nth 8 state))
+                (close (ignore-errors (scan-sexps open 1))))
+          (cons (cons (1+ open) (1- close)) insides)
+        insides))))
+
+(defun my/enclosing-edge (edge)
+  "Position of the EDGE, `start' or `end', of the innermost enclosing expression not yet reached."
+  (let* ((from (point))
+         (beyond (if (eq edge 'start) (lambda (at) (< at from)) (lambda (at) (> at from))))
+         (side (if (eq edge 'start) #'car #'cdr)))
+    (or (seq-find beyond (mapcar side (my/enclosing-insides)))
+        (and (derived-mode-p 'prog-mode)
+             (let ((at (save-excursion
+                         (if (eq edge 'start)
+                             (beginning-of-defun)
+                           (end-of-defun)
+                           (skip-chars-backward " \t\n"))
+                         (point))))
+               (and (funcall beyond at) at)))
+        (user-error "Nothing encloses this"))))
+
+(defun my/paragraph-edge (edge)
+  "Position of the EDGE, `start' or `end', of the paragraph at point."
+  (save-excursion
+    (if (eq edge 'end)
+        (progn
+          (skip-chars-forward " \t\n")
+          (my/call 'forward-paragraph)
+          (skip-chars-backward " \t\n"))
+      (let ((from (point)))
+        (skip-chars-backward " \t")
+        (unless (bolp) (goto-char from))
+        (end-of-line)
+        (my/call 'backward-paragraph)
+        (skip-chars-forward " \t\n" from)
+        (beginning-of-line)))
+    (point)))
+
+(defun my/paragraph-next ()
+  "Go to the start of the next paragraph."
+  (goto-char (max (point) (my/paragraph-edge 'end)))
+  (skip-chars-forward " \t\n")
+  (unless (eobp) (beginning-of-line)))
+
+(defun my/paragraph-previous ()
+  "Go to the start of this paragraph, then of the one before."
+  (let ((start (my/paragraph-edge 'start)))
+    (when (>= start (point))
+      (skip-chars-backward " \t\n")
+      (setq start (my/paragraph-edge 'start)))
+    (goto-char start)))
+
+(defun my/function-next ()
+  "Go to the start of the next function, or the next heading."
+  (cond ((derived-mode-p 'org-mode) (my/call 'org-next-visible-heading 1))
+        ((derived-mode-p 'markdown-mode) (my/call 'markdown-outline-next))
+        (t (beginning-of-defun -1))))
+
+(defun my/function-previous ()
+  "Go to the start of this function or heading, then of the one before."
+  (cond ((derived-mode-p 'org-mode) (my/call 'org-previous-visible-heading 1))
+        ((derived-mode-p 'markdown-mode) (my/call 'markdown-outline-previous))
+        (t (beginning-of-defun 1))))
+
+(my/define-pair my/next-expression my/previous-expression
+  ("past the next expression" "back over the previous expression")
+  (my/expression-forward) (my/expression-backward))
+(my/define-pair my/into-expression my/out-of-expression
+  ("into the next expression" "out of this expression")
+  (my/expression-into) (my/expression-out))
+(my/define-pair my/expression-end my/expression-start
+  ("to the end of the enclosing expression" "to its start")
+  (goto-char (my/enclosing-edge 'end)) (goto-char (my/enclosing-edge 'start)))
+(my/define-pair my/next-paragraph my/previous-paragraph
+  ("down a paragraph" "up a paragraph")
+  (my/paragraph-next) (my/paragraph-previous))
+(my/define-pair my/paragraph-end my/paragraph-start
+  ("to the end of the paragraph" "to its start")
+  (goto-char (my/paragraph-edge 'end)) (goto-char (my/paragraph-edge 'start)))
+(my/define-pair my/line-end my/line-start
+  ("to the end of the line" "to its start")
+  (my/call 'move-end-of-line 1) (my/call 'move-beginning-of-line 1))
+(my/define-pair my/next-function my/previous-function
+  ("to the next function" "to the start of this function, then the previous one")
+  (my/function-next) (my/function-previous))
+
+(defun my/reach (kind n)
+  "Where a kill or copy of KIND goes, `line', `paragraph' or `expression', back if N is negative."
+  (pcase kind
+    ('line (if (< n 0) (pos-bol) (pos-eol)))
+    ('paragraph (my/paragraph-edge (if (< n 0) 'start 'end)))
+    ('expression (my/enclosing-edge (if (< n 0) 'start 'end)))))
+
+(defun my/copy-selection-or-to (position)
+  "Copy the selection, or without one the text between point and POSITION."
   (cond
    ((use-region-p) (call-interactively #'kill-ring-save))
-   ((= (point) end) (user-error "Nothing to copy"))
-   (t (copy-region-as-kill (point) end)
+   ((= (point) position) (user-error "Nothing to copy"))
+   (t (copy-region-as-kill (min (point) position) (max (point) position))
       (message "Copied: %s"
                (truncate-string-to-width
                 (string-replace "\n" " " (current-kill 0 t)) 60 nil nil t)))))
 
-(defun my/copy-selection-or-line ()
-  "Copy the selection, or without one the text to the end of the line."
-  (interactive)
-  (my/copy-selection-or-to (pos-eol)))
+(defun my/kill-selection-or-to (position)
+  "Kill the selection, or without one the text between point and POSITION."
+  (cond
+   ((use-region-p) (call-interactively #'kill-region))
+   ((= (point) position) (user-error "Nothing to kill"))
+   ((< position (point)) (kill-region (point) position))
+   (t (kill-region (point) position))))
 
-(defun my/copy-selection-or-sentence ()
-  "Copy the selection, or without one the text to the end of the sentence."
-  (interactive)
-  (my/copy-selection-or-to (save-excursion (forward-sentence) (point))))
+(defun my/copy-line (n)
+  "Copy the selection or to the end of the line, or its start if N is negative."
+  (interactive "p")
+  (my/copy-selection-or-to (my/reach 'line n)))
 
-(defun my/copy-selection-or-sexp ()
-  "Copy the selection, or without one the next expression."
+(defun my/copy-paragraph (n)
+  "Copy the selection or to the end of the paragraph, or its start if N is negative."
+  (interactive "p")
+  (my/copy-selection-or-to (my/reach 'paragraph n)))
+
+(defun my/copy-expression (n)
+  "Copy the selection or to the end of the enclosing expression, or its start if N is negative."
+  (interactive "p")
+  (my/copy-selection-or-to (my/reach 'expression n)))
+
+(defun my/kill-line-back ()
+  "Kill to the start of the line."
   (interactive)
-  (my/copy-selection-or-to (save-excursion (forward-sexp) (point))))
+  (my/kill-selection-or-to (my/reach 'line -1)))
+
+(defun my/kill-paragraph (n)
+  "Kill the selection or to the end of the paragraph, or its start if N is negative."
+  (interactive "p")
+  (my/kill-selection-or-to (my/reach 'paragraph n)))
+
+(defun my/kill-expression (n)
+  "Kill the selection or to the end of the enclosing expression, or its start if N is negative."
+  (interactive "p")
+  (my/kill-selection-or-to (my/reach 'expression n)))
+
+(defun my/kill-next-expression (n)
+  "Kill the selection or the next N expressions."
+  (interactive "p")
+  (my/kill-selection-or-to (save-excursion (my/next-expression n) (point))))
 
 (defun my/copy-append ()
   "Add the selection, or without one the text to the end of the line, to the last kill."
@@ -722,7 +1008,7 @@ With a selection, every kill command kills the selection and every copy command 
   (if (and kill-ring (use-region-p))
       (meow-save-append)
     (let ((last-command 'kill-region))
-      (my/copy-selection-or-line))))
+      (call-interactively #'my/copy-line))))
 
 (defun my/kill-append ()
   "Kill the selection, or without one to the end of the line, into the last kill."
@@ -732,38 +1018,269 @@ With a selection, every kill command kills the selection and every copy command 
     (let ((last-command 'kill-region))
       (meow-C-k))))
 
-(keymap-global-set "M-+" #'append-next-kill)
-(keymap-global-set "M-<delete>" #'kill-word)
-(keymap-global-set "C-w" #'my/copy-selection-or-line)
-(keymap-global-set "M-w" #'my/copy-selection-or-sentence)
-(keymap-global-set "C-M-w" #'my/copy-selection-or-sexp)
-(keymap-global-set "C-S-w" #'kill-ring-save)
-(keymap-global-set "C-S-k" #'kill-region)
+(defun my/undo ()
+  "Undo, or redo with a negative argument."
+  (interactive)
+  (if (my/reversed-p)
+      (undo-redo)
+    (setq this-command 'undo)
+    (call-interactively #'undo)))
+
+(defconst my/scroll-lines 5
+  "Lines scrolled by one key press.")
+
+(defvar-local my/scroll-origin nil
+  "Where point was before scrolling, until something other than typing follows.")
+
+(defun my/scroll-down (n)
+  "Scroll on N times a few lines."
+  (interactive "p")
+  (scroll-up-line (* n my/scroll-lines)))
+
+(defun my/scroll-up (n)
+  "Scroll back N times a few lines."
+  (interactive "p")
+  (scroll-down-line (* n my/scroll-lines)))
+
+(defun my/scroll-page-down (n)
+  "Scroll on N pages."
+  (interactive "p")
+  (dotimes (_ (abs n))
+    (my/call (if (< n 0) 'scroll-down-command 'scroll-up-command))))
+
+(defun my/scroll-page-up (n)
+  "Scroll back N pages."
+  (interactive "p")
+  (my/scroll-page-down (- n)))
+
+(defun my/scroll-other-down (n)
+  "Scroll the other window on N times a few lines."
+  (interactive "p")
+  (scroll-other-window (* n my/scroll-lines)))
+
+(defun my/scroll-other-up (n)
+  "Scroll the other window back N times a few lines."
+  (interactive "p")
+  (my/scroll-other-down (- n)))
+
+(defun my/scroll-other-page-down (n)
+  "Scroll the other window on a page, or back if N is negative."
+  (interactive "p")
+  (scroll-other-window (if (< n 0) '- nil)))
+
+(defun my/scroll-other-page-up (n)
+  "Scroll the other window back a page, or on if N is negative."
+  (interactive "p")
+  (my/scroll-other-page-down (- n)))
+
+(defun my/line-to-top (n)
+  "Put this line at the top of the window, or the bottom if N is negative."
+  (interactive "p")
+  (recenter (if (< n 0) -1 0)))
+
+(defun my/line-to-bottom (n)
+  "Put this line at the bottom of the window, or the top if N is negative."
+  (interactive "p")
+  (my/line-to-top (- n)))
+
+(defun my/line-to-centre ()
+  "Put this line in the middle of the window."
+  (interactive)
+  (recenter))
+
+(defconst my/scroll-commands
+  '(my/scroll-down my/scroll-up my/scroll-page-down my/scroll-page-up
+    my/line-to-top my/line-to-bottom my/line-to-centre
+    my/scroll-other-down my/scroll-other-up my/scroll-other-page-down my/scroll-other-page-up
+    scroll-up-command scroll-down-command mwheel-scroll pixel-scroll-precision
+    negative-argument digit-argument universal-argument universal-argument-more
+    meow-digit-argument handle-switch-frame handle-focus-in handle-focus-out)
+  "Commands after which typing still goes back to where scrolling began.")
+
+(defun my/scroll-track ()
+  "Remember where scrolling began, and go back there to type."
+  (unless (or (bound-and-true-p eat-terminal) (minibufferp))
+    (cond
+     ((memq this-command my/scroll-commands)
+      (unless my/scroll-origin (setq my/scroll-origin (point-marker))))
+     (my/scroll-origin
+      (when (memq this-command '(self-insert-command org-self-insert-command newline
+                                 delete-backward-char backward-delete-char-untabify
+                                 yank meow-insert meow-append meow-yank))
+        (goto-char my/scroll-origin))
+      (set-marker my/scroll-origin nil)
+      (setq my/scroll-origin nil)))))
+(add-hook 'pre-command-hook #'my/scroll-track)
+
+(defvar-keymap my/case-map
+  :doc "Change the case of the selection or the next word."
+  "u" #'upcase-dwim
+  "l" #'downcase-dwim
+  "c" #'capitalize-dwim)
+
+(pcase-dolist (`(,key . ,command)
+               `(("C-h" . backward-char) ("C-l" . forward-char)
+                 ("M-h" . backward-word) ("M-l" . forward-word)
+                 ("C-M-h" . my/previous-expression) ("C-M-l" . my/next-expression)
+                 ("M-n" . my/next-paragraph) ("M-p" . my/previous-paragraph)
+                 ("C-M-n" . my/into-expression) ("C-M-p" . my/out-of-expression)
+                 ("C-a" . my/line-start) ("C-e" . my/line-end)
+                 ("M-a" . my/paragraph-start) ("M-e" . my/paragraph-end)
+                 ("C-M-a" . my/expression-start) ("C-M-e" . my/expression-end)
+                 ("C-M-f" . my/next-function) ("C-M-g" . my/previous-function)
+                 ("C-M-d" . my/kill-next-expression)
+                 ("M-k" . my/kill-paragraph) ("C-M-k" . my/kill-expression)
+                 ("C-w" . my/copy-line) ("M-w" . my/copy-paragraph)
+                 ("C-M-w" . my/copy-expression)
+                 ("C-S-w" . kill-ring-save) ("C-S-k" . kill-region)
+                 ("M-+" . append-next-kill) ("M-<delete>" . kill-word)
+                 ("C-/" . my/undo) ("M-/" . undo-redo)
+                 ("C-v" . my/scroll-down) ("C-b" . my/scroll-up)
+                 ("M-v" . my/scroll-page-down) ("M-b" . my/scroll-page-up)
+                 ("C-S-v" . my/scroll-other-down) ("C-S-b" . my/scroll-other-up)
+                 ("M-V" . my/scroll-other-page-down) ("M-B" . my/scroll-other-page-up)
+                 ("C-M-v" . my/line-to-top) ("C-M-b" . my/line-to-bottom)
+                 ("C-M-z" . my/line-to-centre)
+                 ("C-?" . ,help-map) ("M-c" . ,my/case-map)
+                 ("C-f" . nil) ("M-f" . nil) ("M-u" . nil)
+                 ("C-M-S-l" . nil) ("C-M-S-v" . nil)
+                 ("<my-kill-region>" . kill-region)
+                 ("<my-copy-region>" . kill-ring-save)))
+  (keymap-global-set key command))
 
 (defvar my/selection-first-map
   (let ((map (make-sparse-keymap)))
-    (dolist (command '(kill-line kill-visual-line kill-whole-line org-kill-line
-                       kill-word backward-kill-word kill-sentence backward-kill-sentence
-                       org-kill-sentence org-backward-kill-sentence
+    (dolist (command '(kill-line kill-visual-line org-kill-line))
+      (define-key map (vector 'remap command)
+                  '(menu-item "" kill-region
+                              :filter (lambda (command)
+                                        (cond ((use-region-p) command)
+                                              ((my/reversed-p) #'my/kill-line-back))))))
+    (dolist (command '(kill-whole-line kill-word backward-kill-word
+                       kill-sentence backward-kill-sentence
                        kill-sexp backward-kill-sexp kill-paragraph backward-kill-paragraph
                        zap-to-char zap-up-to-char))
       (define-key map (vector 'remap command)
                   '(menu-item "" kill-region
                               :filter (lambda (command) (and (use-region-p) command)))))
+    (dolist (command '(delete-char org-delete-char delete-forward-char))
+      (define-key map (vector 'remap command)
+                  '(menu-item "" delete-region
+                              :filter (lambda (command) (and (use-region-p) command)))))
     map)
-  "Kill commands that take the selection when there is one.")
+  "Commands that take the selection when there is one, or turn back when reversed.")
 
 (add-to-list 'emulation-mode-map-alists `((t . ,my/selection-first-map)))
 
-(keymap-global-set "<my-kill-region>" #'kill-region)
-
 (with-eval-after-load 'meow
-  (setq meow--kbd-kill-region "<my-kill-region>")
-  (setf (alist-get 'meow-save meow-selection-command-fallback) #'my/copy-selection-or-line))
+  (setq meow--kbd-kill-region "<my-kill-region>"
+        meow--kbd-kill-ring-save "<my-copy-region>"
+        meow--kbd-backward-char "C-h"
+        meow--kbd-forward-char "C-l"
+        meow-keypad-start-keys (assq-delete-all ?h (copy-alist meow-keypad-start-keys))
+        meow--kbd-transpose-sexp 'transpose-sexps
+        meow--kbd-search-forward-regexp 'isearch-forward-regexp)
+  (setf (alist-get 'meow-save meow-selection-command-fallback) #'my/copy-line))
+
+(defun my/selection-end (n)
+  "Go to the end of the selection, or of the line without one; to the start if N is negative."
+  (interactive "p")
+  (cond
+   ((not (region-active-p)) (my/line-end n))
+   ((/= (point) (if (< n 0) (region-beginning) (region-end))) (meow-reverse))))
+
+(defun my/selection-start (n)
+  "Go to the start of the selection, or of the line without one; to the end if N is negative."
+  (interactive "p")
+  (my/selection-end (- n)))
+
+(defun my/mark-or-step (thing mark n)
+  "Select the THING at point by calling MARK, or the next one if it is selected.
+With N negative select the previous one."
+  (let ((step (if (< n 0) -1 1))
+        (selected (and (use-region-p)
+                       (equal (cons (region-beginning) (region-end))
+                              (save-excursion
+                                (goto-char (region-beginning))
+                                (bounds-of-thing-at-point thing))))))
+    (dotimes (_ (abs n))
+      (when (or selected (not (bounds-of-thing-at-point thing)))
+        (when (use-region-p)
+          (goto-char (if (< step 0) (region-beginning) (region-end))))
+        (forward-thing thing step)
+        (when (> step 0) (forward-thing thing -1)))
+      (funcall mark step)
+      (setq selected t))
+    (meow--maybe-highlight-num-positions
+     (cons (lambda () (meow--backward-thing-1 thing))
+           (lambda () (meow--forward-thing-1 thing))))))
+
+(defun my/mark-word (n)
+  "Select the word at point, or the next one if it is selected; the previous if N is negative."
+  (interactive "p")
+  (my/mark-or-step meow-word-thing #'meow-mark-word n))
+
+(defun my/mark-symbol (n)
+  "Select the symbol at point, or the next one if it is selected; the previous if N is negative."
+  (interactive "p")
+  (my/mark-or-step meow-symbol-thing #'meow-mark-symbol n))
+
+(defmacro my/give-way (feature &rest maps)
+  "After FEATURE loads, unbind in each of MAPS, (MAP KEY...), the keys used everywhere."
+  (declare (indent 1))
+  `(with-eval-after-load ,feature
+     ,@(mapcar (lambda (entry)
+                 `(when (boundp ',(car entry))
+                    (dolist (key ',(cdr entry))
+                      (keymap-unset ,(car entry) key))))
+               maps)))
+
+(my/give-way 'org (org-mode-map "M-h" "C-M-t"))
+(my/give-way 'eglot (eglot-mode-map "C-h"))
+(my/give-way 'corfu (corfu-map "M-h" "M-n" "M-p"))
+(my/give-way 'info (Info-mode-map "M-n"))
+(my/give-way 'markdown-mode (markdown-mode-map "M-n" "M-p"))
+(my/give-way 'diff-mode (diff-mode-map "M-h"))
+(my/give-way 'cc-mode (c-mode-base-map "M-a" "M-e" "C-M-a" "C-M-e" "C-M-h"))
+(my/give-way 'proof-script (proof-mode-map "M-a" "M-e" "M-n" "M-p" "C-M-a" "C-M-e"))
+(my/give-way 'combobulate-setup
+  (combobulate-key-map "M-h" "C-M-h" "M-n" "M-p" "C-M-n" "C-M-p" "M-a" "M-e"
+                       "C-M-a" "C-M-e" "C-M-d" "C-M-u" "M-k" "C-M-t"))
+(my/give-way 'esh-mode (eshell-mode-map "C-M-l"))
+(my/give-way 'comint (comint-mode-map "C-M-l"))
+
+(defun my/bind-history (map previous next)
+  "Bind the history keys in MAP to PREVIOUS and NEXT."
+  (keymap-unset map "M-n")
+  (keymap-unset map "M-p")
+  (pcase-dolist (`(,key . ,command) `(("C-r" . ,previous) ("C-<up>" . ,previous)
+                                      ("C-S-r" . ,next) ("C-<down>" . ,next)))
+    (keymap-set map key command)))
+
+(my/bind-history minibuffer-local-map #'previous-history-element #'next-history-element)
+(with-eval-after-load 'em-hist
+  (my/bind-history eshell-hist-mode-map
+                   #'eshell-previous-matching-input-from-input
+                   #'eshell-next-matching-input-from-input))
+(with-eval-after-load 'comint
+  (my/bind-history comint-mode-map #'comint-previous-input #'comint-next-input))
+(with-eval-after-load 'haskell-interactive-mode
+  (my/bind-history haskell-interactive-mode-map
+                   #'haskell-interactive-mode-history-previous
+                   #'haskell-interactive-mode-history-next))
+(with-eval-after-load 'git-commit
+  (my/bind-history git-commit-mode-map
+                   #'git-commit-prev-message #'git-commit-next-message))
+(with-eval-after-load 'log-edit
+  (my/bind-history log-edit-mode-map
+                   #'log-edit-previous-comment #'log-edit-next-comment))
+(with-eval-after-load 'isearch
+  (keymap-unset isearch-mode-map "C-h")
+  (keymap-set isearch-mode-map "C-?" isearch-help-map))
 
 #+end_src
 
-Every buffer has NORMAL state behind =<escape>= (or Caps Lock). In buffers with their own single-key commands (Ibuffer, Dired, Magit), =i= or =a= goes back to those keys. In NORMAL =n= and =p= move through the candidates of a minibuffer and =q= quits.
+Every buffer has NORMAL state behind =<escape>= (or Caps Lock). In buffers with their own single-key commands (Ibuffer, Dired, Magit), =i= or =I= goes back to those keys. In NORMAL =n= and =p= move through the candidates of a minibuffer and =q= quits.
 
 The state carries over to a buffer opened in a window: from INSERT it opens in INSERT, else in NORMAL. Going between windows already open changes neither. A minibuffer opens in the state of the window it was called from, but one that asks for a single key or a password is always in INSERT.
 
@@ -1349,7 +1866,7 @@ else to the mode. State and position are on the right. Each segment has a rank: 
 the slants, shows minor modes by acronym (with their state, such as Flyspell's language), then keeps the
 highest that fit, and shortens the buffer name last. A click opens what the segment names: magit, the
 diff, the list of errors. On the project or the directory it finds a file there, and a control click
-opens dired. The tab, the mode and =C-h M= open a transient menu with everything. The modes symbol,
+opens dired. The tab, the mode and =C-? M= open a transient menu with everything. The modes symbol,
 or a right click anywhere, opens a menu of the minor modes that are on; =/= there, or =t= in the
 other menu, lists all that minions knows: =M-SPC= marks several, and return toggles them. The name
 of a minor mode explains it. A mode with a lighter shows unless minions demotes it; prominent modes
@@ -1822,7 +2339,7 @@ The menu that shows the facts, with an action beside each.
   (interactive)
   (mapc #'call-interactively (minor-modes-read "Toggle minor mode: ")))
 
-(keymap-global-set "C-h M" #'ribbon-details)
+(keymap-set help-map "M" #'ribbon-details)
 
 #+end_src
 
@@ -3059,7 +3576,7 @@ Aspell with a British dictionary backs =ispell=; =flyspell= checks prose buffers
 
 #+end_src
 
-=C-,= goes to the next misspelling, =M-$= corrects the word and =C-h .= says why something is marked.
+=C-,= goes to the next misspelling, =M-$= corrects the word and =C-? .= says why something is marked.
 In code, =M-g n= and =M-g p= go to the next and previous error.
 
 #+begin_src emacs-lisp
@@ -3108,7 +3625,7 @@ Read EPUBs with nov.el.
 * Terminal
 ** Eat
 
-Pure-elisp terminal, with =eat-eshell-mode= upgrading eshell visual commands. Meow normal ↔ eat-emacs-mode, meow insert ↔ eat-semi-char-mode. =<escape>= in semi-char must be rebound because eat otherwise forwards it to the terminal. A second =<escape>=, from NORMAL, goes to the terminal program, so Claude can be interrupted or left. =i= moves the program's cursor to point when point is in Claude's prompt box or on a shell's prompt line, and the meow editing commands there run on a copy of the line and type the difference. BEACON needs a real buffer, so =G= in the prompt sends =C-g=, with which Claude opens it in =$EDITOR=. =S-<return>= starts a new line. The wheel, =C-v=, =M-v=, and =n= and =p= at the edge of the screen, scroll the program from NORMAL too, since a fullscreen TUI leaves Emacs no scrollback. =C-l= is resent on window-size change because fullscreen TUIs cache cells and leave restored rows blank. A TUI emits many full-screen repaints a second and eat renders each one, so output latency follows the cursor: at the default 33ms a background terminal cost 969ms of emulation per burst, and batching at 500ms brought the same burst to 37ms by collapsing the intermediate frames.
+Pure-elisp terminal, with =eat-eshell-mode= upgrading eshell visual commands. Meow normal ↔ eat-emacs-mode, meow insert ↔ eat-semi-char-mode. =<escape>= in semi-char must be rebound because eat otherwise forwards it to the terminal. A second =<escape>=, from NORMAL, goes to the terminal program, so Claude can be interrupted or left. =i= moves the program's cursor to point when point is in Claude's prompt box or on a shell's prompt line, and the meow editing commands there run on a copy of the line and type the difference. BEACON needs a real buffer, so =G= in the prompt sends =C-g=, with which Claude opens it in =$EDITOR=. =S-<return>= starts a new line. The wheel, =C-v=, =C-b=, =M-v=, =M-b=, and =n= and =p= at the edge of the screen, scroll the program from NORMAL too, since a fullscreen TUI leaves Emacs no scrollback. =C-l= is resent on window-size change because fullscreen TUIs cache cells and leave restored rows blank. A TUI emits many full-screen repaints a second and eat renders each one, so output latency follows the cursor: at the default 33ms a background terminal cost 969ms of emulation per burst, and batching at 500ms brought the same burst to 37ms by collapsing the intermediate frames.
 
 #+begin_src emacs-lisp
 
@@ -3410,7 +3927,7 @@ The command edits a copy of the line, and the program is sent the difference."
          (when inserting
            (meow--switch-state 'insert))))))
   (dolist (command '(meow-kill meow-kill-append meow-change meow-delete meow-backward-delete
-                     meow-yank meow-replace kill-line kill-region
+                     meow-yank meow-replace kill-line kill-region my/kill-line-back
                      kill-word backward-kill-word))
     (advice-add command :around #'my/eat-edit-prompt '((depth . -90))))
 
@@ -3515,6 +4032,16 @@ Call SCROLL if the program takes no mouse."
     (interactive)
     (my/eat-page 'wheel-down #'scroll-up-command))
 
+  (defun my/eat-lines-up ()
+    "Scroll the terminal program back a few lines."
+    (interactive)
+    (my/eat-page 'wheel-up #'my/scroll-up my/scroll-lines))
+
+  (defun my/eat-lines-down ()
+    "Scroll the terminal program on a few lines."
+    (interactive)
+    (my/eat-page 'wheel-down #'my/scroll-down my/scroll-lines))
+
   (defun my/eat-next-line (next &rest arguments)
     "Scroll the terminal program on from its last line, else call NEXT with ARGUMENTS."
     (if (and eat-terminal eat--mouse-grabbing-type
@@ -3535,6 +4062,10 @@ Call SCROLL if the program takes no mouse."
   (dolist (map (list eat-mode-map eat-eshell-emacs-mode-map))
     (define-key map [wheel-up] #'my/eat-wheel)
     (define-key map [wheel-down] #'my/eat-wheel)
+    (define-key map [remap my/scroll-up] #'my/eat-lines-up)
+    (define-key map [remap my/scroll-down] #'my/eat-lines-down)
+    (define-key map [remap my/scroll-page-up] #'my/eat-page-up)
+    (define-key map [remap my/scroll-page-down] #'my/eat-page-down)
     (define-key map [remap scroll-down-command] #'my/eat-page-up)
     (define-key map [remap scroll-up-command] #'my/eat-page-down))
 
@@ -3858,7 +4389,7 @@ Candidates match with Orderless, so the typed text need not be a prefix and spac
 |---------+-----------------------------------------------------|
 | =C-M-i= | open or dismiss the Corfu popup                     |
 | =C-M-s= | narrow the candidates by a name regexp              |
-| =C-M-p= | narrow the candidates by a type search              |
+| =C-M-t= | narrow the candidates by a type search              |
 | =S-TAB= | step to the next alternative                        |
 
 =S-TAB= is one flat cycle rather than several keys. It walks the alternatives of the thing at point first, then each remaining inhabited tier in order, then the syntax variants of whatever snippet is live. Stepping applies only to the completion in progress and is forgotten once the preview closes, so a well-typed suggestion can be traded for a snippet, a snippet for a Hippie expansion, and a =let= for a =let rec=, all on the same key. Conflicts between the stages are rare in practice.
@@ -4681,15 +5212,16 @@ own name into the buffer that Hippie scans."
   :bind
   (("C-M-i" . my/corfu-toggle)
    ("C-M-s" . my/completion-search-regexp)
-   ("C-M-p" . my/completion-search-type)
+   ("C-M-t" . my/completion-search-type)
    :map corfu-mode-map
    ("C-M-i" . my/corfu-toggle)
    ("C-M-s" . my/completion-search-regexp)
-   ("C-M-p" . my/completion-search-type)
+   ("C-M-t" . my/completion-search-type)
    :map corfu-map
+   ("C-?" . corfu-info-documentation)
    ("C-M-i" . my/corfu-toggle)
    ("C-M-s" . my/completion-search-regexp)
-   ("C-M-p" . my/completion-search-type)
+   ("C-M-t" . my/completion-search-type)
    ("RET" . corfu-insert)
    ("<return>" . corfu-insert)
    ("TAB" . corfu-insert)
@@ -5242,7 +5774,7 @@ Recursive minibuffers, so an orphaned minibuffer level never blocks M-x, with th
 (use-package embark
   :bind (("C-." . embark-act)
          ("C-;" . embark-dwim)
-         ("C-h B" . embark-bindings)
+         ("<f1> B" . embark-bindings)
          :map vertico-map
          ("M-SPC" . embark-select))
   :init
@@ -5286,12 +5818,11 @@ Completion tiers are: verified well-typed terms and constructors, applicable Yas
 
 Every Eglot buffer publishes immutable asynchronous snapshots and never waits for its language server while typing.
 
-Yasnippet joins Hippie Expand's own cycling on =M-/=. Hippie's try functions are a cycling protocol rather than an enumerable source, so completion at point re-expresses each of them as a scan over the same buffers: words and symbols, whole lines, bracketed argument lists, abbrevs and the kill ring. Case folding follows =dabbrev-case-fold-search=, so matching ignores case wherever Dabbrev would.
+Yasnippet joins Hippie Expand's own cycling. Hippie's try functions are a cycling protocol rather than an enumerable source, so completion at point re-expresses each of them as a scan over the same buffers: words and symbols, whole lines, bracketed argument lists, abbrevs and the kill ring. Case folding follows =dabbrev-case-fold-search=, so matching ignores case wherever Dabbrev would.
 #+begin_src emacs-lisp
 
 (use-package hippie-exp
   :ensure nil
-  :bind ([remap dabbrev-expand] . hippie-expand)
   :config
   (with-eval-after-load 'yasnippet
     (add-to-list 'hippie-expand-try-functions-list #'yas-hippie-try-expand)))
@@ -7125,7 +7656,10 @@ TODO: test Polymode interactively in real Nix, Org, Markdown, and noweb files.
 #+begin_src emacs-lisp
 
 (use-package polymode
-  :demand t)
+  :demand t
+  :config
+  (keymap-unset polymode-minor-mode-map "M-n")
+  (keymap-set polymode-minor-mode-map "C-c p" polymode-map))
 
 (use-package nix-ts-mode
   :demand t)
@@ -7698,8 +8232,8 @@ TODO: connect embedded buffers to project-local direnv servers or language serve
   ((LaTeX-mode latex-mode tex-mode) . eglot-ensure)
   :bind (:map eglot-mode-map
               ("C-c C-d" . my/eglot-symbol-documentation)
-              ("C-h T" . my/eglot-type-at-point)
-              ("C-h D" . eldoc-doc-buffer)
+              ("C-? T" . my/eglot-type-at-point)
+              ("C-? D" . eldoc-doc-buffer)
               ("C-c r" . refactor))
   :config
   (advice-add #'eglot-completion-at-point
@@ -7779,7 +8313,7 @@ instead, on one line.
 
 The echo area takes at most four lines, shared by everything Eldoc has to say at point, so it never
 pushes the windows about, and it shrinks back as soon as there is less to show. Text that fits on one
-line is put on one. Lean goals stay in the goal panel and on =C-h D=.
+line is put on one. Lean goals stay in the goal panel and on =C-? D=.
 
 #+begin_src emacs-lisp
 (defconst max/echo-lines 4
@@ -10833,7 +11367,7 @@ Bold marks text already typed, which renders as ordinary buffer text; the rest i
 The two =string= and =max= rows show the plain shared prefix, since neither =string_of_= nor =max_= is a candidate in its own right. The last row is empty because snippet and hippie candidates wait for three characters, while the row above shows a sole well-typed candidate previewing on one.
 
 *** Language server
-=ocamllsp/typeSearch= takes a type as its query and returns values inhabiting it, which is what populates tier 1 and what =C-M-p= exposes directly; =C-M-s= filters the candidates already in hand and needs no round trip. =ocamllsp/construct= supplies type-correct constructions at a hole, =ocamllsp/typeEnclosing= the expected type, and =completionItem/resolve= the documentation for the selected candidate.
+=ocamllsp/typeSearch= takes a type as its query and returns values inhabiting it, which is what populates tier 1 and what =C-M-t= exposes directly; =C-M-s= filters the candidates already in hand and needs no round trip. =ocamllsp/construct= supplies type-correct constructions at a hole, =ocamllsp/typeEnclosing= the expected type, and =completionItem/resolve= the documentation for the selected candidate.
 
 Every request is asynchronous and debounced, so completion at point never waits on the server. Replies are installed against a generation counter and stale ones dropped, and installing results repaints a live Corfu popup in place, so the popup may open with only hippie candidates and fill in when the server answers. The expected type is obtained by sending the document with a hole substituted for the term at point, querying the enclosing type and sending the document back; the buffer itself is never edited. Ranking reads =:detail= for server candidates and =:typ= for type-search entries.
 
@@ -12649,7 +13183,7 @@ Default to mononoki font
 * Liana
 
 One graph of short Org notes that I write, plus the agenda, search and assistant built on it.
-The code lives in =emacs/liana=; this section holds its settings and the =C-c C-n= menu.
+The code lives in =emacs/liana=; this section holds its settings and the =C-c n= menu.
 
 ** Feature Reference
 
@@ -12743,7 +13277,7 @@ Vulpea indexes every entry that has an ID, with its links and fields, and =fswat
 
 #+end_src
 
-Properties and context shrink to a =⋮= in the right margin, which shows them on hover; =C-c C-n H= unfolds them. The daily note and the task list open with only their entries showing.
+Properties and context shrink to a =⋮= in the right margin, which shows them on hover; =C-c n H= unfolds them. The daily note and the task list open with only their entries showing.
 
 When Claude edits a note, the note is a draft until I decide: =C-c C-a= keeps the edit, =C-c C-k= undoes it, and the note review starts with these.
 
@@ -12919,7 +13453,7 @@ Citations run on the built-in =org-cite= with =citar= for completion; =citar-vul
 
 ** Command Surface
 
-=C-c C-n= opens a menu of every command (=SPC c n= in meow), also in Org, whose own binding it replaces; proof modes keep theirs. =M-x= shows these keys too. A loose task, a =TODO= line that is no note, stays uncategorised and is listed last by its file; =C-c C-n K= makes it a note. =M-x liana-= offers the ones that apply where I am, as listed in =liana-commands=.
+=C-c n= opens a menu of every command (=SPC n= in meow). =M-x= shows these keys too. A loose task, a =TODO= line that is no note, stays uncategorised and is listed last by its file; =C-c n K= makes it a note. =M-x liana-= offers the ones that apply where I am, as listed in =liana-commands=.
 
 #+begin_src emacs-lisp
 
@@ -12993,11 +13527,7 @@ Citations run on the built-in =org-cite= with =citar= for completion; =citar-vul
     ("C" "brainstorm"            liana-brainstorm)
     ("T" "text from a skill"     liana-insert-skill)]])
 
-(keymap-global-set "C-c C-n" #'liana-menu)
-(with-eval-after-load 'org
-  (keymap-set org-mode-map "C-c C-n" #'liana-menu))
-(with-eval-after-load 'org-agenda
-  (keymap-set org-agenda-mode-map "C-c C-n" #'liana-menu))
+(keymap-global-set "C-c n" #'liana-menu)
 
 #+end_src
 

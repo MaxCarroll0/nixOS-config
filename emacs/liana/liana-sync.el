@@ -105,7 +105,7 @@ fi
          (unless (eq previous 'conflict)
            (liana-sync-notify
             "Two versions of a note"
-            "C-c C-n Y in Emacs combines them.")))
+            "C-c n Y in Emacs combines them.")))
         ('failed
          (unless (eq previous 'failed) (liana-sync-notify "Notes did not sync" output))))
       (run-hook-with-args 'liana-sync-finished-functions liana-sync-status)
