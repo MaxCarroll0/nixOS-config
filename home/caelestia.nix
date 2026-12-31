@@ -78,6 +78,7 @@ let
             patches = (p.patches or [ ]) ++ [
               ./patches/caelestia-storage-block-only.patch
               ./patches/caelestia-retro-plugin.patch
+              ./patches/caelestia-swap-plugin.patch
             ];
           });
         in
@@ -101,6 +102,7 @@ let
               ./patches/caelestia-notif-groups.patch
               ./patches/caelestia-agents.patch
               ./patches/caelestia-notif-top.patch
+              ./patches/caelestia-swap.patch
             ]
             ++ cfg.caelestia.patches;
           postPatch = (old.postPatch or "") + ''

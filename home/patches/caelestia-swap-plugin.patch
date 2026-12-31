@@ -1,0 +1,82 @@
+diff -ru a/plugin/src/Caelestia/Services/memory.cpp b/plugin/src/Caelestia/Services/memory.cpp
+--- a/plugin/src/Caelestia/Services/memory.cpp
++++ b/plugin/src/Caelestia/Services/memory.cpp
+@@ -22,6 +22,18 @@
+     return m_total > 0.0 ? m_used / m_total : 0.0;
+ }
+ 
++qreal Memory::swapUsed() const {
++    return static_cast<qreal>(m_swapUsed);
++}
++
++qreal Memory::swapTotal() const {
++    return static_cast<qreal>(m_swapTotal);
++}
++
++qreal Memory::swapPercentage() const {
++    return m_swapTotal > 0 ? swapUsed() / swapTotal() : 0.0;
++}
++
+ void Memory::tick() {
+     QFile f(u"/proc/meminfo"_s);
+     if (!f.open(QIODevice::ReadOnly | QIODevice::Text)) {
+@@ -32,6 +44,8 @@
+ 
+     static const QRegularExpression k_reTotal(u"MemTotal: *(\\d+)"_s);
+     static const QRegularExpression k_reAvail(u"MemAvailable: *(\\d+)"_s);
++    static const QRegularExpression k_reSwapTotal(u"SwapTotal: *(\\d+)"_s);
++    static const QRegularExpression k_reSwapFree(u"SwapFree: *(\\d+)"_s);
+     const QString text = QString::fromLatin1(data);
+ 
+     const auto totalMatch = k_reTotal.match(text);
+@@ -47,11 +61,17 @@
+     }
+     const quint64 usedKib = totalKib > availKib ? totalKib - availKib : 0;
+ 
+-    if (totalKib == m_lastTotal && usedKib == m_lastUsed) {
++    const quint64 swapTotalKib = k_reSwapTotal.match(text).captured(1).toULongLong();
++    const quint64 swapFreeKib = k_reSwapFree.match(text).captured(1).toULongLong();
++    const quint64 swapUsedKib = swapTotalKib > swapFreeKib ? swapTotalKib - swapFreeKib : 0;
++
++    if (totalKib == m_lastTotal && usedKib == m_lastUsed && swapTotalKib == m_swapTotal && swapUsedKib == m_swapUsed) {
+         return;
+     }
+     m_lastTotal = totalKib;
+     m_lastUsed = usedKib;
++    m_swapTotal = swapTotalKib;
++    m_swapUsed = swapUsedKib;
+     m_total = static_cast<qreal>(totalKib);
+     m_used = static_cast<qreal>(usedKib);
+     emit changed();
+diff -ru a/plugin/src/Caelestia/Services/memory.hpp b/plugin/src/Caelestia/Services/memory.hpp
+--- a/plugin/src/Caelestia/Services/memory.hpp
++++ b/plugin/src/Caelestia/Services/memory.hpp
+@@ -15,6 +15,9 @@
+     Q_PROPERTY(qreal used READ used NOTIFY changed)
+     Q_PROPERTY(qreal total READ total NOTIFY changed)
+     Q_PROPERTY(qreal percentage READ percentage NOTIFY changed)
++    Q_PROPERTY(qreal swapUsed READ swapUsed NOTIFY changed)
++    Q_PROPERTY(qreal swapTotal READ swapTotal NOTIFY changed)
++    Q_PROPERTY(qreal swapPercentage READ swapPercentage NOTIFY changed)
+ 
+ public:
+     explicit Memory(QObject* parent = nullptr);
+@@ -22,6 +25,9 @@
+     [[nodiscard]] qreal used() const;
+     [[nodiscard]] qreal total() const;
+     [[nodiscard]] qreal percentage() const;
++    [[nodiscard]] qreal swapUsed() const;
++    [[nodiscard]] qreal swapTotal() const;
++    [[nodiscard]] qreal swapPercentage() const;
+ 
+ signals:
+     void changed();
+@@ -34,6 +40,8 @@
+     qreal m_total = 1.0;
+     quint64 m_lastUsed = 0;
+     quint64 m_lastTotal = 0;
++    quint64 m_swapUsed = 0;
++    quint64 m_swapTotal = 0;
+ };
+ 
+ } // namespace caelestia::shell::services

@@ -1,0 +1,106 @@
+diff -ru a/modules/dashboard/performance/MemoryCard.qml b/modules/dashboard/performance/MemoryCard.qml
+--- a/modules/dashboard/performance/MemoryCard.qml
++++ b/modules/dashboard/performance/MemoryCard.qml
+@@ -11,8 +11,6 @@
+ Item {
+     id: root
+ 
+-    readonly property color accent: Colours.palette.m3tertiary
+-
+     implicitWidth: layout.implicitWidth + Tokens.padding.extraLargeIncreased * 2
+     implicitHeight: layout.implicitHeight + Tokens.padding.large * 2
+ 
+@@ -20,10 +18,42 @@
+         service: Memory
+     }
+ 
+-    ColumnLayout {
++    RowLayout {
+         id: layout
+ 
+         anchors.centerIn: parent
++        spacing: Tokens.spacing.extraLarge
++
++        Gauge {
++            icon: "memory_alt"
++            title: Tr.tr("Memory")
++            accent: Colours.palette.m3tertiary
++            used: Memory.used
++            total: Memory.total
++            percentage: Memory.percentage
++        }
++
++        Gauge {
++            visible: Memory.swapTotal > 0
++            icon: "swap_horiz"
++            title: Tr.tr("Swap")
++            accent: Colours.palette.m3secondary
++            used: Memory.swapUsed
++            total: Memory.swapTotal
++            percentage: Memory.swapPercentage
++        }
++    }
++
++    component Gauge: ColumnLayout {
++        id: gauge
++
++        required property string icon
++        required property string title
++        required property color accent
++        required property real used
++        required property real total
++        required property real percentage
++
+         spacing: Tokens.spacing.extraSmall
+ 
+         RowLayout {
+@@ -31,14 +61,14 @@
+             spacing: Tokens.spacing.small
+ 
+             MaterialIcon {
+-                text: "memory_alt"
++                text: gauge.icon
+                 fill: 1
+-                color: root.accent
++                color: gauge.accent
+                 fontStyle: Tokens.font.icon.builders.medium.weight(Font.DemiBold).build() // DemiBold to fix fill issues
+             }
+ 
+             StyledText {
+-                text: Tr.tr("Memory")
++                text: gauge.title
+                 font: Tokens.font.title.medium
+             }
+         }
+@@ -50,8 +80,8 @@
+             startAngle: -225
+             sweepAngle: 270
+ 
+-            fgColour: root.accent
+-            value: Memory.percentage
++            fgColour: gauge.accent
++            value: gauge.percentage
+ 
+             Behavior on clampedVal {
+                 Anim {}
+@@ -66,9 +96,9 @@
+ 
+                 StyledText {
+                     Layout.alignment: Qt.AlignHCenter
+-                    text: Strings.percentOne(Memory.percentage)
++                    text: Strings.percentOne(gauge.percentage)
+                     font: Tokens.font.title.builders.large.width(90).build()
+-                    color: root.accent
++                    color: gauge.accent
+                 }
+ 
+                 StyledText {
+@@ -82,7 +112,7 @@
+ 
+         StyledText {
+             Layout.alignment: Qt.AlignHCenter
+-            text: Units.formatKibUsage(Memory.used, Memory.total)
++            text: Units.formatKibUsage(gauge.used, gauge.total)
+             font: Tokens.font.body.medium
+         }
+     }
