@@ -2527,65 +2527,6 @@ from =hyprctl= the first time it gains focus, and Hyprland reads the split posit
 
 #+end_src
 
-** Quitting a frame
-
-=SPC x c= quits a frame rather than only closing it: the buffers in its windows are killed with
-their processes, except those another frame also shows. Unsaved files are asked about first, with the
-keyboard handed to Emacs, and refusing keeps the frame. Liana's note windows save themselves when
-closed, so they are left to Hyprland, as is any frame this daemon does not know.
-
-#+begin_src emacs-lisp
-
-(defun wm-shown-elsewhere-p (buffer frame)
-  "Whether a frame other than FRAME shows BUFFER."
-  (seq-some (lambda (window)
-              (let ((other (window-frame window)))
-                (not (or (eq other frame)
-                         (frame-parent other)
-                         (equal (terminal-name (frame-terminal other)) "initial_terminal")))))
-            (get-buffer-window-list buffer 'nomini t)))
-
-(defun wm-frame-own-buffers (frame)
-  "Buffers in the windows of FRAME that no other frame shows."
-  (seq-remove (lambda (buffer) (wm-shown-elsewhere-p buffer frame))
-              (seq-uniq (mapcar #'window-buffer (window-list frame 'nomini)))))
-
-(defun wm-unsaved-file-p (buffer)
-  "Whether killing BUFFER asks about unsaved edits."
-  (and (buffer-file-name buffer) (buffer-modified-p buffer)))
-
-(defun wm-kill-with-processes (buffer)
-  "Kill BUFFER and its processes, asking only about unsaved edits; non-nil once it is gone."
-  (dolist (process (process-list))
-    (when (eq (process-buffer process) buffer)
-      (set-process-query-on-exit-flag process nil)))
-  (or (not (buffer-live-p buffer)) (kill-buffer buffer)))
-
-(defun wm-quit-frame-now (frame)
-  "Kill the buffers only FRAME shows, then delete it unless one was kept."
-  (when (frame-live-p frame)
-    (let* ((use-dialog-box nil)
-           (buffers (wm-frame-own-buffers frame))
-           (unsaved (seq-filter #'wm-unsaved-file-p buffers)))
-      (when unsaved
-        (call-process "hyprctl" nil 0 nil "dispatch" "hl.dsp.submap(\"reset\")")
-        (select-frame-set-input-focus frame))
-      (when (and (with-selected-frame frame
-                   (seq-every-p #'wm-kill-with-processes
-                                (append unsaved (seq-difference buffers unsaved #'eq))))
-                 (frame-live-p frame))
-        (delete-frame frame t)))))
-
-(defun wm-quit-frame (address)
-  "Quit the frame at Hyprland ADDRESS; non-nil when Emacs takes it on."
-  (when-let* ((frame (seq-find (lambda (f) (equal (frame-parameter f 'wm-address) address))
-                               (frame-list)))
-              ((not (frame-parameter frame 'liana))))
-    (run-at-time 0 nil #'wm-quit-frame-now frame)
-    t))
-
-#+end_src
-
 ** Transient buffers
 
 Buffers anchored to a point in another buffer stay inside Emacs rather than becoming tiled

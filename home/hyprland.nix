@@ -471,7 +471,7 @@ in
         kp-liana-chat = typing (hyprKey "" "c" (liana "chat") "brainstorm with Claude");
       }
       // grouped "edit" {
-        kp-close = sub "c" (wmCall "quit()") "quit the app, or an emacs frame with its buffers" // {
+        kp-close = sub "c" (wmCall "quit()") "quit the app, emacs frames only close" // {
           prefix = [ "x" ];
         };
       };

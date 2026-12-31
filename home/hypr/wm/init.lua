@@ -718,18 +718,6 @@ end
 
 function wm.close() each_target_window(close_window) end
 
-function wm.close_address(address)
-    local window = hl.get_window("address:" .. address)
-    if window then close_window(window) end
-    return hl.dsp.no_op()
-end
-
-local function quit_emacs(window)
-    hl.dispatch(hl.dsp.exec_cmd(string.format(
-        "[ \"$(timeout 1 emacsclient --eval '(wm-quit-frame \"%s\")' 2>/dev/null)\" = t ] || hyprctl dispatch 'wm.close_address(\"%s\")'",
-        window.address, window.address)))
-end
-
 wm.term_grace_ds = 50
 
 local function terminate(pid)
@@ -756,9 +744,7 @@ function wm.quit()
     local done = {}
     for _, window in ipairs(order) do
         local pid = window.pid
-        if window.class:lower() == "emacs" then
-            quit_emacs(window)
-        elseif not pid or pid <= 1 or chosen[pid] < (owned[pid] or 0) then
+        if window.class:lower() == "emacs" or not pid or pid <= 1 or chosen[pid] < (owned[pid] or 0) then
             close_window(window)
         elseif not done[pid] then
             done[pid] = true
