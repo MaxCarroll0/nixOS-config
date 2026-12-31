@@ -361,7 +361,7 @@ A frame opened by a program that waits for its file is finished as usual."
 #+end_src
 
 ** Font
-FiraCode for programming and terminals. Symbols missing from it and from Mononoki, such as Claude's =✢= and =⎿= and the dots of spinners, come from JuliaMono, which has them in the width and height of a cell.
+FiraCode for programming and terminals. Symbols missing from it and from Mononoki, such as Claude's =✢= and =⎿= and the dots of spinners, come from DejaVu Sans Mono and FreeMono, which are as wide as a cell and no taller, so that a line keeps its height when one appears. JuliaMono has the rest, a pixel taller. The first graphical frame of a daemon resets the default fontset, so this waits for it.
 #+begin_src emacs-lisp
 (defun my/set-code-font ()
   (setq buffer-face-mode-face
@@ -370,8 +370,16 @@ FiraCode for programming and terminals. Symbols missing from it and from Mononok
 
 (add-hook 'prog-mode-hook #'my/set-code-font)
 
-(dolist (range '((?⌀ . ?⏿) (?☀ . ?⣿)))
-  (set-fontset-font t range "JuliaMono" nil 'prepend))
+(defun my/set-symbol-font (frame)
+  "Draw symbols in fonts that fit the cell of the code font, once FRAME is a graphical one."
+  (when (display-graphic-p frame)
+    (remove-hook 'after-make-frame-functions #'my/set-symbol-font)
+    (dolist (font '("JuliaMono" "FreeMono" "DejaVu Sans Mono"))
+      (dolist (range '((?⌀ . ?⏿) (?☀ . ?⣿)))
+        (set-fontset-font t range font nil 'prepend)))))
+
+(add-hook 'after-make-frame-functions #'my/set-symbol-font)
+(my/set-symbol-font (selected-frame))
 #+end_src
 
 * Packages
