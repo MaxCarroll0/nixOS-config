@@ -1688,7 +1688,7 @@ Item {
                         if (!deploy)
                             return "";
                         const rev = deploy.rev.slice(0, 7) + (deploy.snapshot ? "*" : "");
-                        return isFinite(deploy.at) ? `${root.fleet.when(deploy.at)}  ${rev}` : rev;
+                        return isFinite(deploy.at) ? `built ${root.fleet.when(deploy.at)}  ${rev}` : rev;
                     }
                     font: Tokens.font.label.small
                     color: url ? Colours.palette.m3primary : Colours.palette.m3onSurfaceVariant
@@ -1699,6 +1699,20 @@ Item {
                         cursorShape: Qt.PointingHandCursor
                         hoverEnabled: true
                         onClicked: Qt.openUrlExternally(parent.url)
+                    }
+                }
+
+                StyledText {
+                    Layout.alignment: Qt.AlignHCenter
+                    visible: root.fleet.following && root.fleet.parityHosts.includes(label.modelData)
+                    text: visible ? root.fleet.parityLine(label.modelData) : ""
+                    font: Tokens.font.label.small
+                    color: root.fleet.parityPending(label.modelData) ? Colours.palette.m3error : Colours.palette.m3primary
+
+                    MouseArea {
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: root.openMenu(label.modelData)
                     }
                 }
             }

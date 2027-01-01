@@ -421,6 +421,14 @@ Item {
         return (entry?.removed ?? 0) + (entry?.updated ?? 0) > 0;
     }
 
+    function parityLine(name: string): string {
+        const entry = root.parity[name];
+        if (!entry)
+            return "sync time unknown";
+        const state = entry.running > 0 ? "syncing, last " : root.parityPending(name) ? "sync needs approval, last " : "synced ";
+        return state + (entry.synced > 0 ? root.ago(entry.synced) : "never");
+    }
+
     function parityText(name: string): string {
         const entry = root.parity[name];
         if (!entry)
