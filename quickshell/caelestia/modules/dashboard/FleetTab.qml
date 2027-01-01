@@ -179,6 +179,18 @@ Item {
                 color: fleetData.reachable ? Colours.palette.m3onSurfaceVariant : Colours.palette.m3error
             }
 
+            Repeater {
+                model: fleetData.parityApprovals
+
+                delegate: Choice {
+                    required property string modelData
+
+                    text: `${modelData}: parity sync needs approval`
+                    color: Colours.palette.m3error
+                    onPicked: map.openMenu(modelData)
+                }
+            }
+
             Item {
                 Layout.fillWidth: true
             }

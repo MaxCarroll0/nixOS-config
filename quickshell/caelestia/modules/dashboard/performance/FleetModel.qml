@@ -23,6 +23,14 @@ Item {
     property real backfilledAt: 0
     property var sleep: ({})
     property var sleepRaw: ({})
+    readonly property var parity: {
+        const hosts = {};
+        for (const key of ["paritySynced", "parityRemoved", "parityUpdated", "parityRunning"])
+            for (const sample of sleepRaw[key]?.value ?? [])
+                (hosts[sample.metric.instance] = hosts[sample.metric.instance] ?? {})[key.slice(6).toLowerCase()] = parseFloat(sample.value[1]);
+        return hosts;
+    }
+    readonly property var parityApprovals: Object.keys(parity).filter(name => parityPending(name))
     readonly property real heavyCores: 0.5
     readonly property real wakeWindow: 300
     readonly property real sleepGrace: 90
@@ -293,6 +301,10 @@ Item {
             held: done => root.query(root.live, `autosuspend_held ${awake}`, done),
             awakeSince: done => root.query(root.live, `node_awake_since_seconds ${awake}`, done),
             wakeSource: done => root.query(root.live, `last_over_time(node_wake_source_info[10m]) ${awake}`, done),
+            paritySynced: done => root.query(root.live, "last_over_time(nas_parity_synced_seconds[6d])", done),
+            parityRemoved: done => root.query(root.live, "last_over_time(nas_parity_pending_removed[6d])", done),
+            parityUpdated: done => root.query(root.live, "last_over_time(nas_parity_pending_updated[6d])", done),
+            parityRunning: done => root.query(root.live, `nas_parity_running_since_seconds ${awake}`, done),
             wakeRequest: done => root.query(root.live, "last_over_time(fleet_wake_request_seconds[1d])", done),
             heavy: done => root.query(root.live, `topk by (instance) (1, sum by (instance, unit) (rate(node_unit_cpu_seconds_total{unit!="user.slice"}[2m]))) > ${root.heavyCores} ${awake}`, done)
         };
@@ -401,6 +413,19 @@ Item {
         if (!heavy || root.current.builds.some(build => build.origin === name || build.builder === name))
             return "";
         return `unlogged cpu: ${heavy.unit.replace(/\.(service|scope)$/, "")} ${heavy.cores.toFixed(1)} cores`;
+    }
+
+    function parityPending(name: string): bool {
+        const entry = root.parity[name];
+        return (entry?.removed ?? 0) + (entry?.updated ?? 0) > 0;
+    }
+
+    function parityText(name: string): string {
+        const entry = root.parity[name];
+        if (!entry)
+            return "";
+        const last = entry.synced > 0 ? `last synced ${root.stamp(entry.synced)}` : "never synced";
+        return entry.running > 0 ? `syncing since ${root.stamp(entry.running)}, ${last}` : last;
     }
 
     function sleepText(name: string): string {

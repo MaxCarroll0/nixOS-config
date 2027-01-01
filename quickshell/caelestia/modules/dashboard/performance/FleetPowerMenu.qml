@@ -75,7 +75,36 @@ MouseArea {
             why: "offline",
             confirm: "shut down"
         }
-    ].filter(action => !action.hidden).concat(cancels)
+    ].filter(action => !action.hidden).concat(parityActions, cancels)
+    readonly property var parityActions: {
+        const entry = fleet.parity[target];
+        if (!entry)
+            return [];
+        const syncing = entry.running > 0;
+        const why = syncing ? fleet.parityText(target) : `offline, ${fleet.parityText(target)}`;
+        if (fleet.parityPending(target))
+            return [
+                {
+                    verb: "approve-parity",
+                    label: "Approve parity sync",
+                    icon: "gpp_maybe",
+                    describe: `${entry.removed} files removed, ${entry.updated} changed; ${fleet.parityText(target)}. Parity cannot restore them once synced`,
+                    enabled: online && !syncing,
+                    why: why,
+                    confirm: "approve and sync"
+                }
+            ];
+        return [
+            {
+                verb: "sync-parity",
+                label: "Sync parity",
+                icon: "shield",
+                describe: fleet.parityText(target),
+                enabled: online && !syncing,
+                why: why
+            }
+        ];
+    }
     readonly property var cancels: {
         const invocations = {};
         for (const build of fleet.current.builds ?? []) {

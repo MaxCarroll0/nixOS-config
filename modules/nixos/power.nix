@@ -394,6 +394,9 @@ let
         fi
         last=$(cat ${deferredState}/"$unit" 2>/dev/null || echo 0)
         [ $(( $(date +%s) - last )) -ge "$seconds" ] || continue
+        interval=$(systemd-analyze timespan "$every" | awk '/μs:/ { print int($2 / 1000000) }')
+        failed=$(cat ${deferredState}/"$unit".failed 2>/dev/null || echo 0)
+        [ $(( $(date +%s) - failed )) -ge $(( interval < 86400 ? interval : 86400 )) ] || continue
         echo "running $unit"
         cursor=$(journalctl -n 0 --show-cursor -q | sed -n 's/^-- cursor: //p')
         if systemctl start "$unit.service"; then
@@ -404,8 +407,10 @@ let
             continue
           fi
           date +%s > ${deferredState}/"$unit"
+          rm -f ${deferredState}/"$unit".failed
         else
           echo "$unit failed" >&2
+          date +%s > ${deferredState}/"$unit".failed
         fi
       done < ${
         pkgs.writeText "deferred-jobs" (lib.concatMapStrings (j: "${j.unit} ${j.every}\n") deferred)
@@ -582,7 +587,7 @@ in
         }
       );
       default = [ ];
-      description = "Bookkeeping services run in this order when the host is about to sleep, instead of on their timers; default none.";
+      description = "Bookkeeping services run in this order when the host is about to sleep, instead of on their timers; a failed one waits its interval, at most a day, before retrying. Default none.";
     };
 
     idle.autosuspend.deferredMaxAge = lib.mkOption {

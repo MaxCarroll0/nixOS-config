@@ -481,6 +481,7 @@ in
         "nas-index-full"
         "nas-stream-compact"
         "nas-snapraid-sync"
+        "nas-snapraid-sync-approved"
         "nas-snapraid-scrub"
         "nas-metadata-warm"
       ];

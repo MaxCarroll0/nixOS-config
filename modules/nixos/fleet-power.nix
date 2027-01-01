@@ -111,8 +111,8 @@ let
       pkgs.jq
     ];
     text = ''
-      action=''${1:?usage: fleet-power wake|sleep|reboot|force-reboot|shutdown|cancel HOST [PID]}
-      host=''${2:?usage: fleet-power wake|sleep|reboot|force-reboot|shutdown|cancel HOST [PID]}
+      action=''${1:?usage: fleet-power wake|sleep|reboot|force-reboot|shutdown|sync-parity|approve-parity|cancel HOST [PID]}
+      host=''${2:?usage: fleet-power wake|sleep|reboot|force-reboot|shutdown|sync-parity|approve-parity|cancel HOST [PID]}
       self=$(< /proc/sys/kernel/hostname)
 
       guestOf=""
@@ -138,6 +138,16 @@ let
       }
 
       [ "$action" = wake ] && WAKE_REASON="fleet menu" exec wake-peer "$host"
+
+      case "$action" in
+        sync-parity) parityUnit=nas-snapraid-sync ;;
+        approve-parity) parityUnit=nas-snapraid-sync-approved ;;
+        *) parityUnit="" ;;
+      esac
+      if [ -n "$parityUnit" ]; then
+        on "$host" "systemctl start --no-block $parityUnit.service"
+        exit
+      fi
 
       if [ "$action" = cancel ]; then
         pid=''${3:?usage: fleet-power cancel HOST PID}

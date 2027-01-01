@@ -1473,6 +1473,23 @@ in
         summary = "An alert-eligible Nix build failed on {{ $labels.instance }}. Details: journalctl -t nix-observer-summary on that host.";
       })
       (threshold {
+        uid = "nas-parity-approval";
+        title = "NAS parity sync needs approval";
+        expr = "max by (instance) (nas_parity_pending_removed + nas_parity_pending_updated)";
+        value = 0;
+        for' = "0s";
+        summary = "More files were removed or changed than parity may absorb unasked, so new files have no parity. Approve it from the pi in the fleet menu.";
+      })
+      (threshold {
+        uid = "nas-parity-stale";
+        title = "NAS parity is out of date";
+        expr = "max by (instance) (time() - nas_parity_synced_seconds)";
+        value = 7 * 86400;
+        for' = "10m";
+        valueFormat = "humanizeDuration";
+        summary = "Parity has not synced for over a week, so files added since then cannot be rebuilt. See journalctl -u nas-snapraid-sync on {{ $labels.instance }}.";
+      })
+      (threshold {
         uid = "nas-branch-filling";
         title = "NAS branch filling up";
         expr = "max by (branch) (nas_branch_used_ratio)";

@@ -1,6 +1,16 @@
 for m in @dataMounts@ @parityMount@; do
-  mountpoint -q "$m" || exit 0
+  mountpoint -q "$m" || { echo "refusing to sync: $m is not mounted" >&2; exit 1; }
 done
+
+max_removed=@maxRemoved@
+max_updated=@maxUpdated@
+pending=@stateDir@/pending
+if [ "${1:-}" = approved ]; then
+  [ -s "$pending" ] || { echo "nothing is waiting for approval" >&2; exit 1; }
+  read -r approved_removed approved_updated < "$pending"
+  max_removed=$((approved_removed > max_removed ? approved_removed : max_removed))
+  max_updated=$((approved_updated > max_updated ? approved_updated : max_updated))
+fi
 
 for dev in @arrayDevices@; do
   [ -b "$dev" ] || continue
@@ -38,10 +48,13 @@ removed=${removed:-0}
 updated=${updated:-0}
 echo "diff: removed=$removed updated=$updated"
 
-if [ "$removed" -gt @maxRemoved@ ] || [ "$updated" -gt @maxUpdated@ ]; then
-  echo "refusing to sync: removed=$removed (max @maxRemoved@), updated=$updated (max @maxUpdated@)." >&2
-  echo "Parity still reflects the previous state. Investigate, then run snapraid sync by hand if this was intended." >&2
+if [ "$removed" -gt "$max_removed" ] || [ "$updated" -gt "$max_updated" ]; then
+  echo "$removed $updated" > "$pending"
+  echo "refusing to sync: removed=$removed (max $max_removed), updated=$updated (max $max_updated)." >&2
+  echo "Parity still reflects the previous state. Approve it from the fleet menu if this was intended." >&2
   exit 1
 fi
 
 flock @nilfsWriteLock@ snapraid --conf @snapraidConf@ sync
+date +%s > @stateDir@/synced
+rm -f "$pending"

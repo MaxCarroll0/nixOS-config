@@ -1776,6 +1776,10 @@ Item {
         graph: root.graphOf(root.hovered)
     }
 
+    function openMenu(name: string): void {
+        powerMenu.open(name);
+    }
+
     FleetPowerMenu {
         id: powerMenu
 
