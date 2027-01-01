@@ -4505,13 +4505,15 @@ Pure-elisp terminal, with =eat-eshell-mode= upgrading eshell visual commands. Me
       (overlay-put my/eat-pointer-overlay 'pointer pointer)))
   (add-hook 'eat-pointer-shape-functions #'my/eat-set-pointer)
 
-  (defun my/eat-advertise-pointer-shapes (run &rest arguments)
-    "Call RUN with ARGUMENTS, with programs told that OSC 22 works.
-Claude Code sends pointer shapes only to terminals it knows by name."
-    (let ((process-environment (cons "TERM_PROGRAM=foot" process-environment)))
+  (defun my/eat-advertise-abilities (run &rest arguments)
+    "Call RUN with ARGUMENTS, with programs told of OSC 22 and 24-bit colour.
+Claude Code sends pointer shapes only to terminals it knows by name, and
+draws in 16 colours without COLORTERM."
+    (let ((process-environment (append '("TERM_PROGRAM=foot" "COLORTERM=truecolor")
+                                       process-environment)))
       (apply run arguments)))
   (advice-add 'eat--eshell-adjust-make-process-args
-              :around #'my/eat-advertise-pointer-shapes)
+              :around #'my/eat-advertise-abilities)
 
   (defun my/eat-eshell-enter-program ()
     "Leave the screen to the terminal program."

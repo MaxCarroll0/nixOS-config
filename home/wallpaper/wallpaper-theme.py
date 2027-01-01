@@ -423,6 +423,94 @@ def kitty_colours(roles):
     return "".join(f"{k} {v}\n" for k, v in named.items())
 
 
+def claude_theme(roles):
+    bg, fg, raised = roles["bg"], roles["fg"], roles["surface"]
+
+    def readable(colour):
+        return ensure_contrast(colour, raised, 4.5)
+
+    def shimmer(colour):
+        return ensure_contrast(mix(colour, bg, 0.3), bg, 3)
+
+    def tint(colour, amount):
+        return mix(bg, colour, amount)
+
+    red, green, yellow, blue, purple, cyan = (readable(roles[f"ansi{i}"]) for i in (9, 10, 11, 12, 13, 14))
+    orange, indigo, pink = (readable(mix(x, y, 0.5)) for x, y in ((red, yellow), (blue, purple), (red, purple)))
+    added, removed = (
+        lch_to_hex(hex_to_lch(roles[role])[0], max(hex_to_lch(roles[role])[1], 0.13), hue)
+        for role, hue in (("ansi10", 145), ("ansi9", 25))
+    )
+    warning = readable(roles["warn"])
+    shimmering = {
+        "claude": readable(roles["accent"]),
+        "warning": warning,
+        "permission": blue,
+        "promptBorder": readable(roles["fg-faint"]),
+        "inactive": readable(roles["fg-faint"]),
+        "fastMode": orange,
+    }
+    rainbow = {
+        "red": red,
+        "orange": orange,
+        "yellow": yellow,
+        "green": green,
+        "blue": blue,
+        "indigo": indigo,
+        "violet": purple,
+    }
+    subagents = {
+        "red": red,
+        "blue": blue,
+        "green": green,
+        "yellow": yellow,
+        "purple": purple,
+        "orange": orange,
+        "pink": pink,
+        "cyan": cyan,
+    }
+    overrides = (
+        {
+            "text": fg,
+            "inverseText": bg,
+            "subtle": ensure_contrast(roles["border-inactive"], bg, 3),
+            "suggestion": readable(roles["accent-alt"]),
+            "remember": blue,
+            "success": readable(roles["ok"]),
+            "error": readable(roles["error"]),
+            "merged": purple,
+            "planMode": cyan,
+            "autoAccept": purple,
+            "bashBorder": pink,
+            "ide": blue,
+            "effortUltra": purple,
+            "diffAdded": tint(added, 0.18),
+            "diffRemoved": tint(removed, 0.18),
+            "diffAddedDimmed": tint(added, 0.09),
+            "diffRemovedDimmed": tint(removed, 0.09),
+            "diffAddedWord": tint(added, 0.34),
+            "diffRemovedWord": tint(removed, 0.34),
+            "userMessageBackground": raised,
+            "userMessageBackgroundHover": mix(raised, roles["overlay"], 0.5),
+            "bashMessageBackgroundColor": raised,
+            "memoryBackgroundColor": raised,
+            "selectionBg": roles["sel-bg"],
+            "composerSidebarBackground": roles["bg-alt"],
+            "rate_limit_fill": readable(roles["accent"]),
+            "rate_limit_empty": roles["overlay"],
+            "briefLabelYou": readable(roles["accent-alt"]),
+            "briefLabelClaude": readable(roles["accent"]),
+            "clawd_body": readable(roles["accent"]),
+        }
+        | shimmering
+        | {f"{name}Shimmer": shimmer(colour) for name, colour in shimmering.items()}
+        | {f"{name}_FOR_SUBAGENTS_ONLY": colour for name, colour in subagents.items()}
+        | {f"rainbow_{name}": colour for name, colour in rainbow.items()}
+        | {f"rainbow_{name}_shimmer": shimmer(colour) for name, colour in rainbow.items()}
+    )
+    return json.dumps({"name": "Wallpaper", "base": roles["polarity"], "overrides": overrides}, indent=2) + "\n"
+
+
 def set_ini_key(path, key, value):
     if not path.is_file():
         return
@@ -448,6 +536,7 @@ def publish_polarity(roles):
     for ini in config["gtkSettings"]:
         set_ini_key(Path(ini), "gtk-application-prefer-dark-theme", "true" if dark else "false")
     write_atomic(Path(config["kittyColours"]), kitty_colours(roles))
+    write_atomic(Path(config["claudeTheme"]), claude_theme(roles))
     subprocess.run(["pkill", "-USR1", "-u", str(os.getuid()), "-f", "^([^ ]*/)?kitty( |$)"], check=False)
 
 
@@ -531,6 +620,12 @@ def cmd_sync(_):
         cmd_next(None)
 
 
+def cmd_claude(_):
+    state = read_state()
+    if Path(state.get("wallpaper", "")).is_file():
+        write_atomic(Path(config["claudeTheme"]), claude_theme(generate(Path(state["wallpaper"]), state["mode"])))
+
+
 def cmd_mode(args):
     now = datetime.fromisoformat(args.now) if args.now else datetime.now()
     print(mode_at(now.astimezone() if now.tzinfo is None else now))
@@ -554,6 +649,7 @@ def main():
     sub.add_parser("sync").set_defaults(func=cmd_sync)
     sub.add_parser("list").set_defaults(func=cmd_list)
     sub.add_parser("classes").set_defaults(func=cmd_classes)
+    sub.add_parser("claude").set_defaults(func=cmd_claude)
     chosen = sub.add_parser("set")
     chosen.add_argument("image")
     chosen.set_defaults(func=cmd_set)

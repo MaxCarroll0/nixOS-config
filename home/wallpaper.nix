@@ -13,6 +13,8 @@ let
 
   kittyColours = "${state}/wallpaper-theme/kitty.conf";
 
+  claudeThemeName = "wallpaper";
+
   settings = pkgs.writeText "wallpaper-theme.json" (
     builtins.toJSON {
       wallpaperDir = cfg.dir;
@@ -31,6 +33,7 @@ let
       shellLibrary = "${shellCli}/${shellPython.sitePackages}";
       caelestiaWallpaper = "${state}/caelestia/wallpaper/path.txt";
       inherit kittyColours;
+      claudeTheme = "${config.home.homeDirectory}/.claude/themes/${claudeThemeName}.json";
       gtkSettings = map (v: "${config.xdg.configHome}/gtk-${v}/settings.ini") [
         "3.0"
         "4.0"
@@ -149,12 +152,14 @@ in
 
     programs.kitty.extraConfig = "include ${kittyColours}";
 
-    home.activation.claudeAutoTheme = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-      f="${config.home.homeDirectory}/.claude.json"
-      if [ -s "$f" ] && [ "$(${lib.getExe pkgs.jq} -r .theme "$f")" != auto ]; then
-        ${lib.getExe pkgs.jq} '.theme = "auto"' "$f" > "$f.tmp"
-        mv "$f.tmp" "$f"
-      fi
+    home.activation.claudeTheme = lib.hm.dag.entryAfter [ "claudeSettings" ] ''
+      run ${lib.getExe wallpaperTheme} claude
+      for f in "$HOME/.claude.json" "$HOME/.claude/settings.json"; do
+        if [ -s "$f" ] && [ "$(${lib.getExe pkgs.jq} -r .theme "$f")" != custom:${claudeThemeName} ]; then
+          (umask 077 && ${lib.getExe pkgs.jq} '.theme = "custom:${claudeThemeName}"' "$f" > "$f.tmp")
+          mv "$f.tmp" "$f"
+        fi
+      done
     '';
 
     systemd.user.services.wallpaper-theme-sync = {
