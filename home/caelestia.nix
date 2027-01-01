@@ -41,6 +41,9 @@ let
               )
           )
         })
+        readonly property string agentStore: "http://${
+          (lib.findFirst (host: host.agentStore or false) null (lib.attrValues facts)).tailscale
+        }:9096"
         readonly property var guests: (${
           builtins.toJSON (
             lib.mapAttrs (_: host: host.guestOf) (lib.filterAttrs (_: host: host ? guestOf) facts)

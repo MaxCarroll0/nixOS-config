@@ -59,7 +59,6 @@ let
           "match[]" = [
             "{__name__=~\"(host|ts|psi|load|nix|fleet):.+\"}"
             "{__name__=~\"fleet_.+\"}"
-            "{__name__=~\"agent_.+\"}"
             "{__name__=~\"nas_parity_.+\"}"
           ];
           max_lookback = [ "1m" ];
@@ -400,6 +399,7 @@ in
 {
   imports = [
     ./power-model.nix
+    ./agent-store.nix
     ./smart.nix
     ./telemetry.nix
     ./textfile.nix

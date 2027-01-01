@@ -960,6 +960,18 @@ let
     "api_errors"
   ];
 
+  agents = [
+    {
+      name = "agent-usage";
+      interval = "1h";
+      eval_offset = "0s";
+      rules = map (counter: {
+        record = "agent:${counter}:1h";
+        expr = "sum without (job) (${counted "agent_${counter}_total"}) > 0";
+      }) agentCounters;
+    }
+  ];
+
   minuteRepair = repairRollup "1m" (metric: _agg: downsampled.${metric}.source);
 
   hourRepair = repairRollup "1h" (metric: agg: "${downsampled.${metric}.source}${aggSuffix agg}");
@@ -997,16 +1009,9 @@ in
     }
   ];
 
-  energy = [
-    {
-      name = "agent-usage";
-      interval = "1h";
-      eval_offset = "0s";
-      rules = map (counter: {
-        record = "agent:${counter}:1h";
-        expr = "sum without (job) (${counted "agent_${counter}_total"}) > 0";
-      }) agentCounters;
-    }
+  inherit agents;
+
+  energy = agents ++ [
     {
       name = "energy";
       interval = "1m";

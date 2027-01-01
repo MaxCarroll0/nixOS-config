@@ -10,6 +10,9 @@
 let
   agent-usage = pkgs.callPackage ../pkgs/agent-usage { };
   agentUsage = lib.getExe agent-usage;
+  store = lib.findFirst (host: host.agentStore or false) null (
+    lib.attrValues (import ../hosts/facts.nix)
+  );
 in
 {
   options.local.agentUsage.telemetry = lib.mkOption {
@@ -33,7 +36,7 @@ in
       Unit.Description = "Claude Code usage by category";
       Install.WantedBy = [ "default.target" ];
       Service = {
-        ExecStart = "${agentUsage} serve --history http://pi/fleet-history";
+        ExecStart = "${agentUsage} serve --history http://${store.tailscale}:9096";
         Restart = "always";
         RestartSec = 5;
       };

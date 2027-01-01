@@ -4,12 +4,9 @@ import qs.services
 Item {
     id: root
 
-    property string piLive: "http://pi:9090"
-    property string history: "http://pi/fleet-history"
-    property var standbys: fleetFacts.standbys.map(standby => standby.url)
+    property string store: fleetFacts.agentStore
     property bool active: true
     readonly property int requestTimeout: 10000
-    readonly property real liveRetention: 7 * 86400
 
     property string measure: "cost"
     property bool toolTime: false
@@ -22,7 +19,6 @@ Item {
     property var hidden: ({})
     property date month: new Date()
 
-    property bool piUp: true
     property bool loading: true
     property string error: ""
     property real updatedAt: 0
@@ -90,7 +86,6 @@ Item {
         return [start.getTime() / 1000, end.getTime() / 1000];
     }
     readonly property bool hourly: span[1] - span[0] <= 2 * 86400
-    readonly property string live: piUp ? piLive : (standbys[0] ?? piLive)
 
     readonly property var buckets: {
         const out = [];
@@ -402,33 +397,30 @@ Item {
             return `sum by (${by}) (clamp_min((${last} - last_over_time(${series}[5m] offset ${window})) or (${last} - first_over_time(${series}[${window}])), 0)) > 0`;
         };
         const jobs = {};
-        const range = (base, query, step, start, end) => {
+        const range = (query, step, start, end) => {
             if (end >= start)
-                jobs.done = [base, "query_range", {
+                jobs.done = [store, "query_range", {
                         query: query,
                         start: start,
                         end: end,
                         step: step
                     }];
         };
-        if (!piUp || byHour) {
+        if (byHour) {
             const first = Math.ceil(from / 3600) * 3600 + 3600;
             const last = Math.min(complete, Math.ceil(to / 3600) * 3600);
-            if (piUp)
-                range(history, recorded("1h"), "1h", first, last);
-            else
-                range(live, counted("1h"), "1h", Math.max(first, complete - liveRetention + 3600), last);
+            range(recorded("1h"), "1h", first, last);
         } else {
             const today = midnight(now, 0);
-            range(history, recorded("1d"), "1d", midnight(from, 1), Math.min(today, to) + 3600);
+            range(recorded("1d"), "1d", midnight(from, 1), Math.min(today, to) + 3600);
             if (to > today && complete > today)
-                jobs.today = [history, "query", {
+                jobs.today = [store, "query", {
                         query: recorded(`${complete - today}s`),
                         time: complete
                     }];
         }
         if (to > complete)
-            jobs.current = [live, "query", {
+            jobs.current = [store, "query", {
                     query: counted(`${Math.max(1, Math.round(now - complete))}s`),
                     time: now
                 }];
@@ -444,7 +436,7 @@ Item {
                     metric: row.metric,
                     values: (row.values ?? [row.value]).map(([at, value]) => [at - back, parseFloat(value)])
                 });
-        return (results.done ?? []).map(row => middle(row, byHour || !piUp ? 1800 : 43200)).concat((results.today ?? []).concat(results.current ?? []).map(row => middle(row, 1)));
+        return (results.done ?? []).map(row => middle(row, byHour ? 1800 : 43200)).concat((results.today ?? []).concat(results.current ?? []).map(row => middle(row, 1)));
     }
 
     property int generation: 0
@@ -453,12 +445,7 @@ Item {
         if (!active)
             return;
         now = Math.floor(Date.now() / 1000);
-        request(piLive, "query", {
-            query: "vector(1)"
-        }, result => {
-            root.piUp = result !== null;
-            root.fetch();
-        });
+        fetch();
     }
 
     function fetch(): void {
@@ -470,17 +457,16 @@ Item {
         } = measures[measure];
         const byHour = hourly;
         const jobs = periods(measure, by, selector(measure), from, to, byHour);
-        if (piUp)
-            jobs.before = [history, "query", {
-                    query: `sum by (${by}) (sum_over_time(${record}${selector(measure)}[${Math.round(Math.min(to, now) - from)}s]))`,
-                    time: from
-                }];
+        jobs.before = [store, "query", {
+                query: `sum by (${by}) (sum_over_time(${record}${selector(measure)}[${Math.round(Math.min(to, now) - from)}s]))`,
+                time: from
+            }];
         gather(jobs, results => {
             if (mine !== root.generation)
                 return;
             root.loading = false;
             if (root.failed(results)) {
-                root.error = root.piUp ? "pi did not answer the history query" : "no metrics server is answering";
+                root.error = "the agent store did not answer";
                 return;
             }
             root.error = "";
@@ -499,7 +485,7 @@ Item {
     }
 
     function fetchLimits(): void {
-        const latest = name => [live, "query", {
+        const latest = name => [store, "query", {
                 query: `last_over_time(${name}[7d])`,
                 time: now
             }];
@@ -507,7 +493,7 @@ Item {
             used: latest("agent_limit_used_ratio"),
             resets: latest("agent_limit_resets_at_seconds"),
             read: latest("agent_limit_read_at_seconds"),
-            since: [history, "query", {
+            since: [store, "query", {
                     query: "min(tfirst_over_time(agent:cost_usd:1h[90d]))",
                     time: now
                 }]
@@ -598,7 +584,7 @@ Item {
         onTriggered: root.refresh()
     }
 
-    readonly property var kept: ["measure", "toolTime", "group", "days", "filters", "sortKey", "sortDown", "samples", "previous", "limits", "since", "calendar", "slots", "updatedAt", "piUp"]
+    readonly property var kept: ["measure", "toolTime", "group", "days", "filters", "sortKey", "sortDown", "samples", "previous", "limits", "since", "calendar", "slots", "updatedAt"]
 
     Component.onCompleted: {
         const saved = AgentsSnapshot.model;

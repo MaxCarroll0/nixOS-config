@@ -85,8 +85,6 @@ Item {
                     text: {
                         if (agents.error)
                             return agents.error;
-                        if (!agents.piUp)
-                            return "pi is off: the last 7 days only";
                         const period = agents.day ? "this day" : agents.days === 1 ? "last 24 hours" : `last ${agents.days} days`;
                         if (agents.since > agents.span[0])
                             return `since ${new Date(agents.since * 1000).toLocaleString(Qt.locale(), "ddd d MMM, HH:mm")}`;

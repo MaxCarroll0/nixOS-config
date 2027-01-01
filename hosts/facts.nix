@@ -4,6 +4,7 @@
   laptop = {
     tailscale = "100.112.109.20";
     standby = 2;
+    agentStore = true;
     systems = [ "x86_64-linux" ];
   };
 
