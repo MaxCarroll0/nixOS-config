@@ -59,6 +59,7 @@ let
           "match[]" = [
             "{__name__=~\"(host|ts|psi|load|nix|fleet):.+\"}"
             "{__name__=~\"fleet_.+\"}"
+            "{__name__=~\"agent_.+\"}"
           ];
           max_lookback = [ "1m" ];
         };
