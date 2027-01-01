@@ -38,6 +38,7 @@ Item {
     readonly property var forces: fleetFacts.forces
     readonly property var guests: fleetFacts.guests
     readonly property var sleepVerbs: fleetFacts.sleepVerbs
+    readonly property var parityHosts: fleetFacts.parityHosts
     property string repo: "https://github.com/MaxCarroll0/nixOS-config"
     readonly property real liveRetention: 7 * 86400 - 3600
     readonly property var hosts: ["pi", "laptop", "desktopnew"]
@@ -423,7 +424,7 @@ Item {
     function parityText(name: string): string {
         const entry = root.parity[name];
         if (!entry)
-            return "";
+            return "last sync unknown";
         const last = entry.synced > 0 ? `last synced ${root.stamp(entry.synced)}` : "never synced";
         return entry.running > 0 ? `syncing since ${root.stamp(entry.running)}, ${last}` : last;
     }

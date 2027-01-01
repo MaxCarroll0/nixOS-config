@@ -46,6 +46,9 @@ let
             lib.mapAttrs (_: host: host.guestOf) (lib.filterAttrs (_: host: host ? guestOf) facts)
           )
         })
+        readonly property var parityHosts: (${
+          builtins.toJSON (lib.attrNames (lib.filterAttrs (_: host: host.parity or false) facts))
+        })
         readonly property var sleepVerbs: (${
           builtins.toJSON (lib.mapAttrs (_: host: host.sleep) (lib.filterAttrs (_: host: host ? sleep) facts))
         })

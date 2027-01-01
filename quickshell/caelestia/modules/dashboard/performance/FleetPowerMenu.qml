@@ -77,11 +77,11 @@ MouseArea {
         }
     ].filter(action => !action.hidden).concat(parityActions, cancels)
     readonly property var parityActions: {
-        const entry = fleet.parity[target];
-        if (!entry)
+        if (!fleet.parityHosts.includes(target))
             return [];
-        const syncing = entry.running > 0;
-        const why = syncing ? fleet.parityText(target) : `offline, ${fleet.parityText(target)}`;
+        const entry = fleet.parity[target];
+        const syncing = entry?.running > 0;
+        const why = syncing ? fleet.parityText(target) : entry ? `offline, ${fleet.parityText(target)}` : "offline";
         if (fleet.parityPending(target))
             return [
                 {

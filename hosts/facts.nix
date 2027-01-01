@@ -29,6 +29,7 @@
   };
 
   pi = {
+    parity = true;
     tailscale = "100.117.13.66";
     serviceAddress = "10.77.0.1";
     lan = [
